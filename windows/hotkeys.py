@@ -81,6 +81,35 @@ class HotkeyManager:
             if self._suspended or now < self._ignore_until or now - self._last_trigger < 0.35:
                 return
             self._last_trigger = now
+            spec = self._spec
+        # Let the low-level hook suppress the chord on key-down, but do not
+        # start clipboard/UIA work until the physical chord has been released.
+        # Waiting in a separate thread keeps keyboard's hook listener responsive.
+        threading.Thread(target=self._after_release, args=(spec,),
+                         name="m4tts-hotkey-release", daemon=True).start()
+
+    def _after_release(self, spec: str) -> None:
+        deadline = time.monotonic() + 2.0
+        released_at = None
+        while time.monotonic() < deadline:
+            try:
+                import keyboard
+                pressed = keyboard.is_pressed(spec)
+            except Exception:
+                pressed = False
+            if pressed:
+                released_at = None
+                time.sleep(0.02)
+                continue
+            # A small floor handles hooks that don't expose suppressed keys via
+            # is_pressed(), while still giving the user time to release modifiers.
+            released_at = released_at or time.monotonic()
+            if time.monotonic() - released_at >= 0.12:
+                break
+            time.sleep(0.02)
+        with self._lock:
+            if self._suspended or self._spec != spec:
+                return
         self.callback()
 
     def apply(self, spec: str, suppress: bool = True) -> str:
@@ -92,7 +121,7 @@ class HotkeyManager:
             try:
                 import keyboard
                 new_hook = keyboard.add_hotkey(
-                    canonical, self._fire, suppress=bool(suppress), trigger_on_release=True
+                    canonical, self._fire, suppress=bool(suppress), trigger_on_release=False
                 )
             except Exception:
                 self._hook = None
@@ -111,7 +140,7 @@ class HotkeyManager:
     def _register(self, spec: str, suppress: bool):
         import keyboard
         self._keyboard = keyboard
-        return keyboard.add_hotkey(spec, self._fire, suppress=suppress, trigger_on_release=True)
+        return keyboard.add_hotkey(spec, self._fire, suppress=suppress, trigger_on_release=False)
 
     def suspend(self, suspended: bool) -> None:
         with self._lock:
