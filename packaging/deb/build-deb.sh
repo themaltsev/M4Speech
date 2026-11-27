@@ -10,7 +10,9 @@ package_root="$work_dir/package"
 install_root="$package_root/usr/lib/m4speech"
 
 mkdir -p "$install_root/source" "$package_root/DEBIAN" "$package_root/usr/bin" "$package_root/usr/share/applications"
-git -C "$repo_dir" archive HEAD | tar -x -C "$install_root/source"
+tar --exclude=.git --exclude=.venv --exclude=.runtime --exclude=models \
+  --exclude=config.local.env --exclude=install-windows.exe --exclude=__pycache__ \
+  --exclude=dist --exclude=build -cf - -C "$repo_dir" . | tar -xf - -C "$install_root/source"
 printf '%s\n' "$version" > "$install_root/VERSION"
 install -m 0755 "$repo_dir/packaging/deb/launch.sh" "$install_root/launch"
 install -m 0755 "$repo_dir/packaging/deb/open-setup.sh" "$install_root/open-setup"
@@ -49,5 +51,5 @@ exit 0
 EOF
 chmod 0755 "$package_root/DEBIAN/postinst"
 mkdir -p "$output_dir"
-dpkg-deb --root-owner-group --build --compression=xz "$package_root" "$output_dir/M4Speech_${version}_all.deb"
+dpkg-deb --root-owner-group -Zxz --build "$package_root" "$output_dir/M4Speech_${version}_all.deb"
 dpkg-deb --info "$output_dir/M4Speech_${version}_all.deb"
