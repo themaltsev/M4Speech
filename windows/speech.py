@@ -329,20 +329,18 @@ async def worker(text: str) -> int:
                     log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} SAPI_DONE elapsed_ms={elapsed_ms:.0f}\n")
                 return 0
             elif engine == "edge":
-                import edge_tts
-                audio = bytearray()
-                communicate = edge_tts.Communicate(
-                    text, voice=cfg["EDGE_TTS_VOICE"], rate=cfg["EDGE_TTS_RATE"],
-                    volume=cfg["EDGE_TTS_VOLUME"], pitch=cfg["EDGE_TTS_PITCH"])
-                async for chunk in communicate.stream():
-                    if chunk["type"] == "audio":
-                        audio.extend(chunk["data"])
-                if not audio:
-                    raise RuntimeError("Edge TTS не вернул аудио")
-                with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as out:
-                    out.write(audio)
-                    audio_path = Path(out.name)
-                AUDIO_PATH.write_text(str(audio_path), encoding="utf-8")
+                from windows.edge_stream import speak, PlaybackStartedError
+
+                def report(event, **metrics):
+                    with LOG.open("a", encoding="utf-8") as log:
+                        log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {event} "
+                                  + " ".join(f"{k}={v}" for k, v in metrics.items()) + "\n")
+                try:
+                    await speak(text, cfg, PLAYING, report)
+                except PlaybackStartedError as exc:
+                    report("EDGE_STREAM_INTERRUPTED", error=type(exc.__cause__).__name__)
+                    return 1  # Never repeat the beginning after audible playback.
+                return 0
             else:
                 raise ValueError("TTS_ENGINE должен быть piper, windows или edge")
 
@@ -414,7 +412,9 @@ def main() -> int:
         )
     if args == ["--verify-audio-backend"]:
         import winsound
+        import av
         import pygame
+        av.CodecContext.create("mp3", "r")
         console_print(f"winsound ready; pygame {pygame.version.ver}")
         return 0
     if args == ["--verify-ui-runtime"]:

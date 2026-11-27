@@ -30,6 +30,12 @@ jobs:
           python-version: '3.12'
       - name: Install app dependencies and packager
         run: python -m pip install -r requirements-piper.txt -r requirements-edge.txt -r requirements-windows.txt pyinstaller
+      - name: Verify incremental Edge decoding and cancellation
+        shell: pwsh
+        run: |
+          $env:SDL_AUDIODRIVER = 'dummy'
+          $env:PYTHONPATH = '.'
+          python tests/check_edge_stream.py
       - name: Download Russian local voices for Windows
         run: python scripts/download_voice.py --windows dist/models
       - name: Verify Piper can synthesize the local voice
@@ -42,7 +48,7 @@ jobs:
           --icon resources/m4-speech.ico
           --paths .
           --collect-all edge_tts --collect-all piper --collect-all onnxruntime
-          --collect-all pygame --collect-all pystray --collect-all PIL
+          --collect-all av --collect-all pygame --collect-all pystray --collect-all PIL
           --collect-all pywinauto --collect-all comtypes
           --add-data "resources/m4-speech.png;resources" --add-data "resources/m4-speech-playing.png;resources"
           --add-data "resources/sounds/speech-start.wav;resources/sounds"
