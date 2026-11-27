@@ -1,18 +1,19 @@
 #define AppName "M4-TTS"
-#define AppVersion "1.0.0"
-#define AppExe "selected-text-speech.exe"
+#define AppVersion "1.1.1"
+#define AppExe "M4-TTS.exe"
 
 [Setup]
 AppId={{90C85A27-B6BB-4FD1-BB7E-6D9A1B711FAB}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=themaltsev
-DefaultDirName={localappdata}\SelectedTextSpeech
+DefaultDirName={localappdata}\M4-TTS
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
+SetupIconFile=..\resources\m4-tts.ico
 OutputDir=..\dist
 OutputBaseFilename=install-windows
 Compression=lzma2
@@ -26,21 +27,17 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Dirs]
 Name: "{userappdata}\selected-text-speech"
-Name: "{app}\models"
 
 [Files]
-Source: "..\dist\selected-text-speech.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\models\ru_RU-irina-medium.onnx"; DestDir: "{app}\models"; Flags: ignoreversion
-Source: "..\dist\models\ru_RU-irina-medium.onnx.json"; DestDir: "{app}\models"; Flags: ignoreversion
-Source: "run-tray.vbs"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\M4-TTS.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall-windows.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\M4-TTS"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\run-tray.vbs"" ""{app}\{#AppExe}"""; WorkingDir: "{app}"
+Name: "{userprograms}\M4-TTS"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
 Name: "{userprograms}\Uninstall M4-TTS"; Filename: "{sys}\cmd.exe"; Parameters: "/c ""{app}\uninstall-windows.cmd"""; WorkingDir: "{app}"
 
 [Run]
-Filename: "{sys}\wscript.exe"; Parameters: """{app}\run-tray.vbs"" ""{app}\{#AppExe}"""; Flags: skipifsilent nowait
+Filename: "{app}\{#AppExe}"; Description: "Запустить M4-TTS"; Flags: postinstall skipifsilent nowait
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM {#AppExe}"; Flags: runhidden waituntilterminated; RunOnceId: "StopSelectedTextSpeech"

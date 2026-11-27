@@ -1,4 +1,4 @@
-name: Windows portable
+name: Windows portable and installer
 
 on:
   push:
@@ -62,6 +62,26 @@ jobs:
           --hidden-import win32con --hidden-import win32gui --hidden-import win32process
           --hidden-import onnxruntime.capi.onnxruntime_pybind11_state
           windows/speech.py
+      - name: Compile per-user Windows installer
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command 'ISCC.exe' -ErrorAction Stop).Source
+          & $iscc 'windows/installer.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
+          if (-not (Test-Path 'dist/install-windows.exe')) { throw 'Installer output is missing' }
+      - name: Smoke-test installed Windows app
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'M4-TTS-installer-smoke'
+          $setup = (Resolve-Path 'dist/install-windows.exe').Path
+          $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$installDir") -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)" }
+          $installed = Join-Path $installDir 'M4-TTS.exe'
+          if (-not (Test-Path $installed)) { throw 'Installer did not install M4-TTS.exe' }
+          foreach ($mode in @('--verify-ui-runtime', '--verify-local-piper')) {
+            $check = Start-Process -FilePath $installed -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
+            if ($check.ExitCode -ne 0) { throw "Installed app mode $mode failed with exit code $($check.ExitCode)" }
+          }
       - name: Verify packaged Windows audio backend
         shell: pwsh
         run: |
@@ -84,8 +104,10 @@ jobs:
           Remove-Item $marker -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: M4-TTS-portable
-          path: dist/M4-TTS.exe
+          name: M4-TTS-Windows
+          path: |
+            dist/M4-TTS.exe
+            dist/install-windows.exe
           if-no-files-found: error
           retention-days: 30
   release:
@@ -97,16 +119,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: M4-TTS-portable
+          name: M4-TTS-Windows
           path: dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           name: M4-TTS ${{ github.ref_name }}
-          files: dist/M4-TTS.exe
+          files: |
+            dist/M4-TTS.exe
+            dist/install-windows.exe
           body: |
-            Windows portable build of M4-TTS.
+            Windows builds of M4-TTS.
 
-            - Windows 10/11 x64: download `M4-TTS.exe` and run it; no installation required.
+            - Portable: download `M4-TTS.exe` and run it; no installation required.
+            - Installer: download `install-windows.exe` for a per-user Windows 10/11 x64 installation; administrator rights are not required.
             - Ubuntu GNOME и macOS: инструкции установки — в [README](https://github.com/themaltsev/m4-pc-voice-helper#установка).
             - Пакеты `.deb` и `.dmg` пока не входят в этот релиз.
