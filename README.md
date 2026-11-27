@@ -6,17 +6,17 @@
 
 Готовые версии и загрузки: [GitHub Releases](https://github.com/themaltsev/M4-TTS/releases/latest).
 
-| Платформа | Установщик |
+| Платформа | Запуск |
 |---|---|
 | Ubuntu GNOME | `./install-linux.sh` |
-| Windows 10/11 x64 | `install-windows.exe` |
+| Windows 10/11 x64 | скачай и запусти `M4-TTS.exe` — установка не нужна |
 | macOS | `./install-mac.sh` |
 
-На Linux запускай установщик из графического сеанса и от обычного пользователя. macOS требует Homebrew; Windows-инсталлятор включает приложение и Piper-voice runtime. Выбор движка хранится в пользовательском конфиге платформы.
+На Linux запускай установщик из графического сеанса и от обычного пользователя. macOS требует Homebrew. Windows portable-файл включает приложение и локальную модель Piper; конфиг `config.env` создаётся рядом с `.exe`.
 
-Установщики не включают приложение в автозапуск. После установки запусти его из меню «Пуск» (Windows), командой `selected-text-speech-tray` (macOS) или меню приложений GNOME (Ubuntu), чтобы появился значок. В меню значка открой **Настройки…**. Чекбокс «Запускать вместе с системой» включает и выключает автозапуск; на Linux в меню приложений также создаётся отдельный ярлык настроек.
+Приложение не включается в автозапуск само. Запусти его двойным щелчком по `.exe` (Windows), командой `selected-text-speech-tray` (macOS) или из меню приложений GNOME (Ubuntu), чтобы появился значок. В меню значка открой **Настройки…**. Чекбокс «Запускать вместе с системой» включает и выключает автозапуск.
 
-Windows удаляется через «Параметры → Приложения → Установленные приложения» или через ярлык «Удалить M4-TTS» в меню «Пуск». В каталоге установки также есть `uninstall-windows.cmd`.
+Чтобы закрыть Windows-версию, выбери «Выход» в меню значка. Для portable-версии достаточно удалить `.exe` и созданный рядом `config.env` (если настройки больше не нужны).
 
 ## Движок и конфигурация
 
@@ -37,7 +37,7 @@ TTS_ENGINE=edge
 
 - Linux checkout: `config.local.env` в корне проекта (не коммитится).
 - macOS: `~/Library/Application Support/selected-text-speech/config.env`.
-- Windows: `%APPDATA%\selected-text-speech\config.env`.
+- Windows portable: рядом с `M4-TTS.exe` в `config.env`.
 
 ## Поведение платформ
 
@@ -70,7 +70,7 @@ cat article.txt | ./linux-gnome/bin/speak
 - `linux-gnome/` — команды, GTK/tray indicator, clipboard и потоковая выдача аудио в Linux.
 - `macos/speech.py` — menu-bar runtime, глобальный хоткей и Notification Center.
 - `windows/speech.py` — Windows tray runtime и системные уведомления.
-- `install-linux.sh`, `install-mac.sh`, `uninstall-linux.sh`, `windows/installer.iss`, `windows/uninstall-windows.cmd` — platform installers and cleanup.
+- `install-linux.sh`, `install-mac.sh`, `uninstall-linux.sh` — platform setup and cleanup scripts.
 - `requirements-piper.txt`, `requirements-edge.txt` — фиксируемые зависимости движков.
 - `scripts/download_voice.py` — загрузка голоса с проверкой SHA-256.
 - `THIRD_PARTY.md` — лицензии Piper и модели голоса.

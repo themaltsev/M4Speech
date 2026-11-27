@@ -13,9 +13,10 @@ from pathlib import Path
 APP = "selected-text-speech"
 APP_DIR = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
            else Path(__file__).resolve().parents[1])
-ROOT = Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP
+PORTABLE = getattr(sys, "frozen", False) and Path(sys.executable).name.lower() == "m4-tts.exe"
+ROOT = APP_DIR if PORTABLE else Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP
 STATE = ROOT / "state"
-CONFIG = Path(os.environ.get("APPDATA", Path.home())) / APP / "config.env"
+CONFIG = ROOT / "config.env" if PORTABLE else Path(os.environ.get("APPDATA", Path.home())) / APP / "config.env"
 PID = STATE / "worker.pid"
 TRAY_PID = STATE / "tray.pid"
 STARTED = STATE / "started-at"
@@ -33,9 +34,10 @@ if sys.platform == "win32" and getattr(sys, "frozen", False) and hasattr(os, "ad
 
 
 def settings() -> dict[str, str]:
+    bundle_dir = Path(sys._MEIPASS) if PORTABLE else APP_DIR
     values = {
         "TTS_ENGINE": "piper",
-        "PIPER_MODEL": str(APP_DIR / "models" / "ru_RU-irina-medium.onnx"),
+        "PIPER_MODEL": str(bundle_dir / "models" / "ru_RU-irina-medium.onnx"),
         "PIPER_LENGTH_SCALE": "",
         "PIPER_VOLUME": "1.0",
         "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "EDGE_TTS_RATE": "+0%",

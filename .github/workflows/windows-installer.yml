@@ -1,4 +1,4 @@
-name: Windows installer
+name: Windows portable
 
 on:
   push:
@@ -33,29 +33,32 @@ jobs:
       - name: Verify Piper can synthesize the local voice
         run: >-
           python -c "import wave; from piper import PiperVoice; v=PiperVoice.load('dist/models/ru_RU-irina-medium.onnx'); f=wave.open('smoke.wav','wb'); v.synthesize_wav('Проверка локальной модели',f); f.close()"
-      - name: Build Windows executable
+      - name: Build portable Windows executable
         run: >-
           pyinstaller --clean --noconfirm --onefile --console
-          --name selected-text-speech
+          --name M4-TTS
+          --paths .
           --collect-all edge_tts --collect-all piper --collect-all onnxruntime
           --collect-all pygame --collect-all pystray --collect-all PIL
           --add-data "resources/m4-tts.png;resources" --add-data "resources/m4-tts-playing.png;resources"
+          --add-data "dist/models/ru_RU-irina-medium.onnx;models"
+          --add-data "dist/models/ru_RU-irina-medium.onnx.json;models"
           --hidden-import keyboard --hidden-import onnxruntime.capi.onnxruntime_pybind11_state
           windows/speech.py
       - name: Verify packaged Windows audio backend
         shell: pwsh
         run: |
-          & (Resolve-Path 'dist/selected-text-speech.exe') --verify-audio-backend
+          & (Resolve-Path 'dist/M4-TTS.exe') --verify-audio-backend
           if ($LASTEXITCODE -ne 0) {
             throw "Packaged pygame audio backend failed to load: $LASTEXITCODE"
           }
-          & (Resolve-Path 'dist/selected-text-speech.exe') --verify-local-piper
+          & (Resolve-Path 'dist/M4-TTS.exe') --verify-local-piper
           if ($LASTEXITCODE -ne 0) {
             throw "Packaged local Piper synthesis failed: $LASTEXITCODE"
           }
           $marker = Join-Path $env:TEMP 'selected-text-speech-worker-smoke.txt'
           Remove-Item $marker -Force -ErrorAction SilentlyContinue
-          & (Resolve-Path 'dist/selected-text-speech.exe') --verify-detached-worker $marker
+          & (Resolve-Path 'dist/M4-TTS.exe') --verify-detached-worker $marker
           if ($LASTEXITCODE -ne 0) {
             throw "Could not start independent one-file worker: $LASTEXITCODE"
           }
@@ -67,83 +70,10 @@ jobs:
             throw 'Detached one-file worker did not finish local Piper synthesis'
           }
           Remove-Item $marker -Force
-      - name: Install Inno Setup
-        run: choco install innosetup --no-progress -y
-      - name: Build installer
-        run: iscc windows/installer.iss
-      - name: Install and verify Windows package
-        shell: pwsh
-        run: |
-          $installer = (Resolve-Path 'dist/install-windows.exe').Path
-          $result = Start-Process -FilePath $installer `
-            -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') `
-            -Wait -PassThru
-          if ($result.ExitCode -ne 0) {
-            throw "Installer failed with exit code $($result.ExitCode)"
-          }
-
-          $installDir = Join-Path $env:LOCALAPPDATA 'SelectedTextSpeech'
-          $appExe = Join-Path $installDir 'selected-text-speech.exe'
-          $runner = Join-Path $installDir 'run-tray.vbs'
-          $uninstaller = Join-Path $installDir 'unins000.exe'
-          $uninstallCommand = Join-Path $installDir 'uninstall-windows.cmd'
-          $config = Join-Path $env:APPDATA 'selected-text-speech\config.env'
-          foreach ($path in @($appExe, $runner, $uninstaller, $uninstallCommand)) {
-            if (-not (Test-Path $path)) { throw "Missing installed file: $path" }
-          }
-          if (-not (Select-String -Path $config -Pattern '^HOTKEY=alt\+esc$' -Quiet)) {
-            throw 'Windows installer did not configure Alt+Escape as the default hotkey'
-          }
-
-          $shortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\M4-TTS.lnk'
-          if (-not (Test-Path $shortcutPath)) { throw "Missing Start Menu shortcut: $shortcutPath" }
-          $shell = New-Object -ComObject WScript.Shell
-          $shortcut = $shell.CreateShortcut($shortcutPath)
-          if ($shortcut.TargetPath -notlike '*\wscript.exe') {
-            throw "Shortcut does not use Windows Script Host: $($shortcut.TargetPath)"
-          }
-          if ($shortcut.Arguments -notmatch 'run-tray\.vbs') {
-            throw "Shortcut does not pass run-tray.vbs: $($shortcut.Arguments)"
-          }
-
-          $uninstallShortcutPath = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Uninstall M4-TTS.lnk'
-          if (-not (Test-Path $uninstallShortcutPath)) {
-            throw "Missing uninstall shortcut: $uninstallShortcutPath"
-          }
-          $uninstallShortcut = $shell.CreateShortcut($uninstallShortcutPath)
-          if ($uninstallShortcut.TargetPath -notlike '*\cmd.exe') {
-            throw "Uninstall shortcut does not launch cmd.exe: $($uninstallShortcut.TargetPath)"
-          }
-          if ($uninstallShortcut.Arguments -notmatch 'uninstall-windows\.cmd') {
-            throw "Uninstall shortcut does not pass uninstall-windows.cmd: $($uninstallShortcut.Arguments)"
-          }
-
-          $wscript = Join-Path $env:WINDIR 'System32\wscript.exe'
-          $arguments = '"{0}" "{1}"' -f $runner, $appExe
-          $launch = Start-Process -FilePath $wscript -ArgumentList $arguments -PassThru
-          $appProcess = $null
-          $deadline = (Get-Date).AddSeconds(20)
-          try {
-            do {
-              $appProcess = Get-Process -Name 'selected-text-speech' -ErrorAction SilentlyContinue |
-                Select-Object -First 1
-              if ($appProcess) { break }
-              Start-Sleep -Milliseconds 500
-            } while ((Get-Date) -lt $deadline)
-            if (-not $appProcess) {
-              throw 'run-tray.vbs did not start selected-text-speech.exe through WScript'
-            }
-          }
-          finally {
-            if ($appProcess) {
-              Stop-Process -Id $appProcess.Id -Force -ErrorAction SilentlyContinue
-            }
-            Stop-Process -Id $launch.Id -Force -ErrorAction SilentlyContinue
-          }
       - uses: actions/upload-artifact@v4
         with:
-          name: install-windows
-          path: dist/install-windows.exe
+          name: M4-TTS-portable
+          path: dist/M4-TTS.exe
           if-no-files-found: error
           retention-days: 30
   release:
@@ -155,16 +85,16 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: install-windows
+          name: M4-TTS-portable
           path: dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           name: M4-TTS ${{ github.ref_name }}
-          files: dist/install-windows.exe
+          files: dist/M4-TTS.exe
           body: |
-            Первый публичный релиз M4-TTS.
+            Windows portable build of M4-TTS.
 
-            - Windows 10/11 x64: `install-windows.exe`.
+            - Windows 10/11 x64: download `M4-TTS.exe` and run it; no installation required.
             - Ubuntu GNOME и macOS: инструкции установки — в [README](https://github.com/themaltsev/M4-TTS#установка).
             - Пакеты `.deb` и `.dmg` пока не входят в этот релиз.
