@@ -29,8 +29,8 @@ jobs:
           python-version: '3.12'
       - name: Install app dependencies and packager
         run: python -m pip install -r requirements-piper.txt -r requirements-edge.txt -r requirements-windows.txt pyinstaller
-      - name: Download the default local voice
-        run: python scripts/download_voice.py dist/models
+      - name: Download Russian local voices for Windows
+        run: python scripts/download_voice.py --windows dist/models
       - name: Verify Piper can synthesize the local voice
         run: >-
           python -c "import wave; from piper import PiperVoice; v=PiperVoice.load('dist/models/ru_RU-irina-medium.onnx'); f=wave.open('smoke.wav','wb'); v.synthesize_wav('Проверка локальной модели',f); f.close()"
@@ -45,9 +45,16 @@ jobs:
           --add-data "resources/m4-tts.png;resources" --add-data "resources/m4-tts-playing.png;resources"
           --add-data "dist/models/ru_RU-irina-medium.onnx;models"
           --add-data "dist/models/ru_RU-irina-medium.onnx.json;models"
+          --add-data "dist/models/ru_RU-denis-medium.onnx;models"
+          --add-data "dist/models/ru_RU-denis-medium.onnx.json;models"
+          --add-data "dist/models/ru_RU-dmitri-medium.onnx;models"
+          --add-data "dist/models/ru_RU-dmitri-medium.onnx.json;models"
+          --add-data "dist/models/ru_RU-ruslan-medium.onnx;models"
+          --add-data "dist/models/ru_RU-ruslan-medium.onnx.json;models"
           --hidden-import keyboard --hidden-import tkinter --hidden-import tkinter.ttk
           --hidden-import windows.app --hidden-import windows.gui --hidden-import windows.hotkeys
           --hidden-import windows.processes --hidden-import windows.clipboard
+          --hidden-import win32com.client --hidden-import win32com.client.dynamic
           --hidden-import pythoncom --hidden-import pywintypes --hidden-import win32api
           --hidden-import win32con --hidden-import win32gui --hidden-import win32process
           --hidden-import onnxruntime.capi.onnxruntime_pybind11_state
@@ -56,7 +63,7 @@ jobs:
         shell: pwsh
         run: |
           $exe = (Resolve-Path 'dist/M4-TTS.exe').Path
-          foreach ($mode in @('--verify-ui-runtime', '--verify-audio-backend', '--verify-local-piper')) {
+          foreach ($mode in @('--verify-ui-runtime', '--verify-audio-backend', '--verify-local-piper', '--verify-piper-voices', '--verify-windows-voices')) {
             $result = Start-Process -FilePath $exe -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
             if ($result.ExitCode -ne 0) { throw "Packaged mode $mode failed with exit code $($result.ExitCode)" }
           }

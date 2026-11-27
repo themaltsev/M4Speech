@@ -55,6 +55,7 @@ def settings() -> dict[str, str]:
         "PIPER_VOLUME": "1.0",
         "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "EDGE_TTS_RATE": "+0%",
         "EDGE_TTS_VOLUME": "+0%", "EDGE_TTS_PITCH": "+0Hz",
+        "WINDOWS_TTS_VOICE": "",
         "MPV_PLAYBACK_SPEED": "1.35", "MPV_PLAYBACK_VOLUME": "100",
         "HOTKEY_SUPPRESS": "true",
         "API_MAX_ATTEMPTS": "3", "API_RETRY_BASE_SECONDS": "1.5",
@@ -77,9 +78,8 @@ def settings() -> dict[str, str]:
     values.update({k: v for k, v in os.environ.items() if k in values})
     model_path = Path(values["PIPER_MODEL"]).expanduser()
     if not model_path.is_absolute():
-        model_path = APP_DIR / model_path
-    if PORTABLE and not model_path.is_file() and model_path.name == "ru_RU-irina-medium.onnx":
-        model_path = bundle_dir / "models" / model_path.name
+        bundled = bundle_dir / "models" / model_path.name
+        model_path = bundled if PORTABLE and bundled.is_file() else APP_DIR / model_path
     values["PIPER_MODEL"] = str(model_path)
     if not values["PIPER_LENGTH_SCALE"].strip():
         values["PIPER_LENGTH_SCALE"] = str(1.0 / float(values["MPV_PLAYBACK_SPEED"]))
@@ -193,6 +193,76 @@ def piper_audio_file(text: str, cfg: dict[str, str]) -> Path:
         raise
 
 
+def piper_models() -> dict[str, str]:
+    """Return available Piper model display names mapped to model paths."""
+    bundle_dir = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else APP_DIR
+    candidates = (bundle_dir / "models", APP_DIR / "models", ROOT / "models")
+    voice_names = {"irina": "Ирина", "denis": "Денис", "dmitri": "Дмитрий", "ruslan": "Руслан"}
+    models: dict[str, str] = {}
+    for directory in candidates:
+        try:
+            for model in directory.glob("*.onnx"):
+                if model.with_suffix(model.suffix + ".json").is_file():
+                    voice = model.stem.removeprefix("ru_RU-").removesuffix("-medium")
+                    label = voice_names.get(voice, voice.replace("_", " ").title())
+                    models.setdefault(label, str(model.resolve()))
+        except OSError:
+            continue
+    return models
+
+
+def windows_voices() -> dict[str, str]:
+    """Enumerate installed Windows SAPI voices (the built-in System.Speech engine)."""
+    import pythoncom
+    import win32com.client
+
+    pythoncom.CoInitialize()
+    try:
+        synthesizer = win32com.client.Dispatch("SAPI.SpVoice")
+        voices = synthesizer.GetVoices()
+        result = {}
+        for index in range(voices.Count):
+            token = voices.Item(index)
+            name = str(token.GetDescription())
+            result[name] = str(token.Id)
+        return result
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def windows_speech(text: str, cfg: dict[str, str]) -> None:
+    """Speak with the Windows-installed SAPI voice without a console process."""
+    import pythoncom
+    import win32com.client
+
+    pythoncom.CoInitialize()
+    try:
+        synthesizer = win32com.client.Dispatch("SAPI.SpVoice")
+        selected = cfg.get("WINDOWS_TTS_VOICE", "").strip()
+        if selected:
+            tokens = synthesizer.GetVoices()
+            matched = False
+            for index in range(tokens.Count):
+                token = tokens.Item(index)
+                if str(token.Id) == selected or str(token.GetDescription()) == selected:
+                    synthesizer.Voice = token
+                    matched = True
+                    break
+            if not matched:
+                raise RuntimeError("Выбранный голос Windows больше не установлен")
+        speed = float(cfg.get("MPV_PLAYBACK_SPEED", "1.0"))
+        synthesizer.Rate = max(-10, min(10, round((speed - 1.0) * 10)))
+        synthesizer.Volume = max(0, min(100, int(cfg.get("MPV_PLAYBACK_VOLUME", "100"))))
+        PLAYING.write_text(str(time.time()), encoding="ascii")
+        # Use synchronous SAPI from this dedicated worker thread/process. With
+        # SPF_ASYNC, COM may report WaitingForSpeakComplete immediately; releasing
+        # the voice then can cancel playback before any sound reaches the device.
+        synthesizer.Speak(text, 0)
+    finally:
+        PLAYING.unlink(missing_ok=True)
+        pythoncom.CoUninitialize()
+
+
 async def worker(text: str) -> int:
     # `--worker` normally inherits a directory created by `start()`, but the
     # GUI's voice-test path runs the worker directly in the UI process.
@@ -212,6 +282,9 @@ async def worker(text: str) -> int:
                     PLAYING.write_text(str(time.time()), encoding="ascii")
                     winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
                     return 0
+            elif engine == "windows":
+                windows_speech(text, cfg)
+                return 0
             elif engine == "edge":
                 import edge_tts
                 audio = bytearray()
@@ -228,7 +301,7 @@ async def worker(text: str) -> int:
                     audio_path = Path(out.name)
                 AUDIO_PATH.write_text(str(audio_path), encoding="utf-8")
             else:
-                raise ValueError("TTS_ENGINE должен быть piper или edge")
+                raise ValueError("TTS_ENGINE должен быть piper, windows или edge")
 
             import pygame
             pygame.mixer.init()
@@ -305,6 +378,15 @@ def main() -> int:
         import tkinter
         console_print(f"Tk {tkinter.Tcl().eval('info patchlevel')} ready")
         return 0
+    if args == ["--verify-windows-voices"]:
+        voices = windows_voices()
+        if not voices:
+            raise RuntimeError("Windows не вернула установленные SAPI-голоса")
+        console_print("Windows SAPI voices: " + ", ".join(voices))
+        return 0
+    if args == ["--verify-windows-speech"]:
+        windows_speech("Проверка встроенного голоса Windows", settings())
+        return 0
     if args and args[0] == "--verify-local-piper" and len(args) <= 2:
         audio_path = piper_audio_file("Проверка локального голоса", settings())
         try:
@@ -313,6 +395,19 @@ def main() -> int:
             audio_path.unlink(missing_ok=True)
         if len(args) == 2:
             Path(args[1]).write_text("ok", encoding="ascii")
+        return 0
+    if args == ["--verify-piper-voices"]:
+        available = piper_models()
+        if not available:
+            raise RuntimeError("Не найдено ни одной модели Piper")
+        for name, model in sorted(available.items()):
+            cfg = settings()
+            cfg["PIPER_MODEL"] = model
+            audio_path = piper_audio_file("Проверка голоса", cfg)
+            try:
+                console_print(f"Piper {name}: {audio_path.stat().st_size} bytes")
+            finally:
+                audio_path.unlink(missing_ok=True)
         return 0
     if args and args[0] == "--verify-detached-worker" and len(args) == 2:
         command = [sys.executable, "--verify-local-piper", args[1]]

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import platform
+from pathlib import Path
+import sys
 import tkinter as tk
 from tkinter import ttk
 
@@ -26,6 +28,12 @@ WINDOWS_KEY_NAMES = {
     186: ";", 187: "=", 188: ",", 189: "-", 190: ".", 191: "/",
     192: "`", 219: "[", 220: "\\", 221: "]", 222: "'",
 }
+ENGINE_LABELS = {
+    "edge": "☁️ Облачная модель",
+    "piper": "🧠 Локальная модель",
+    "windows": "🚀 Встроенная модель",
+}
+ENGINE_CODES = {label: code for code, label in ENGINE_LABELS.items()}
 
 
 def _captured_key_name(event) -> str:
@@ -61,23 +69,37 @@ class SettingsWindow:
         ttk.Label(self.frame, textvariable=self.status).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 14))
 
         config = app.current_settings()
-        self.engine = tk.StringVar(value=config.get("TTS_ENGINE", "piper"))
-        self.voice = tk.StringVar(value=config.get("EDGE_TTS_VOICE", "ru-RU-SvetlanaNeural"))
+        engine_code = config.get("TTS_ENGINE", "piper")
+        self.engine = tk.StringVar(value=ENGINE_LABELS.get(engine_code, ENGINE_LABELS["piper"]))
+        self.voice = tk.StringVar()
+        self.voice_label = tk.StringVar(value="Голос")
+        self.voice_maps = {
+            "edge": {config.get("EDGE_TTS_VOICE", "ru-RU-SvetlanaNeural"): config.get("EDGE_TTS_VOICE", "ru-RU-SvetlanaNeural")},
+            "windows": {config.get("WINDOWS_TTS_VOICE", ""): config.get("WINDOWS_TTS_VOICE", "")},
+            "piper": {},
+        }
+        self.voice_names = {
+            "edge": config.get("EDGE_TTS_VOICE", "ru-RU-SvetlanaNeural"),
+            "windows": config.get("WINDOWS_TTS_VOICE", ""),
+            "piper": "",
+        }
+        self._active_engine = engine_code
         self.hotkey = tk.StringVar(value=config.get("HOTKEY", "alt+esc"))
         self.speed = tk.DoubleVar(value=self._number(config.get("MPV_PLAYBACK_SPEED"), 1.0))
         self.volume = tk.DoubleVar(value=self._number(config.get("PIPER_VOLUME"), 1.0) * 100)
         self.suppress = tk.BooleanVar(value=config.get("HOTKEY_SUPPRESS", "true").lower() not in {"0", "false", "no"})
         self.startup = tk.BooleanVar(value=app.autostart_enabled())
-        self.voice_options = [self.voice.get(), "ru-RU-DmitryNeural", "ru-RU-DariyaNeural", "ru-RU-SvetlanaNeural"]
+        self.voice_options = []
         self._capture = False
         self._capture_modifiers: set[str] = set()
 
         self._row_label(2, "Движок озвучки")
-        engine_box = ttk.Combobox(self.frame, textvariable=self.engine, state="readonly", values=("piper", "edge"))
+        engine_box = ttk.Combobox(self.frame, textvariable=self.engine, state="readonly",
+                                  values=(ENGINE_LABELS["edge"], ENGINE_LABELS["piper"], ENGINE_LABELS["windows"]))
         engine_box.grid(row=2, column=1, sticky="ew", pady=5)
         engine_box.bind("<<ComboboxSelected>>", lambda _e: self._engine_changed())
 
-        self._row_label(3, "Голос Edge TTS")
+        ttk.Label(self.frame, textvariable=self.voice_label).grid(row=3, column=0, sticky="w", padx=(0, 18), pady=5)
         self.voice_box = ttk.Combobox(self.frame, textvariable=self.voice, values=self.voice_options)
         self.voice_box.grid(row=3, column=1, sticky="ew", pady=5)
         self.cloud_note = tk.Label(self.frame, text="Edge TTS отправляет текст во внешний сервис Microsoft.",
@@ -123,7 +145,6 @@ class SettingsWindow:
 
         self.root.bind_all("<KeyPress>", self._capture_key, add=True)
         self._engine_changed()
-        app.fetch_voices(self.set_voices)
         self.refresh_status()
 
     @staticmethod
@@ -137,8 +158,30 @@ class SettingsWindow:
         ttk.Label(self.frame, text=title).grid(row=row, column=0, sticky="w", padx=(0, 18), pady=5)
 
     def _engine_changed(self) -> None:
-        self.voice_box.configure(state="readonly" if self.engine.get() == "edge" else "disabled")
-        self.cloud_note.configure(foreground="#9b4d00" if self.engine.get() == "edge" else "#777777")
+        engine = ENGINE_CODES.get(self.engine.get(), self.engine.get())
+        if engine != self._active_engine:
+            self.voice_names[self._active_engine] = self.voice.get()
+            self._active_engine = engine
+        self.voice_label.set({"edge": "Голос Edge TTS", "windows": "Голос Windows", "piper": "Голос Piper"}.get(engine, "Голос"))
+        self.cloud_note.configure(
+            text="Edge TTS передаёт текст во внешний сервис Microsoft." if engine == "edge" else "Windows использует установленные в системе голоса." if engine == "windows" else "Piper синтезирует речь локально на этом компьютере.",
+            foreground="#9b4d00" if engine == "edge" else "#555555")
+        self._show_voice_options(engine)
+        self.app.fetch_voices(engine, lambda voices, selected=engine: self.set_voices(selected, voices))
+
+    def _show_voice_options(self, engine: str) -> None:
+        options = self.voice_maps.get(engine, {})
+        names = sorted(options)
+        current = self.voice_names.get(engine, "")
+        if current and current not in names:
+            names.insert(0, current)
+        self.voice_box.configure(values=names, state="readonly" if names else "disabled")
+        if current:
+            self.voice.set(current)
+        elif names:
+            self.voice.set(names[0])
+        else:
+            self.voice.set("Загрузка голосов…")
 
     def _speed_changed(self, _value=None) -> None:
         self.speed_value.set(f"{self.speed.get():.2f}×")
@@ -193,18 +236,32 @@ class SettingsWindow:
             self.hint.set("Нужно сочетание с Ctrl, Alt, Shift или Win.")
         return "break"
 
-    def set_voices(self, voices: list[str]) -> None:
-        current = self.voice.get()
-        self.voice_options = sorted(set(voices) | {current})
-        self.voice_box.configure(values=self.voice_options)
+    def set_voices(self, engine: str, voices: dict[str, str]) -> None:
+        self.voice_maps[engine] = voices
+        if engine == "piper":
+            configured = self.app.current_settings().get("PIPER_MODEL", "")
+            match = next((name for name, path in voices.items() if path.casefold() == configured.casefold()), "")
+            if match:
+                self.voice_names[engine] = match
+        elif engine == "windows":
+            configured = self.app.current_settings().get("WINDOWS_TTS_VOICE", "")
+            match = next((name for name, token in voices.items() if token == configured or name == configured), "")
+            if match:
+                self.voice_names[engine] = match
+        if self.engine.get() == engine:
+            self._show_voice_options(engine)
 
     def values(self) -> dict[str, str]:
+        engine = ENGINE_CODES.get(self.engine.get(), self.engine.get())
+        self.voice_names[engine] = self.voice.get()
         speed = max(0.5, min(2.5, self.speed.get()))
         volume = max(0, min(100, round(self.volume.get())))
         rate = round((speed - 1.0) * 100)
         return {
-            "TTS_ENGINE": self.engine.get(),
-            "EDGE_TTS_VOICE": self.voice.get().strip(),
+            "TTS_ENGINE": engine,
+            "EDGE_TTS_VOICE": self.voice_maps.get("edge", {}).get(self.voice_names.get("edge", ""), self.voice_names.get("edge", "")),
+            "WINDOWS_TTS_VOICE": self.voice_maps.get("windows", {}).get(self.voice_names.get("windows", ""), self.voice_names.get("windows", "")),
+            "PIPER_MODEL": self._piper_model_value(),
             "EDGE_TTS_RATE": f"{rate:+d}%",
             "MPV_PLAYBACK_SPEED": f"{speed:.2f}",
             "MPV_PLAYBACK_VOLUME": str(volume),
@@ -213,6 +270,18 @@ class SettingsWindow:
             "HOTKEY_SUPPRESS": "true" if self.suppress.get() else "false",
             "AUTOSTART": "true" if self.startup.get() else "false",
         }
+
+    def _piper_model_value(self) -> str:
+        model = self.voice_maps.get("piper", {}).get(
+            self.voice_names.get("piper", ""), self.app.current_settings().get("PIPER_MODEL", ""))
+        if model and getattr(self.app.speech, "PORTABLE", False):
+            bundled_models = (Path(sys._MEIPASS) / "models").resolve()
+            try:
+                if Path(model).resolve().parent == bundled_models:
+                    return f"models\\{Path(model).name}"
+            except OSError:
+                pass
+        return model
 
     def apply(self, silent: bool = False) -> bool:
         error = self.app.apply_settings(self.values())

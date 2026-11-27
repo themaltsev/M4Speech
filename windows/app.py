@@ -243,15 +243,24 @@ class Runtime:
                 self.commands.put(("voice_result", (callback, False, "Ошибка теста голоса. Подробности в журнале.")))
         threading.Thread(target=run, name="m4tts-voice-test", daemon=True).start()
 
-    def fetch_voices(self, callback) -> None:
+    def fetch_voices(self, engine: str, callback) -> None:
         def run():
             try:
-                import edge_tts
-                voices = asyncio.run(edge_tts.list_voices())
-                names = [item["ShortName"] for item in voices if item.get("Locale", "").lower().startswith("ru-")]
-                self.commands.put(("voices_result", (callback, names)))
+                if engine == "edge":
+                    import edge_tts
+                    voices = asyncio.run(edge_tts.list_voices())
+                    result = {item["ShortName"]: item["ShortName"] for item in voices
+                              if item.get("Locale", "").lower().startswith("ru-")}
+                elif engine == "windows":
+                    result = self.speech.windows_voices()
+                elif engine == "piper":
+                    result = self.speech.piper_models()
+                else:
+                    result = {}
+                self.commands.put(("voices_result", (callback, result)))
             except Exception as exc:
-                self.log.info("Could not refresh Edge voice list (%s)", type(exc).__name__)
+                self.log.info("Could not refresh %s voice list (%s)", engine, type(exc).__name__)
+                self.commands.put(("voices_result", (callback, {})))
         threading.Thread(target=run, name="m4tts-edge-voices", daemon=True).start()
 
     def pause_hotkey(self) -> None:
