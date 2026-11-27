@@ -1,6 +1,7 @@
 #define AppName "M4Speech"
-#define AppVersion "1.2.2"
-#define AppExe "M4-TTS.exe"
+#define AppVersion "1.2.3"
+#define AppExe "M4SPEECH.exe"
+#define SourceExe "M4-TTS.exe"
 
 [Setup]
 AppId={{90C85A27-B6BB-4FD1-BB7E-6D9A1B711FAB}
@@ -30,7 +31,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "{userappdata}\selected-text-speech"
 
 [Files]
-Source: "..\dist\M4-TTS.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
 Source: "uninstall-windows.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

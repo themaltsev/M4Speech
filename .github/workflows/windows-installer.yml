@@ -81,8 +81,8 @@ jobs:
           $setup = (Resolve-Path 'dist/M4SPEECH-Setup.exe').Path
           $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)" }
-          $installed = Join-Path $installDir 'M4-TTS.exe'
-          if (-not (Test-Path $installed)) { throw 'Installer did not install M4-TTS.exe' }
+          $installed = Join-Path $installDir 'M4SPEECH.exe'
+          if (-not (Test-Path $installed)) { throw 'Installer did not install M4SPEECH.exe' }
           foreach ($mode in @('--verify-ui-runtime', '--verify-local-piper')) {
             $check = Start-Process -FilePath $installed -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
             if ($check.ExitCode -ne 0) { throw "Installed app mode $mode failed with exit code $($check.ExitCode)" }
