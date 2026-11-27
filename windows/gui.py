@@ -105,7 +105,20 @@ class SettingsWindow:
         self.frame.pack(fill="both", expand=True)
         self.frame.columnconfigure(1, weight=1)
 
-        ttk.Label(self.frame, text="M4Speech", font=("Segoe UI", 23, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
+        header = ttk.Frame(self.frame)
+        header.grid(row=0, column=0, columnspan=2, sticky="ew")
+        header.columnconfigure(1, weight=1)
+        ttk.Label(header, text="M4Speech", font=("Segoe UI", 23, "bold")).grid(
+            row=0, column=0, sticky="w"
+        )
+        ttk.Label(
+            header,
+            text="озвучивает выделенный текст по сочетанию клавиш",
+            style="HeaderSubtitle.TLabel",
+            anchor="e",
+            justify="right",
+            wraplength=390,
+        ).grid(row=0, column=1, sticky="e", padx=(12, 0))
         self.status = tk.StringVar(value="Запущено")
         ttk.Label(self.frame, textvariable=self.status).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 14))
 
@@ -239,6 +252,8 @@ class SettingsWindow:
                              font=("Segoe UI", 11))
         self.style.configure("TFrame", background=colors["bg"])
         self.style.configure("TLabel", background=colors["bg"], foreground=colors["fg"])
+        self.style.configure("HeaderSubtitle.TLabel", background=colors["bg"],
+                             foreground=colors["muted"], font=("Segoe UI", 10))
         self.style.configure("TButton", background=colors["bg"], foreground=colors["fg"],
                              bordercolor=colors["border"], focuscolor=colors["accent"], padding=(9, 4))
         self.style.map("TButton", background=[("active", colors["select"]), ("pressed", colors["select"])])

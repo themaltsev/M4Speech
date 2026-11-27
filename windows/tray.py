@@ -11,7 +11,7 @@ def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bo
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
             f'<circle cx="24" cy="24" r="23" fill="{color}"/>'
             f'<text x="24" y="24" text-anchor="middle" dominant-baseline="central" '
-            f'font-family="Arial,sans-serif" font-weight="bold" font-size="{size}" fill="#132017">{label}</text></svg>')
+            f'font-family="Arial,sans-serif" font-weight="bold" font-size="{size}" fill="#ffffff">{label}</text></svg>')
 
 
 def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False) -> Image.Image:
@@ -28,7 +28,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
             font = ImageFont.truetype('arialbd.ttf', size * factor)
         except OSError:
             font = ImageFont.truetype('DejaVuSans-Bold.ttf', size * factor)
-        draw.text((24 * factor, 24 * factor), label, font=font, anchor='mm', fill='#132017')
+        draw.text((24 * factor, 24 * factor), label, font=font, anchor='mm', fill='#ffffff')
     return image.resize((48, 48), Image.Resampling.LANCZOS)
 
 
