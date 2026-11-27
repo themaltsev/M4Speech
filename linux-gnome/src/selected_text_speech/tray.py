@@ -4,7 +4,6 @@ import os
 import signal
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import gi
@@ -28,15 +27,34 @@ menu = Gtk.Menu()
 status = Gtk.MenuItem(label="Озвучивание: готово")
 status.set_sensitive(False)
 menu.append(status)
+hotkey_item = Gtk.MenuItem(label="Хоткей: super+escape")
+hotkey_item.set_sensitive(False)
+menu.append(hotkey_item)
+engine_item = Gtk.MenuItem(label="Движок: Piper · локально")
+engine_item.set_sensitive(False)
+menu.append(engine_item)
+
+
+def open_gui(*_args: object) -> None:
+    subprocess.Popen([sys.executable, str(ROOT / "settings_gui.py")])
+
+
+open_item = Gtk.MenuItem(label="Открыть")
+open_item.connect("activate", open_gui)
+menu.append(open_item)
 stop_item = Gtk.MenuItem(label="Остановить озвучивание")
 stop_item.connect("activate", lambda *_: stop_speech())
 menu.append(stop_item)
-settings_item = Gtk.MenuItem(label="Настройки…")
-settings_item.connect("activate", lambda *_: subprocess.Popen([sys.executable, str(ROOT / "settings_gui.py")]))
-menu.append(settings_item)
 menu.append(Gtk.SeparatorMenuItem())
-quit_item = Gtk.MenuItem(label="Закрыть значок")
-quit_item.connect("activate", lambda *_: Gtk.main_quit())
+quit_item = Gtk.MenuItem(label="Выход")
+
+
+def quit_tray(*_args: object) -> None:
+    stop_speech()
+    Gtk.main_quit()
+
+
+quit_item.connect("activate", quit_tray)
 menu.append(quit_item)
 menu.show_all()
 indicator.set_menu(menu)
@@ -45,10 +63,15 @@ indicator.set_menu(menu)
 def update() -> bool:
     pid = worker_pid()
     stop_item.set_sensitive(pid is not None)
+    config = Config.load()
+    engine = config.engine
+    engine_label = {"piper": "Piper · локально", "edge": "Edge TTS · облако"}.get(engine, engine)
+    engine_item.set_label(f"Движок: {engine_label}")
+    hotkey_item.set_label(f"Хоткей: {os.environ.get('HOTKEY', 'super+escape')}")
     active_icon = PLAYING_ICON if pid is not None else IDLE_ICON
     indicator.set_icon_full(str(active_icon), "M4Speech — озвучивание" if pid is not None else "M4Speech — готово")
     if pid is None:
-        description = f"Готово • {Config.load().engine}"
+        description = "Готово"
     else:
         description = f"Озвучивание выполняется • PID {pid}"
     status.set_label(description)

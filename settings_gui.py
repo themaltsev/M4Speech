@@ -26,7 +26,14 @@ def config_path() -> Path:
     if system == "Darwin":
         return Path.home() / "Library/Application Support" / APP / "config.env"
     if system == "Linux":
-        return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / APP / "config.env"
+        user_config = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / APP / "config.env"
+        if user_config.is_file():
+            return user_config
+        root = Path(__file__).resolve().parent
+        for candidate in (root / "config.local.env", root / "config.env"):
+            if candidate.is_file():
+                return candidate
+        return user_config
     return Path.home() / ".config" / APP / "config.env"
 
 
