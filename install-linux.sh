@@ -96,7 +96,7 @@ if [[ "$key_path" != /* ]]; then
   exit 1
 fi
 key_schema="$custom_schema:$key_path"
-gsettings set "$key_schema" name "'M4-TTS'"
+gsettings set "$key_schema" name "'M4Speech'"
 gsettings set "$key_schema" command "'$repo_dir/linux-gnome/bin/speak-selection'"
 gsettings set "$key_schema" binding "'<Super>Escape'"
 
@@ -112,17 +112,17 @@ mkdir -p "$applications_dir"
 cat > "$applications_dir/selected-text-speech.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=M4-TTS
+Name=M4Speech
 Comment=Озвучивание выделенного текста
 Exec=$repo_dir/linux-gnome/bin/speak-tray
-Icon=$repo_dir/resources/m4-tts.svg
+Icon=$repo_dir/resources/m4-speech.svg
 Terminal=false
 Categories=Utility;Accessibility;
 EOF
 cat > "$applications_dir/selected-text-speech-settings.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=M4-TTS — Настройки
+Name=M4Speech — Настройки
 Exec=/usr/bin/python3 $repo_dir/settings_gui.py
 Icon=preferences-system
 Terminal=false
@@ -132,6 +132,6 @@ EOF
 echo
 echo "Установка завершена. Хоткей: Super (⌘ на клавиатуре Mac) + Escape."
 echo "Автозапуск выключен; его можно переключить в Настройках приложения."
-echo "Открой M4-TTS через меню приложений, чтобы появился значок в верхней панели."
+echo "Открой M4Speech через меню приложений, чтобы появился значок в верхней панели."
 echo "Движок выбирается через TTS_ENGINE=piper или TTS_ENGINE=edge в config.local.env."
 echo "Код, модели, настройки и журнал остаются внутри checkout."

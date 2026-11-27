@@ -1,1 +1,1 @@
-"""Windows-specific M4-TTS runtime components."""
+"""Windows-specific M4Speech runtime components."""

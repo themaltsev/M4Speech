@@ -55,8 +55,8 @@ def _show_error(log: logging.Logger, error: BaseException) -> None:
     try:
         ctypes.windll.user32.MessageBoxW(
             None,
-            "M4-TTS не удалось запустить. Подробности записаны в журнал M4-TTS.",
-            "M4-TTS",
+            "M4Speech не удалось запустить. Подробности записаны в журнал M4Speech.",
+            "M4Speech",
             0x10,
         )
     except Exception:
@@ -92,6 +92,7 @@ class Runtime:
         self.hotkey = HotkeyManager(lambda: self.commands.put(("toggle_speech", None)))
         self.worker_lock = threading.Lock()
         self.selection_pending = False
+        self.selection_started_at = 0.0
         self.cancel_pending = False
         self.startup_warning = ""
         self.config = self.current_settings()
@@ -148,8 +149,8 @@ class Runtime:
         from PIL import Image
 
         assets = Path(getattr(sys, "_MEIPASS", self.speech.APP_DIR)) / "resources"
-        icon_file = assets / "m4-tts.png"
-        playing_file = assets / "m4-tts-playing.png"
+        icon_file = assets / "m4-speech.png"
+        playing_file = assets / "m4-speech-playing.png"
         with Image.open(icon_file) as source:
             image = source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
         with Image.open(playing_file) as source:
@@ -158,14 +159,16 @@ class Runtime:
         def command(name):
             return lambda _icon, _item: self.commands.put((name, None))
 
+        self.tray_status = "Готово"
         menu = pystray.Menu(
             pystray.MenuItem("Настройки", command("settings"), default=True),
+            pystray.MenuItem(lambda _item: self.tray_status, None, enabled=False),
             pystray.MenuItem(lambda _item: f"Хоткей: {self.hotkey.spec or 'не активен'}", None, enabled=False),
             pystray.MenuItem(lambda _item: f"Движок: {self.config.get('TTS_ENGINE', 'piper')}", None, enabled=False),
             pystray.MenuItem("Остановить озвучивание", command("stop_speech")),
             pystray.MenuItem("Выход", command("quit")),
         )
-        self.icon = pystray.Icon("m4-tts", image, "M4-TTS", menu)
+        self.icon = pystray.Icon("m4-speech", image, "M4Speech", menu)
         self.icon_waiting = image
         self.icon_playing = playing_image
         threading.Thread(target=self._tray_loop, name="m4tts-tray", daemon=True).start()
@@ -198,7 +201,7 @@ class Runtime:
     def _write_settings(self, values: dict[str, str], replace: bool = False) -> None:
         ordered = {} if replace else dict(self.saved)
         ordered.update(values)
-        text = "# Настройки M4-TTS\n" + "".join(f"{key}={value}\n" for key, value in ordered.items())
+        text = "# Настройки M4Speech\n" + "".join(f"{key}={value}\n" for key, value in ordered.items())
         self.speech.CONFIG.parent.mkdir(parents=True, exist_ok=True)
         temp = self.speech.CONFIG.with_suffix(".tmp")
         temp.write_text(text, encoding="utf-8")
@@ -235,7 +238,7 @@ class Runtime:
     def test_voice(self, callback) -> None:
         def run():
             try:
-                result = asyncio.run(self.speech.worker("Проверка голоса M4-TTS"))
+                result = asyncio.run(self.speech.worker("Проверка голоса M4Speech"))
                 message = "Тестовая фраза воспроизведена." if result == 0 else "Не получилось синтезировать тестовую фразу. Проверь журнал."
                 self.commands.put(("voice_result", (callback, result == 0, message)))
             except Exception as exc:
@@ -286,6 +289,7 @@ class Runtime:
                 self.speech.stop_speech()
             return
         self.selection_pending = True
+        self.selection_started_at = time.time()
         self.cancel_pending = False
 
         def read_and_speak():
@@ -332,10 +336,13 @@ class Runtime:
                     self.speech.stop_speech()
                 elif command == "notify_empty":
                     if self.icon:
-                        self.icon.notify("Сначала выдели текст", "M4-TTS")
+                        self.icon.notify("Сначала выдели текст", "M4Speech")
                 elif command == "notify_error":
                     if self.icon:
-                        self.icon.notify("Не удалось начать озвучивание. Проверь журнал.", "M4-TTS")
+                        self.icon.notify("Не удалось начать озвучивание. Проверь журнал.", "M4Speech")
+                elif command == "update_result":
+                    window, result, error = payload
+                    window.finish_update_check(result, error)
                 elif command == "voices_result":
                     callback, voices = payload
                     callback(voices)
@@ -355,9 +362,26 @@ class Runtime:
         if self.icon:
             try:
                 pid = self.speech.active_pid()
+                preparing = self.selection_pending or pid is not None
                 playing = bool(pid and self.speech.PLAYING.exists())
-                self.icon.title = "M4-TTS — идёт озвучивание" if playing else "M4-TTS — готово"
-                self.icon.icon = self.icon_playing if playing else self.icon_waiting
+                if preparing:
+                    started_at = self.selection_started_at
+                    if pid:
+                        try:
+                            started_at = float(self.speech.STARTED.read_text(encoding="ascii"))
+                        except (OSError, ValueError):
+                            pass
+                    elapsed = max(0, int(time.time() - started_at)) if started_at else 0
+                    state = "Идёт озвучивание" if playing else f"Подготовка озвучивания — {elapsed} с"
+                    self.tray_status = state
+                    self.icon.title = f"M4Speech — {state.lower()}"
+                    base = self.icon_playing if playing else self.icon_waiting
+                    from windows.tray import status_icon
+                    self.icon.icon = status_icon(base, elapsed, playing)
+                else:
+                    self.tray_status = "Готово"
+                    self.icon.title = "M4Speech — готово"
+                    self.icon.icon = self.icon_waiting
             except Exception:
                 self.log.exception("Tray status update failed")
         self.root.after(1000, self._refresh_tray)

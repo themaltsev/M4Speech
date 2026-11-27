@@ -22,7 +22,7 @@ PID = STATE / "worker.pid"
 STARTED = STATE / "started-at"
 PLAYING = STATE / "playing"
 LOG = STATE / "tts.log"
-TRAY_ICON = Path(__file__).resolve().parent / "resources" / "m4-tts.png"
+TRAY_ICON = Path(__file__).resolve().parent / "resources" / "m4-speech-template.png"
 
 
 def settings() -> dict[str, str]:
@@ -376,7 +376,7 @@ def tray() -> None:
 
     class SpeechApp(rumps.App):
         def __init__(self) -> None:
-            super().__init__("M4-TTS", title=None, icon=str(TRAY_ICON), template=True, quit_button=None)
+            super().__init__("M4Speech", title=None, icon=str(TRAY_ICON), template=True, quit_button=None)
             self.stop_item = rumps.MenuItem("Остановить озвучивание", callback=self.stop_speech)
             self.hotkey_item = rumps.MenuItem(f"Хоткей: {cfg['HOTKEY']}")
             self.hotkey_item.set_callback(None)

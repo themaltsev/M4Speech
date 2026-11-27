@@ -31,7 +31,9 @@ fi
 "$venv/bin/python" -m pip install -r "$repo_dir/requirements-piper.txt" -r "$repo_dir/requirements-edge.txt" rumps pynput
 install -m 0644 "$repo_dir/macos/speech.py" "$app_dir/speech.py"
 install -m 0644 "$repo_dir/settings_gui.py" "$app_dir/settings_gui.py"
-install -m 0644 "$repo_dir/resources/m4-tts.png" "$app_dir/resources/m4-tts.png"
+install -m 0644 "$repo_dir/updates.py" "$app_dir/updates.py"
+install -m 0644 "$repo_dir/resources/m4-speech.png" "$app_dir/resources/m4-speech.png"
+install -m 0644 "$repo_dir/resources/m4-speech-template.png" "$app_dir/resources/m4-speech-template.png"
 "$venv/bin/python" "$repo_dir/scripts/download_voice.py" "$app_dir/models"
 
 if [[ ! -e "$config_dir/config.env" ]]; then

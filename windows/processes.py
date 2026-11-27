@@ -1,4 +1,4 @@
-"""Windows process identity checks for M4-TTS worker lifecycle."""
+"""Windows process identity checks for M4Speech worker lifecycle."""
 from __future__ import annotations
 
 import ctypes
@@ -125,7 +125,7 @@ def terminate_worker(pid: int, created: int | None = None) -> bool:
     `Popen()` returns PyInstaller's extraction/bootstrap PID. Terminating only
     that PID leaves its Python child alive (and still speaking), so walk only
     descendants of the recorded worker and require every target to be the same
-    M4-TTS executable before terminating it.
+    M4Speech executable before terminating it.
     """
     expected_image = os.path.normcase(str(Path(sys.executable).resolve()))
     parents = _process_parents()

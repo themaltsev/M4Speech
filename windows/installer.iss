@@ -1,5 +1,5 @@
-#define AppName "M4-TTS"
-#define AppVersion "1.1.1"
+#define AppName "M4Speech"
+#define AppVersion "1.2.0"
 #define AppExe "M4-TTS.exe"
 
 [Setup]
@@ -13,9 +13,9 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
-SetupIconFile=..\resources\m4-tts.ico
+SetupIconFile=..\resources\m4-speech.ico
 OutputDir=..\dist
-OutputBaseFilename=install-windows
+OutputBaseFilename=M4Speech-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -33,11 +33,11 @@ Source: "..\dist\M4-TTS.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall-windows.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\M4-TTS"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
-Name: "{userprograms}\Uninstall M4-TTS"; Filename: "{sys}\cmd.exe"; Parameters: "/c ""{app}\uninstall-windows.cmd"""; WorkingDir: "{app}"
+Name: "{userprograms}\M4Speech"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
+Name: "{userprograms}\Uninstall M4Speech"; Filename: "{sys}\cmd.exe"; Parameters: "/c ""{app}\uninstall-windows.cmd"""; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Запустить M4-TTS"; Flags: postinstall skipifsilent nowait
+Filename: "{app}\{#AppExe}"; Description: "Запустить M4Speech"; Flags: postinstall skipifsilent nowait
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM {#AppExe}"; Flags: runhidden waituntilterminated; RunOnceId: "StopSelectedTextSpeech"

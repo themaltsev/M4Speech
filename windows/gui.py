@@ -1,12 +1,16 @@
-"""Windows M4-TTS settings/main window. All Tk calls stay on the UI thread."""
+"""Windows M4Speech settings/main window. All Tk calls stay on the UI thread."""
 from __future__ import annotations
 
 import ctypes
 import platform
 from pathlib import Path
 import sys
+import threading
+import webbrowser
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
+
+from updates import CURRENT_VERSION, check_latest_release, RELEASES_PAGE
 
 from windows.hotkeys import format_hotkey, parse_hotkey
 
@@ -81,14 +85,14 @@ def _captured_key_name(event) -> str:
 class SettingsWindow:
     def __init__(self, root: tk.Tk, app):
         self.root, self.app = root, app
-        root.title("M4-TTS")
+        root.title("M4Speech")
         root.geometry("640x610")
         root.minsize(600, 560)
         root.protocol("WM_DELETE_WINDOW", self.hide)
         root.bind("<Map>", self._set_titlebar_theme, add=True)
         resource_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "resources"
         try:
-            self._icon_photo = tk.PhotoImage(file=str(resource_dir / "m4-tts.png"))
+            self._icon_photo = tk.PhotoImage(file=str(resource_dir / "m4-speech.png"))
             root.iconphoto(True, self._icon_photo)
         except tk.TclError:
             self._icon_photo = None
@@ -100,7 +104,7 @@ class SettingsWindow:
         self.frame.pack(fill="both", expand=True)
         self.frame.columnconfigure(1, weight=1)
 
-        ttk.Label(self.frame, text="M4-TTS", font=("Segoe UI", 20, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(self.frame, text="M4Speech", font=("Segoe UI", 20, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
         self.status = tk.StringVar(value="Запущено")
         ttk.Label(self.frame, textvariable=self.status).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 14))
 
@@ -189,6 +193,8 @@ class SettingsWindow:
         self.hint_label.grid(row=12, column=0, columnspan=2, sticky="w")
         buttons = ttk.Frame(self.frame)
         buttons.grid(row=13, column=0, columnspan=2, sticky="e", pady=(16, 0))
+        self.update_button = ttk.Button(buttons, text="Проверить обновления", command=self.check_updates)
+        self.update_button.pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text="Проверить голос", command=self.test_voice).pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text="Применить", command=self.apply).pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text="Закрыть", command=self.hide).pack(side="left")
@@ -443,6 +449,30 @@ class SettingsWindow:
         self.hint.set("Настройки применены.")
         self.refresh_status()
         return True
+
+    def check_updates(self) -> None:
+        self.update_button.configure(state="disabled")
+        self.hint.set("Проверяю последнюю версию…")
+        def worker() -> None:
+            try:
+                result = check_latest_release()
+                payload = (self, result, None)
+            except Exception as error:
+                payload = (self, None, str(error))
+            self.app.commands.put(("update_result", payload))
+        threading.Thread(target=worker, name="m4speech-update-check", daemon=True).start()
+
+    def finish_update_check(self, result: dict[str, object] | None, error: str | None) -> None:
+        self.update_button.configure(state="normal")
+        if error:
+            self.hint.set("Не удалось проверить обновления. Проверь подключение и повтори попытку.")
+        elif result and result["available"]:
+            latest = str(result["latest"])
+            self.hint.set(f"Доступна новая версия {latest} (сейчас {CURRENT_VERSION}).")
+            if messagebox.askyesno("Доступно обновление", f"Выпущена версия {latest}. Открыть страницу загрузки?", parent=self.root):
+                webbrowser.open(str(result.get("url") or RELEASES_PAGE))
+        else:
+            self.hint.set(f"Установлена последняя версия ({CURRENT_VERSION}).")
 
     def test_voice(self) -> None:
         if not self.apply(silent=True):

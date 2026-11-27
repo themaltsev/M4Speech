@@ -16,11 +16,11 @@ from gi.repository import AyatanaAppIndicator3, GLib, Gtk
 
 icons_dir = Path(__file__).resolve().parents[3] / "resources"
 repo_dir = Path(__file__).resolve().parents[3]
-waiting_icon = str(icons_dir / "m4-tts.svg")
-waveform_icon = str(icons_dir / "m4-tts-playing.svg")
+waiting_icon = str(icons_dir / "m4-speech.svg")
+waveform_icon = str(icons_dir / "m4-speech-playing.svg")
 started_at = float(os.environ.get("SELECTED_TEXT_STARTED_MONOTONIC", time.monotonic()))
 indicator = AyatanaAppIndicator3.Indicator.new(
-    "m4-tts", waiting_icon, AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS
+    "m4-speech", waiting_icon, AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS
 )
 indicator.set_icon_full(waiting_icon, "Ожидание речи")
 indicator.set_title("Подготовка озвучивания")

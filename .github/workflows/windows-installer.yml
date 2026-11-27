@@ -9,6 +9,7 @@ on:
       - 'resources/**'
       - 'README.md'
       - 'settings_gui.py'
+      - 'updates.py'
       - 'requirements-piper.txt'
       - 'requirements-edge.txt'
       - 'requirements-windows.txt'
@@ -38,12 +39,12 @@ jobs:
         run: >-
           pyinstaller --clean --noconfirm --onefile --windowed
           --name M4-TTS
-          --icon resources/m4-tts.ico
+          --icon resources/m4-speech.ico
           --paths .
           --collect-all edge_tts --collect-all piper --collect-all onnxruntime
           --collect-all pygame --collect-all pystray --collect-all PIL
           --collect-all pywinauto --collect-all comtypes
-          --add-data "resources/m4-tts.png;resources" --add-data "resources/m4-tts-playing.png;resources"
+          --add-data "resources/m4-speech.png;resources" --add-data "resources/m4-speech-playing.png;resources"
           --add-data "resources/sounds/speech-start.wav;resources/sounds"
           --add-data "resources/sounds/speech-cancel.wav;resources/sounds"
           --add-data "dist/models/ru_RU-irina-medium.onnx;models"
@@ -56,6 +57,7 @@ jobs:
           --add-data "dist/models/ru_RU-ruslan-medium.onnx.json;models"
           --hidden-import keyboard --hidden-import tkinter --hidden-import tkinter.ttk
           --hidden-import windows.app --hidden-import windows.gui --hidden-import windows.hotkeys
+          --hidden-import updates
           --hidden-import windows.processes --hidden-import windows.clipboard --hidden-import windows.cues
           --hidden-import win32com.client --hidden-import win32com.client.dynamic
           --hidden-import pythoncom --hidden-import pywintypes --hidden-import win32api
@@ -68,12 +70,12 @@ jobs:
           $iscc = (Get-Command 'ISCC.exe' -ErrorAction Stop).Source
           & $iscc 'windows/installer.iss'
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
-          if (-not (Test-Path 'dist/install-windows.exe')) { throw 'Installer output is missing' }
+          if (-not (Test-Path 'dist/M4Speech-Setup.exe')) { throw 'Installer output is missing' }
       - name: Smoke-test installed Windows app
         shell: pwsh
         run: |
-          $installDir = Join-Path $env:RUNNER_TEMP 'M4-TTS-installer-smoke'
-          $setup = (Resolve-Path 'dist/install-windows.exe').Path
+          $installDir = Join-Path $env:RUNNER_TEMP 'M4Speech-installer-smoke'
+          $setup = (Resolve-Path 'dist/M4Speech-Setup.exe').Path
           $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$installDir") -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)" }
           $installed = Join-Path $installDir 'M4-TTS.exe'
@@ -86,7 +88,7 @@ jobs:
         shell: pwsh
         run: |
           $exe = (Resolve-Path 'dist/M4-TTS.exe').Path
-          foreach ($mode in @('--verify-ui-runtime', '--verify-audio-backend', '--verify-local-piper', '--verify-piper-voices', '--verify-windows-voices')) {
+          foreach ($mode in @('--verify-ui-runtime', '--verify-audio-backend', '--verify-local-piper', '--verify-piper-voices', '--verify-windows-voices', '--verify-tray-icon')) {
             $result = Start-Process -FilePath $exe -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
             if ($result.ExitCode -ne 0) { throw "Packaged mode $mode failed with exit code $($result.ExitCode)" }
           }
@@ -104,10 +106,10 @@ jobs:
           Remove-Item $marker -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: M4-TTS-Windows
+          name: M4Speech-Windows
           path: |
             dist/M4-TTS.exe
-            dist/install-windows.exe
+            dist/M4Speech-Setup.exe
           if-no-files-found: error
           retention-days: 30
   release:
@@ -119,19 +121,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: M4-TTS-Windows
+          name: M4Speech-Windows
           path: dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          name: M4-TTS ${{ github.ref_name }}
+          name: M4SPEECH ${{ github.ref_name }}
           files: |
             dist/M4-TTS.exe
-            dist/install-windows.exe
+            dist/M4Speech-Setup.exe
           body: |
-            Windows builds of M4-TTS.
+            Windows builds of M4SPEECH.
 
-            - Portable: download `M4-TTS.exe` and run it; no installation required.
-            - Installer: download `install-windows.exe` for a per-user Windows 10/11 x64 installation; administrator rights are not required.
-            - Ubuntu GNOME и macOS: инструкции установки — в [README](https://github.com/themaltsev/m4-pc-voice-helper#установка).
+            - Portable: download `M4-TTS.exe` (the app is named M4Speech) and run it; no installation required.
+            - Installer: download `M4Speech-Setup.exe` for a per-user Windows 10/11 x64 installation; administrator rights are not required.
+            - Ubuntu GNOME и macOS: инструкции установки — в [README](https://github.com/themaltsev/M4Speech#установка).
             - Пакеты `.deb` и `.dmg` пока не входят в этот релиз.

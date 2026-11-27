@@ -5,9 +5,14 @@ import os
 import platform
 import subprocess
 import sys
+import threading
+import queue
+import webbrowser
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
+
+from updates import CURRENT_VERSION, check_latest_release, RELEASES_PAGE
 
 APP = "selected-text-speech"
 
@@ -82,7 +87,7 @@ def set_autostart(enabled: bool) -> None:
     if platform.system() == "Linux":
         root = Path(__file__).resolve().parent
         tray = root / "linux-gnome/bin/speak-tray"
-        target.write_text(f"[Desktop Entry]\nType=Application\nName=M4-TTS\nExec={tray}\nX-GNOME-Autostart-enabled=true\n", encoding="utf-8")
+        target.write_text(f"[Desktop Entry]\nType=Application\nName=M4Speech\nExec={tray}\nX-GNOME-Autostart-enabled=true\n", encoding="utf-8")
     elif platform.system() == "Darwin":
         import plistlib
         script = Path(__file__).resolve().parent / "speech.py"
@@ -120,7 +125,7 @@ def main() -> None:
     path = config_path()
     values = current_values(path)
     root = tk.Tk()
-    root.title("Настройки — M4-TTS")
+    root.title("Настройки — M4Speech")
     root.resizable(False, False)
     frame = ttk.Frame(root, padding=18)
     frame.grid(sticky="nsew")
@@ -160,7 +165,40 @@ def main() -> None:
     ttk.Label(frame, text="Скорость речи").grid(row=next_row + 1, column=0, sticky="w", padx=(0, 16), pady=5)
     ttk.Entry(frame, textvariable=speed, width=27).grid(row=next_row + 1, column=1, sticky="ew", pady=5)
     startup = tk.BooleanVar(value=enabled_at_startup())
+    update_result: queue.Queue[tuple[dict[str, object] | None, str | None]] = queue.Queue()
+    update_status = tk.StringVar(value=f"Версия {CURRENT_VERSION}")
     ttk.Checkbutton(frame, text="Запускать вместе с системой", variable=startup).grid(row=next_row + 2, column=0, columnspan=2, sticky="w", pady=(12, 8))
+    ttk.Label(frame, textvariable=update_status).grid(row=next_row + 3, column=0, sticky="w", pady=(8, 0))
+
+    def finish_update_check() -> None:
+        try:
+            result, error = update_result.get_nowait()
+        except queue.Empty:
+            root.after(100, finish_update_check)
+            return
+        update_button.configure(state="normal")
+        if error:
+            update_status.set("Не удалось проверить обновления. Проверь подключение и повтори попытку.")
+        elif result and result["available"]:
+            update_status.set(f"Доступна новая версия {result['latest']} (сейчас {CURRENT_VERSION}).")
+            if messagebox.askyesno("Доступно обновление", f"Выпущена версия {result['latest']}. Открыть страницу загрузки?", parent=root):
+                webbrowser.open(str(result["url"]))
+        elif result:
+            update_status.set(f"Установлена последняя версия ({CURRENT_VERSION}).")
+
+    def check_updates() -> None:
+        update_button.configure(state="disabled")
+        update_status.set("Проверяю последнюю версию…")
+        def worker() -> None:
+            try:
+                update_result.put((check_latest_release(), None))
+            except Exception as error:
+                update_result.put((None, str(error)))
+        threading.Thread(target=worker, name="m4speech-update-check", daemon=True).start()
+        root.after(100, finish_update_check)
+
+    update_button = ttk.Button(frame, text="Проверить обновления", command=check_updates)
+    update_button.grid(row=next_row + 3, column=1, sticky="e", pady=(8, 0))
 
     def update_voice_state(_event=None) -> None:
         if voice_box is not None:
@@ -185,7 +223,7 @@ def main() -> None:
         if system == "Darwin":
             values["MACOS_TTS_VOICE"] = voice_map.get(voice.get(), "")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("# Настройки M4-TTS\n" + "".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
+        path.write_text("# Настройки M4Speech\n" + "".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
         try:
             if platform.system() == "Linux":
                 apply_linux_hotkey(hotkey.get().strip())
@@ -197,7 +235,7 @@ def main() -> None:
         root.destroy()
 
     buttons = ttk.Frame(frame)
-    buttons.grid(row=next_row + 3, column=0, columnspan=2, sticky="e", pady=(14, 0))
+    buttons.grid(row=next_row + 4, column=0, columnspan=2, sticky="e", pady=(14, 0))
     ttk.Button(buttons, text="Закрыть", command=root.destroy).pack(side="right", padx=(8, 0))
     ttk.Button(buttons, text="Сохранить", command=save).pack(side="right")
     root.mainloop()
