@@ -35,7 +35,7 @@ jobs:
           python -c "import wave; from piper import PiperVoice; v=PiperVoice.load('dist/models/ru_RU-irina-medium.onnx'); f=wave.open('smoke.wav','wb'); v.synthesize_wav('Проверка локальной модели',f); f.close()"
       - name: Build portable Windows executable
         run: >-
-          pyinstaller --clean --noconfirm --onefile --console
+          pyinstaller --clean --noconfirm --onefile --windowed
           --name M4-TTS
           --paths .
           --collect-all edge_tts --collect-all piper --collect-all onnxruntime

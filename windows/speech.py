@@ -23,6 +23,13 @@ STARTED = STATE / "started-at"
 PLAYING = STATE / "playing"
 LOG = STATE / "tts.log"
 
+
+def console_print(*args: object, file=None, **kwargs: object) -> None:
+    """Print diagnostics when a console exists; tolerate windowed builds."""
+    stream = sys.stdout if file is None else file
+    if stream is not None:
+        print(*args, file=stream, **kwargs)
+
 # One-file PyInstaller puts pygame's native extensions and DLLs in separate
 # directories. Add both explicitly to the Windows DLL search path before any
 # audio-backend module is imported.
@@ -124,7 +131,7 @@ def start(text: str) -> int:
         raise
     assert proc.stdin is not None
     proc.stdin.write(text.encode("utf-8")); proc.stdin.close()
-    print(f"Озвучивание запущено (PID {proc.pid})")
+    console_print(f"Озвучивание запущено (PID {proc.pid})")
     return proc.pid
 
 
@@ -234,7 +241,7 @@ def selection(notify_empty=None) -> int:
         if notify_empty is not None:
             notify_empty()
         else:
-            print("Сначала выдели текст", file=sys.stderr)
+            console_print("Сначала выдели текст", file=sys.stderr)
         return 0
     start(text); return 0
 
@@ -244,7 +251,7 @@ def hotkey() -> None:
     shortcut = settings()["HOTKEY"].strip()
     if not shortcut:
         raise ValueError("HOTKEY не может быть пустым")
-    print(f"Горячая клавиша активна: {shortcut}")
+    console_print(f"Горячая клавиша активна: {shortcut}")
     keyboard.add_hotkey(shortcut, selection)
     keyboard.wait()
 
@@ -338,6 +345,11 @@ def tray() -> None:
 
 def main() -> int:
     args = sys.argv[1:]
+    # A portable copy is launched directly from Explorer with no arguments.
+    # Start the tray in that case; the old CLI usage path just exited.
+    if not args:
+        tray()
+        return 0
     if args == ["settings"]:
         from settings_gui import main as show_settings
         show_settings()
@@ -345,12 +357,12 @@ def main() -> int:
     if args == ["--verify-audio-backend"]:
         import winsound
         import pygame
-        print(f"winsound ready; pygame {pygame.version.ver}")
+        console_print(f"winsound ready; pygame {pygame.version.ver}")
         return 0
     if args and args[0] == "--verify-local-piper" and len(args) <= 2:
         audio_path = piper_audio_file("Проверка локального голоса", settings())
         try:
-            print(f"Piper WAV ready: {audio_path.stat().st_size} bytes")
+            console_print(f"Piper WAV ready: {audio_path.stat().st_size} bytes")
         finally:
             audio_path.unlink(missing_ok=True)
         if len(args) == 2:
@@ -374,16 +386,16 @@ def main() -> int:
             STARTED.unlink(missing_ok=True)
     if args == ["stop"]:
         stopped = stop_speech()
-        print("Озвучивание остановлено" if stopped else "Озвучивание не запущено")
+        console_print("Озвучивание остановлено" if stopped else "Озвучивание не запущено")
         return 0
     if args == ["status"]:
-        pid = active_pid(); print(f"Озвучивание запущено (PID {pid})" if pid else "Озвучивание не запущено")
+        pid = active_pid(); console_print(f"Озвучивание запущено (PID {pid})" if pid else "Озвучивание не запущено")
         return 0 if pid else 1
     if args == ["selection"]: return selection()
     if args == ["hotkey"]: hotkey(); return 0
     if args == ["tray"]: tray(); return 0
     if args and args[0] == "speak": args = args[1:]
-    if not args: print("Использование: speak TEXT | stop | status | selection | hotkey"); return 2
+    if not args: console_print("Использование: speak TEXT | stop | status | selection | hotkey"); return 2
     return 0 if start(" ".join(args)) else 1
 
 
