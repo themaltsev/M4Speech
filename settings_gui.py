@@ -58,6 +58,27 @@ def set_autostart(enabled: bool) -> None:
         target.unlink(missing_ok=True)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
+    if platform.system() == "Windows":
+        if getattr(sys, "frozen", False):
+            executable = Path(sys.executable).resolve()
+            arguments = "--background"
+            working_dir = str(executable.parent)
+        else:
+            executable = Path(sys.executable).resolve()
+            script = Path(__file__).resolve().parent / "windows" / "speech.py"
+            arguments = f'"{script}" tray'
+            working_dir = str(script.parent.parent)
+        command = (
+            "$w=New-Object -ComObject WScript.Shell; "
+            "$s=$w.CreateShortcut($env:M4TTS_SHORTCUT); "
+            "$s.TargetPath=$env:M4TTS_TARGET; $s.Arguments=$env:M4TTS_ARGS; "
+            "$s.WorkingDirectory=$env:M4TTS_WORKDIR; $s.Save()"
+        )
+        env = dict(os.environ, M4TTS_SHORTCUT=str(target), M4TTS_TARGET=str(executable),
+                   M4TTS_ARGS=arguments, M4TTS_WORKDIR=working_dir)
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                       check=True, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return
     if platform.system() == "Linux":
         root = Path(__file__).resolve().parent
         tray = root / "linux-gnome/bin/speak-tray"
@@ -67,13 +88,6 @@ def set_autostart(enabled: bool) -> None:
         script = Path(__file__).resolve().parent / "speech.py"
         target.write_bytes(plistlib.dumps({"Label": "com.themaltsev.selected-text-speech", "ProgramArguments": [sys.executable, str(script), "tray"], "RunAtLoad": True, "ProcessType": "Interactive", "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"}}))
         subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(target)], check=False)
-    else:
-        command = "$w=New-Object -ComObject WScript.Shell; $s=$w.CreateShortcut($env:APPDATA + '\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\M4-TTS.lnk'); if ($env:SELECTED_TEXT_SPEECH_PORTABLE -eq '1') { $s.TargetPath=$env:SELECTED_TEXT_SPEECH_EXE } else { $s.TargetPath=$env:WINDIR + '\\System32\\wscript.exe'; $s.Arguments='\"' + $env:SELECTED_TEXT_SPEECH_VBS + '\" \"' + $env:SELECTED_TEXT_SPEECH_EXE + '\"' }; $s.Save()"
-        app_dir = Path(sys.executable).resolve().parent
-        portable = getattr(sys, "frozen", False) and Path(sys.executable).name.lower() == "m4-tts.exe"
-        exe = Path(sys.executable).resolve() if portable else app_dir / "selected-text-speech.exe"
-        env = dict(os.environ, SELECTED_TEXT_SPEECH_EXE=str(exe), SELECTED_TEXT_SPEECH_VBS=str(app_dir / "run-tray.vbs"), SELECTED_TEXT_SPEECH_PORTABLE="1" if portable else "0")
-        subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], check=True, env=env)
 
 
 def apply_linux_hotkey(shortcut: str) -> None:
@@ -98,6 +112,11 @@ def apply_linux_hotkey(shortcut: str) -> None:
 
 
 def main() -> None:
+    if platform.system() == "Windows":
+        import windows.speech as speech
+        from windows.app import run_application
+        run_application(speech, settings=True)
+        return
     path = config_path()
     values = current_values(path)
     root = tk.Tk()

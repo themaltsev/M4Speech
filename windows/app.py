@@ -1,0 +1,420 @@
+"""Single-instance Windows UI runtime with a Tk-owned command loop."""
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import getpass
+import hashlib
+import json
+import logging
+import os
+import queue
+import subprocess
+import sys
+import threading
+import time
+from multiprocessing.connection import Client, Listener
+from pathlib import Path
+
+from windows.gui import SettingsWindow
+from windows.hotkeys import HotkeyManager
+
+ERROR_ALREADY_EXISTS = 183
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+kernel32.CreateMutexW.restype = ctypes.c_void_p
+kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+kernel32.CloseHandle.restype = ctypes.c_bool
+
+
+def _profile_key() -> str:
+    profile = os.environ.get("USERPROFILE", getpass.getuser()).casefold()
+    return hashlib.sha256(profile.encode("utf-8")).hexdigest()[:16]
+
+
+def _logger(speech) -> logging.Logger:
+    log = logging.getLogger("m4tts")
+    if log.handlers:
+        return log
+    log.setLevel(logging.INFO)
+    log_path = speech.ROOT / "logs" / "m4-tts.log"
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(log_path, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        log.addHandler(handler)
+    except OSError:
+        fallback = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "M4-TTS" / "m4-tts.log"
+        fallback.parent.mkdir(parents=True, exist_ok=True)
+        log.addHandler(logging.FileHandler(fallback, encoding="utf-8"))
+    return log
+
+
+def _show_error(log: logging.Logger, error: BaseException) -> None:
+    log.error("Application startup failed", exc_info=(type(error), error, error.__traceback__))
+    try:
+        ctypes.windll.user32.MessageBoxW(
+            None,
+            "M4-TTS не удалось запустить. Подробности записаны в журнал M4-TTS.",
+            "M4-TTS",
+            0x10,
+        )
+    except Exception:
+        pass
+
+
+def request_existing(command: str, pipe_name: str) -> bool:
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        try:
+            with Client(pipe_name, family="AF_PIPE") as connection:
+                connection.send(command)
+                return connection.recv() == "ok"
+        except (OSError, EOFError, TimeoutError):
+            time.sleep(0.08)
+    return False
+
+
+class Runtime:
+    def __init__(self, speech, initially_hidden: bool, mutex_handle, pipe_name: str):
+        self.speech = speech
+        self.log = _logger(speech)
+        self.hidden = initially_hidden
+        self.closing = False
+        self.mutex_handle = mutex_handle
+        self.pipe_name = pipe_name
+        self.commands: queue.Queue[tuple[str, object]] = queue.Queue()
+        self.listener = Listener(pipe_name, family="AF_PIPE")
+        self.stop_server = threading.Event()
+        self.root = None
+        self.window = None
+        self.icon = None
+        self.hotkey = HotkeyManager(lambda: self.commands.put(("toggle_speech", None)))
+        self.worker_lock = threading.Lock()
+        self.selection_pending = False
+        self.cancel_pending = False
+        self.startup_warning = ""
+        self.config = self.current_settings()
+        self.saved = self._read_saved()
+        try:
+            self.hotkey.apply(self.config.get("HOTKEY", "alt+esc"), self._suppression())
+        except Exception as exc:
+            self.log.exception("Initial hotkey registration failed (%s)", type(exc).__name__)
+            self.startup_warning = "Не удалось включить хоткей. Проверь сочетание и журнал приложения."
+
+    def _read_saved(self) -> dict[str, str]:
+        saved: dict[str, str] = {}
+        config_path = self.speech.CONFIG
+        if self.speech.PORTABLE and not config_path.exists():
+            legacy = Path(os.environ.get("APPDATA", Path.home())) / self.speech.APP / "config.env"
+            if legacy.exists():
+                config_path = legacy
+        try:
+            for line in config_path.read_text(encoding="utf-8-sig").splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    key, value = line.split("=", 1)
+                    saved[key.strip()] = value.strip().strip("\"'")
+        except OSError:
+            pass
+        return saved
+
+    def _suppression(self) -> bool:
+        return self.config.get("HOTKEY_SUPPRESS", "true").strip().lower() not in {"0", "false", "no"}
+
+    def current_settings(self) -> dict[str, str]:
+        return self.speech.settings()
+
+    def _serve_ipc(self) -> None:
+        while not self.stop_server.is_set():
+            try:
+                conn = self.listener.accept()
+                try:
+                    command = conn.recv()
+                    if command in {"settings", "background", "quit"}:
+                        self.commands.put((command, None))
+                        conn.send("ok")
+                    else:
+                        conn.send("ignored")
+                finally:
+                    conn.close()
+            except (OSError, EOFError):
+                if not self.stop_server.is_set():
+                    self.log.exception("IPC listener failed")
+                return
+
+    def _make_tray(self) -> None:
+        import pystray
+        from PIL import Image
+
+        assets = Path(getattr(sys, "_MEIPASS", self.speech.APP_DIR)) / "resources"
+        icon_file = assets / "m4-tts.png"
+        playing_file = assets / "m4-tts-playing.png"
+        with Image.open(icon_file) as source:
+            image = source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+        with Image.open(playing_file) as source:
+            playing_image = source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+
+        def command(name):
+            return lambda _icon, _item: self.commands.put((name, None))
+
+        menu = pystray.Menu(
+            pystray.MenuItem("Настройки", command("settings"), default=True),
+            pystray.MenuItem(lambda _item: f"Хоткей: {self.hotkey.spec or 'не активен'}", None, enabled=False),
+            pystray.MenuItem(lambda _item: f"Движок: {self.config.get('TTS_ENGINE', 'piper')}", None, enabled=False),
+            pystray.MenuItem("Остановить озвучивание", command("stop_speech")),
+            pystray.MenuItem("Выход", command("quit")),
+        )
+        self.icon = pystray.Icon("m4-tts", image, "M4-TTS", menu)
+        self.icon_waiting = image
+        self.icon_playing = playing_image
+        threading.Thread(target=self._tray_loop, name="m4tts-tray", daemon=True).start()
+
+    def _tray_loop(self) -> None:
+        try:
+            self.icon.run()
+        except Exception:
+            self.log.exception("System tray failed")
+            self.commands.put(("tray_error", None))
+
+    def show(self) -> None:
+        self.window.show()
+        self.hidden = False
+
+    def hide(self) -> None:
+        self.window.hide()
+        self.hidden = True
+
+    def status_text(self) -> str:
+        pid = self.speech.active_pid()
+        if pid:
+            return "Идёт озвучивание" if self.speech.PLAYING.exists() else "Подготовка озвучивания"
+        return "Приложение работает в системном трее"
+
+    def autostart_enabled(self) -> bool:
+        from settings_gui import autostart_path
+        return autostart_path().exists()
+
+    def _write_settings(self, values: dict[str, str], replace: bool = False) -> None:
+        ordered = {} if replace else dict(self.saved)
+        ordered.update(values)
+        text = "# Настройки M4-TTS\n" + "".join(f"{key}={value}\n" for key, value in ordered.items())
+        self.speech.CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.speech.CONFIG.with_suffix(".tmp")
+        temp.write_text(text, encoding="utf-8")
+        temp.replace(self.speech.CONFIG)
+        self.saved = ordered
+        self.config = self.current_settings()
+
+    def apply_settings(self, values: dict[str, str]) -> str | None:
+        old_spec, old_suppress = self.hotkey.spec, self.hotkey.suppress
+        old_saved = dict(self.saved)
+        old_autostart = self.autostart_enabled()
+        new_spec = values.get("HOTKEY", old_spec or "alt+esc")
+        new_suppress = values.get("HOTKEY_SUPPRESS", "true").lower() not in {"0", "false", "no"}
+        try:
+            self.hotkey.apply(new_spec, new_suppress)
+            from settings_gui import set_autostart
+            set_autostart(values.get("AUTOSTART", "false").lower() == "true")
+            self._write_settings({key: value for key, value in values.items() if key != "AUTOSTART"})
+            if self.icon:
+                self.icon.update_menu()
+            return None
+        except Exception as exc:
+            self.log.exception("Settings apply failed (%s)", type(exc).__name__)
+            try:
+                if old_spec:
+                    self.hotkey.apply(old_spec, old_suppress)
+                self._write_settings(old_saved, replace=True)
+                from settings_gui import set_autostart
+                set_autostart(old_autostart)
+            except Exception:
+                self.log.exception("Could not roll back settings")
+            return f"Не удалось применить настройки: {exc}"
+
+    def test_voice(self, callback) -> None:
+        def run():
+            try:
+                result = asyncio.run(self.speech.worker("Проверка голоса M4-TTS"))
+                message = "Тестовая фраза воспроизведена." if result == 0 else "Не получилось синтезировать тестовую фразу. Проверь журнал."
+                self.commands.put(("voice_result", (callback, result == 0, message)))
+            except Exception as exc:
+                self.log.exception("Voice test failed (%s)", type(exc).__name__)
+                self.commands.put(("voice_result", (callback, False, "Ошибка теста голоса. Подробности в журнале.")))
+        threading.Thread(target=run, name="m4tts-voice-test", daemon=True).start()
+
+    def fetch_voices(self, callback) -> None:
+        def run():
+            try:
+                import edge_tts
+                voices = asyncio.run(edge_tts.list_voices())
+                names = [item["ShortName"] for item in voices if item.get("Locale", "").lower().startswith("ru-")]
+                self.commands.put(("voices_result", (callback, names)))
+            except Exception as exc:
+                self.log.info("Could not refresh Edge voice list (%s)", type(exc).__name__)
+        threading.Thread(target=run, name="m4tts-edge-voices", daemon=True).start()
+
+    def pause_hotkey(self) -> None:
+        self.hotkey.suspend(True)
+
+    def resume_hotkey(self) -> None:
+        try:
+            self.hotkey.suspend(False)
+        except Exception:
+            self.log.exception("Could not resume hotkey")
+
+    def _toggle_speech(self) -> None:
+        if self.speech.active_pid():
+            self.speech.stop_speech()
+            return
+
+        if self.selection_pending:
+            self.cancel_pending = True
+            if self.speech.active_pid():
+                self.speech.stop_speech()
+            return
+        self.selection_pending = True
+        self.cancel_pending = False
+
+        def read_and_speak():
+            with self.worker_lock:
+                if self.closing:
+                    self.selection_pending = False
+                    return
+                if self.speech.active_pid():
+                    self.selection_pending = False
+                    return
+                try:
+                    from windows.clipboard import selected_text
+                    text = selected_text(self.hotkey)
+                    if self.cancel_pending or self.closing:
+                        self.selection_pending = False
+                        return
+                    if not text:
+                        self.commands.put(("notify_empty", None))
+                        self.selection_pending = False
+                        return
+                    self.speech.start(text)
+                    if self.cancel_pending:
+                        self.speech.stop_speech()
+                    self.selection_pending = False
+                except Exception as exc:
+                    self.log.exception("Selection/speech start failed (%s)", type(exc).__name__)
+                    self.commands.put(("notify_error", None))
+                    self.selection_pending = False
+        threading.Thread(target=read_and_speak, name="m4tts-selection", daemon=True).start()
+
+    def _dispatch(self) -> None:
+        try:
+            while True:
+                command, payload = self.commands.get_nowait()
+                if command == "settings":
+                    self.show()
+                elif command == "background":
+                    self.hide()
+                elif command == "toggle_speech":
+                    self._toggle_speech()
+                elif command == "stop_speech":
+                    self.speech.stop_speech()
+                elif command == "notify_empty":
+                    if self.icon:
+                        self.icon.notify("Сначала выдели текст", "M4-TTS")
+                elif command == "notify_error":
+                    if self.icon:
+                        self.icon.notify("Не удалось начать озвучивание. Проверь журнал.", "M4-TTS")
+                elif command == "voices_result":
+                    callback, voices = payload
+                    callback(voices)
+                elif command == "voice_result":
+                    callback, ok, message = payload
+                    callback(ok, message)
+                elif command == "tray_error":
+                    self.show()
+                elif command == "quit":
+                    self.close()
+                    return
+        except queue.Empty:
+            pass
+        self.root.after(60, self._dispatch)
+
+    def _refresh_tray(self) -> None:
+        if self.icon:
+            try:
+                pid = self.speech.active_pid()
+                playing = bool(pid and self.speech.PLAYING.exists())
+                self.icon.title = "M4-TTS — идёт озвучивание" if playing else "M4-TTS — готово"
+                self.icon.icon = self.icon_playing if playing else self.icon_waiting
+            except Exception:
+                self.log.exception("Tray status update failed")
+        self.root.after(1000, self._refresh_tray)
+
+    def close(self) -> None:
+        self.closing = True
+        try:
+            self.hotkey.close()
+            self.speech.stop_speech()
+            if self.icon:
+                self.icon.stop()
+            self.stop_server.set()
+            try:
+                self.listener.close()
+            except Exception:
+                pass
+        except Exception:
+            self.log.exception("Shutdown cleanup failed")
+        finally:
+            try:
+                self.root.destroy()
+            except Exception:
+                pass
+            if self.mutex_handle:
+                kernel32.CloseHandle(self.mutex_handle)
+                self.mutex_handle = None
+
+    def run(self) -> int:
+        import tkinter as tk
+        self.root = tk.Tk()
+        self.root.report_callback_exception = lambda typ, value, tb: self.log.error(
+            "GUI callback failed", exc_info=(typ, value, tb)
+        )
+        self.window = SettingsWindow(self.root, self)
+        self.root.protocol("WM_DELETE_WINDOW", self.hide)
+        if self.hidden:
+            self.root.withdraw()
+        self._make_tray()
+        threading.Thread(target=self._serve_ipc, name="m4tts-ipc", daemon=True).start()
+        self.root.after(60, self._dispatch)
+        self.root.after(1000, self._refresh_tray)
+        try:
+            self.root.mainloop()
+        except Exception as exc:
+            _show_error(self.log, exc)
+            self.close()
+            return 1
+        return 0
+
+
+def run_application(speech, background: bool = False, settings: bool = False) -> int:
+    log = _logger(speech)
+    key = _profile_key()
+    mutex_name = f"Local\\M4-TTS-{key}"
+    pipe_name = rf"\\.\pipe\M4-TTS-{key}"
+    ctypes.set_last_error(0)
+    handle = kernel32.CreateMutexW(None, False, mutex_name)
+    if not handle:
+        error = OSError(ctypes.get_last_error(), "CreateMutexW failed")
+        _show_error(log, error)
+        return 1
+    if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+        kernel32.CloseHandle(handle)
+        if settings or not background:
+            request_existing("settings", pipe_name)
+        return 0
+    try:
+        runtime = Runtime(speech, initially_hidden=background and not settings,
+                          mutex_handle=handle, pipe_name=pipe_name)
+        return runtime.run()
+    except Exception as exc:
+        _show_error(log, exc)
+        kernel32.CloseHandle(handle)
+        return 1

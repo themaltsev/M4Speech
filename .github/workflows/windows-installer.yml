@@ -11,6 +11,7 @@ on:
       - 'settings_gui.py'
       - 'requirements-piper.txt'
       - 'requirements-edge.txt'
+      - 'requirements-windows.txt'
       - 'scripts/download_voice.py'
       - '.github/workflows/windows-installer.yml'
   workflow_dispatch:
@@ -27,7 +28,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install app dependencies and packager
-        run: python -m pip install -r requirements-piper.txt -r requirements-edge.txt pygame keyboard pystray pillow pyinstaller
+        run: python -m pip install -r requirements-piper.txt -r requirements-edge.txt -r requirements-windows.txt pyinstaller
       - name: Download the default local voice
         run: python scripts/download_voice.py dist/models
       - name: Verify Piper can synthesize the local voice
@@ -40,28 +41,29 @@ jobs:
           --paths .
           --collect-all edge_tts --collect-all piper --collect-all onnxruntime
           --collect-all pygame --collect-all pystray --collect-all PIL
+          --collect-all pywinauto --collect-all comtypes
           --add-data "resources/m4-tts.png;resources" --add-data "resources/m4-tts-playing.png;resources"
           --add-data "dist/models/ru_RU-irina-medium.onnx;models"
           --add-data "dist/models/ru_RU-irina-medium.onnx.json;models"
-          --hidden-import keyboard --hidden-import onnxruntime.capi.onnxruntime_pybind11_state
+          --hidden-import keyboard --hidden-import tkinter --hidden-import tkinter.ttk
+          --hidden-import windows.app --hidden-import windows.gui --hidden-import windows.hotkeys
+          --hidden-import windows.processes --hidden-import windows.clipboard
+          --hidden-import pythoncom --hidden-import pywintypes --hidden-import win32api
+          --hidden-import win32con --hidden-import win32gui --hidden-import win32process
+          --hidden-import onnxruntime.capi.onnxruntime_pybind11_state
           windows/speech.py
       - name: Verify packaged Windows audio backend
         shell: pwsh
         run: |
-          & (Resolve-Path 'dist/M4-TTS.exe') --verify-audio-backend
-          if ($LASTEXITCODE -ne 0) {
-            throw "Packaged pygame audio backend failed to load: $LASTEXITCODE"
-          }
-          & (Resolve-Path 'dist/M4-TTS.exe') --verify-local-piper
-          if ($LASTEXITCODE -ne 0) {
-            throw "Packaged local Piper synthesis failed: $LASTEXITCODE"
+          $exe = (Resolve-Path 'dist/M4-TTS.exe').Path
+          foreach ($mode in @('--verify-ui-runtime', '--verify-audio-backend', '--verify-local-piper')) {
+            $result = Start-Process -FilePath $exe -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
+            if ($result.ExitCode -ne 0) { throw "Packaged mode $mode failed with exit code $($result.ExitCode)" }
           }
           $marker = Join-Path $env:TEMP 'selected-text-speech-worker-smoke.txt'
           Remove-Item $marker -Force -ErrorAction SilentlyContinue
-          & (Resolve-Path 'dist/M4-TTS.exe') --verify-detached-worker $marker
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not start independent one-file worker: $LASTEXITCODE"
-          }
+          $result = Start-Process -FilePath $exe -ArgumentList @('--verify-detached-worker', $marker) -Wait -PassThru -WindowStyle Hidden
+          if ($result.ExitCode -ne 0) { throw "Could not start independent one-file worker: $($result.ExitCode)" }
           $deadline = (Get-Date).AddSeconds(90)
           while (-not (Test-Path $marker) -and (Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 500

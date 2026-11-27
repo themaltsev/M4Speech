@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import wave
 from pathlib import Path
@@ -13,6 +14,8 @@ from pathlib import Path
 APP = "selected-text-speech"
 APP_DIR = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
            else Path(__file__).resolve().parents[1])
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
 PORTABLE = getattr(sys, "frozen", False) and Path(sys.executable).name.lower() == "m4-tts.exe"
 ROOT = APP_DIR if PORTABLE else Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP
 STATE = ROOT / "state"
@@ -22,6 +25,9 @@ TRAY_PID = STATE / "tray.pid"
 STARTED = STATE / "started-at"
 PLAYING = STATE / "playing"
 LOG = STATE / "tts.log"
+START_LOCK = STATE / "worker-start.lock"
+AUDIO_PATH = STATE / "audio.path"
+_worker_start_lock = threading.Lock()
 
 
 def console_print(*args: object, file=None, **kwargs: object) -> None:
@@ -50,12 +56,18 @@ def settings() -> dict[str, str]:
         "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "EDGE_TTS_RATE": "+0%",
         "EDGE_TTS_VOLUME": "+0%", "EDGE_TTS_PITCH": "+0Hz",
         "MPV_PLAYBACK_SPEED": "1.35", "MPV_PLAYBACK_VOLUME": "100",
+        "HOTKEY_SUPPRESS": "true",
         "API_MAX_ATTEMPTS": "3", "API_RETRY_BASE_SECONDS": "1.5",
         "API_RETRY_MAX_SECONDS": "8", "MPV_PATH": "mpv",
         "HOTKEY": "alt+esc",
     }
     try:
-        for line in CONFIG.read_text(encoding="utf-8").splitlines():
+        config_path = CONFIG
+        if PORTABLE and not config_path.exists():
+            legacy = Path(os.environ.get("APPDATA", Path.home())) / APP / "config.env"
+            if legacy.exists():
+                config_path = legacy
+        for line in config_path.read_text(encoding="utf-8").splitlines():
             line = line.strip().lstrip("\ufeff")
             if line and not line.startswith("#") and "=" in line:
                 key, value = line.split("=", 1)
@@ -66,6 +78,8 @@ def settings() -> dict[str, str]:
     model_path = Path(values["PIPER_MODEL"]).expanduser()
     if not model_path.is_absolute():
         model_path = APP_DIR / model_path
+    if PORTABLE and not model_path.is_file() and model_path.name == "ru_RU-irina-medium.onnx":
+        model_path = bundle_dir / "models" / model_path.name
     values["PIPER_MODEL"] = str(model_path)
     if not values["PIPER_LENGTH_SCALE"].strip():
         values["PIPER_LENGTH_SCALE"] = str(1.0 / float(values["MPV_PLAYBACK_SPEED"]))
@@ -82,24 +96,42 @@ def frozen_child_environment() -> dict[str, str] | None:
 
 
 def active_pid() -> int | None:
-    try:
-        pid = int(PID.read_text().strip())
-        os.kill(pid, 0)
-        return pid
-    except (OSError, ValueError):
-        PID.unlink(missing_ok=True)
+    if os.name != "nt":
         return None
+    from windows.processes import is_expected_worker, read_worker_state
+    worker = read_worker_state(PID)
+    if worker and is_expected_worker(*worker):
+        return worker[0]
+    PID.unlink(missing_ok=True)
+    return None
 
 
 def stop_speech() -> bool:
-    pid = active_pid()
-    if pid is None:
+    if os.name != "nt":
         return False
-    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    from windows.processes import read_worker_state, terminate_worker
+    worker = read_worker_state(PID)
+    if not worker or not terminate_worker(*worker):
+        active_pid()  # Clear only stale or mismatched state.
+        return False
     PID.unlink(missing_ok=True)
+    _cleanup_audio_temp()
     PLAYING.unlink(missing_ok=True)
     STARTED.unlink(missing_ok=True)
     return True
+
+
+def _cleanup_audio_temp() -> None:
+    try:
+        path = Path(AUDIO_PATH.read_text(encoding="utf-8").strip()).resolve()
+        if path.parent == Path(tempfile.gettempdir()).resolve() and path.suffix.lower() in {".wav", ".mp3"} and path.name.startswith("tmp"):
+            path.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        pass
+    try:
+        AUDIO_PATH.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def start(text: str) -> int:
@@ -107,32 +139,35 @@ def start(text: str) -> int:
     if not text:
         raise ValueError("Выдели текст или передай его команде speak")
     STATE.mkdir(parents=True, exist_ok=True)
-    try:
-        with PID.open("x", encoding="ascii") as reservation:
-            reservation.write(str(os.getpid()))
-    except FileExistsError:
+    with _worker_start_lock:
         if active_pid():
-            raise RuntimeError("Озвучивание уже запущено; используй stop-speech")
-        with PID.open("x", encoding="ascii") as reservation:
+            raise RuntimeError("Озвучивание уже запущено; повторное нажатие его остановит")
+        if START_LOCK.exists() and time.time() - START_LOCK.stat().st_mtime < 10:
+            raise RuntimeError("Запуск озвучивания уже выполняется")
+        START_LOCK.unlink(missing_ok=True)
+        with START_LOCK.open("x", encoding="ascii") as reservation:
             reservation.write(str(os.getpid()))
-    STARTED.write_text(str(time.time()), encoding="ascii")
-    PLAYING.unlink(missing_ok=True)
-    try:
-        worker_command = ([sys.executable, "--worker"] if getattr(sys, "frozen", False)
-                          else [sys.executable, str(Path(__file__).resolve()), "--worker"])
-        with LOG.open("a", encoding="utf-8") as log:
-            proc = subprocess.Popen(worker_command,
-                                    stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT,
-                                    creationflags=subprocess.CREATE_NO_WINDOW,
-                                    env=frozen_child_environment())
-        PID.write_text(str(proc.pid), encoding="ascii")
-    except Exception:
-        PID.unlink(missing_ok=True)
-        raise
-    assert proc.stdin is not None
-    proc.stdin.write(text.encode("utf-8")); proc.stdin.close()
-    console_print(f"Озвучивание запущено (PID {proc.pid})")
-    return proc.pid
+        STARTED.write_text(str(time.time()), encoding="ascii")
+        PLAYING.unlink(missing_ok=True)
+        try:
+            worker_command = ([sys.executable, "--worker"] if getattr(sys, "frozen", False)
+                              else [sys.executable, str(Path(__file__).resolve()), "--worker"])
+            env = frozen_child_environment() or os.environ.copy()
+            env["M4TTS_WORKER_TEXT"] = text
+            with LOG.open("a", encoding="utf-8") as log:
+                proc = subprocess.Popen(worker_command, stdin=subprocess.DEVNULL, stdout=log,
+                                        stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW,
+                                        env=env)
+            from windows.processes import write_worker_state
+            write_worker_state(PID, proc.pid)
+            console_print(f"Озвучивание запущено (PID {proc.pid})")
+            return proc.pid
+        except Exception:
+            PID.unlink(missing_ok=True)
+            STARTED.unlink(missing_ok=True)
+            raise
+        finally:
+            START_LOCK.unlink(missing_ok=True)
 
 
 def piper_audio_file(text: str, cfg: dict[str, str]) -> Path:
@@ -168,6 +203,7 @@ async def worker(text: str) -> int:
             engine = cfg["TTS_ENGINE"].strip().lower()
             if engine == "piper":
                 audio_path = piper_audio_file(text, cfg)
+                AUDIO_PATH.write_text(str(audio_path), encoding="utf-8")
                 if os.name == "nt":
                     import winsound
                     PLAYING.write_text(str(time.time()), encoding="ascii")
@@ -187,6 +223,7 @@ async def worker(text: str) -> int:
                 with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as out:
                     out.write(audio)
                     audio_path = Path(out.name)
+                AUDIO_PATH.write_text(str(audio_path), encoding="utf-8")
             else:
                 raise ValueError("TTS_ENGINE должен быть piper или edge")
 
@@ -215,28 +252,13 @@ async def worker(text: str) -> int:
         finally:
             if audio_path is not None:
                 audio_path.unlink(missing_ok=True)
+                AUDIO_PATH.unlink(missing_ok=True)
     return 1
 
 
 def selection(notify_empty=None) -> int:
-    # Ctrl+C is used only on explicit hotkey; restore clipboard text afterwards.
-    import keyboard
-    import tkinter as tk
-    root = tk.Tk(); root.withdraw()
-    try:
-        try: previous = root.clipboard_get()
-        except tk.TclError: previous = ""
-        root.clipboard_clear(); root.update()
-        keyboard.press_and_release("ctrl+c")
-        time.sleep(0.18)
-        try: text = root.clipboard_get()
-        except tk.TclError: text = ""
-        root.clipboard_clear()
-        if previous:
-            root.clipboard_append(previous)
-        root.update()
-    finally:
-        root.destroy()
+    from windows.clipboard import selected_text
+    text = selected_text()
     if not text.strip():
         if notify_empty is not None:
             notify_empty()
@@ -257,107 +279,27 @@ def hotkey() -> None:
 
 
 def tray() -> None:
-    import keyboard
-    import pystray
-    from PIL import Image
-
-    STATE.mkdir(parents=True, exist_ok=True)
-    try:
-        with TRAY_PID.open("x", encoding="ascii") as tray_file:
-            tray_file.write(str(os.getpid()))
-    except FileExistsError:
-        try:
-            old_pid = int(TRAY_PID.read_text(encoding="ascii"))
-            os.kill(old_pid, 0)
-            raise RuntimeError("Значок утилиты уже запущен")
-        except (OSError, ValueError):
-            TRAY_PID.unlink(missing_ok=True)
-            TRAY_PID.write_text(str(os.getpid()), encoding="ascii")
-    cfg = settings()
-
-    def make_icon(mode: str) -> Image.Image:
-        asset_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "resources"
-        asset = asset_root / ("m4-tts-playing.png" if mode == "playing" else "m4-tts.png")
-        with Image.open(asset) as source:
-            return source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
-
-    def stop_item(_icon: object, _item: object) -> None:
-        stop_speech()
-
-    def quit_item(icon: object, _item: object) -> None:
-        keyboard.unhook_all_hotkeys()
-        icon.stop()
-
-    def settings_item(_icon: object, _item: object) -> None:
-        from settings_gui import main as show_settings
-        threading.Thread(target=show_settings, daemon=True).start()
-
-    icon = pystray.Icon(
-        "m4-tts", make_icon("waiting"), "M4-TTS — готово",
-        menu=pystray.Menu(
-            pystray.MenuItem("Остановить озвучивание", stop_item),
-            pystray.MenuItem(f"Хоткей: {cfg['HOTKEY']}", None, enabled=False),
-            pystray.MenuItem("Настройки…", settings_item),
-            pystray.MenuItem("Выход", quit_item),
-        ),
-    )
-
-    def on_hotkey() -> None:
-        try:
-            selection(lambda: icon.notify("Сначала выдели текст", "Озвучивание"))
-        except Exception as exc:
-            with LOG.open("a", encoding="utf-8") as log:
-                log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} HOTKEY_ERROR {type(exc).__name__}: {exc}\n")
-
-    keyboard.add_hotkey(cfg["HOTKEY"], on_hotkey)
-
-    def update_status() -> None:
-        while True:
-            if not icon.visible:
-                time.sleep(0.2)
-                continue
-            pid = active_pid()
-            if pid:
-                try:
-                    started = float(STARTED.read_text(encoding="ascii"))
-                except (OSError, ValueError):
-                    started = time.time()
-                elapsed = max(0, int(time.time() - started))
-                playing = PLAYING.exists()
-                icon.icon = make_icon("playing" if playing else "waiting")
-                icon.title = f"{'Идёт озвучивание' if playing else 'Ожидание TTS'} • {elapsed} с"
-            else:
-                icon.icon = make_icon("waiting")
-                icon.title = "Озвучивание текста • готово"
-            time.sleep(1)
-
-    import threading
-    threading.Thread(target=update_status, daemon=True).start()
-    try:
-        icon.run()
-    finally:
-        keyboard.unhook_all_hotkeys()
-        try:
-            if TRAY_PID.read_text(encoding="ascii").strip() == str(os.getpid()): TRAY_PID.unlink()
-        except (OSError, ValueError):
-            pass
+    from windows.app import run_application
+    run_application(sys.modules[__name__], background=True)
 
 
 def main() -> int:
     args = sys.argv[1:]
-    # A portable copy is launched directly from Explorer with no arguments.
-    # Start the tray in that case; the old CLI usage path just exited.
-    if not args:
-        tray()
-        return 0
-    if args == ["settings"]:
-        from settings_gui import main as show_settings
-        show_settings()
-        return 0
+    if not args or args in (["--settings"], ["settings"], ["--background"], ["tray"]):
+        from windows.app import run_application
+        return run_application(
+            sys.modules[__name__],
+            background=args in (["--background"], ["tray"]),
+            settings=args in (["--settings"], ["settings"]),
+        )
     if args == ["--verify-audio-backend"]:
         import winsound
         import pygame
         console_print(f"winsound ready; pygame {pygame.version.ver}")
+        return 0
+    if args == ["--verify-ui-runtime"]:
+        import tkinter
+        console_print(f"Tk {tkinter.Tcl().eval('info patchlevel')} ready")
         return 0
     if args and args[0] == "--verify-local-piper" and len(args) <= 2:
         audio_path = piper_audio_file("Проверка локального голоса", settings())
@@ -375,15 +317,20 @@ def main() -> int:
                          env=frozen_child_environment())
         return 0
     if args == ["--worker"]:
-        text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+        text = os.environ.pop("M4TTS_WORKER_TEXT", "")
+        if not text and sys.stdin is not None:
+            text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         try: return asyncio.run(worker(text))
         finally:
             try:
-                if PID.read_text(encoding="ascii").strip() == str(os.getpid()): PID.unlink()
+                from windows.processes import read_worker_state
+                state = read_worker_state(PID)
+                if state and state[0] == os.getpid(): PID.unlink()
             except (OSError, ValueError):
                 pass
             PLAYING.unlink(missing_ok=True)
             STARTED.unlink(missing_ok=True)
+            _cleanup_audio_temp()
     if args == ["stop"]:
         stopped = stop_speech()
         console_print("Озвучивание остановлено" if stopped else "Озвучивание не запущено")
