@@ -23,14 +23,14 @@ with TemporaryDirectory() as d:
     state.frozen_elapsed = None
     state.activity_key = None
     state.icon = SimpleNamespace()
-    state.activity_icon = SimpleNamespace()
+    state.activity_overlay = SimpleNamespace(set_indicator=Mock())
     with patch('windows.tray.indicator_icon', return_value=object()):
         state._update_activity()
-        assert not state.activity_icon.visible
+        assert not state.activity_overlay.set_indicator.call_args.args[1]
         state.selection_pending = True
         state.selection_started_at = time.time() - 3
         state._update_activity()
-        assert state.activity_icon.visible and state.activity_key[-1] == 3
+        assert state.activity_overlay.set_indicator.call_args.args[1] and state.activity_key[-1] == 3
         playing.write_text(str(state.selection_started_at + 2))
         state.speech.active_pid = lambda: 123
         state.selection_pending = False
@@ -41,13 +41,13 @@ with TemporaryDirectory() as d:
         assert state.frozen_elapsed == 2
         playing.unlink()
         state._update_activity()
-        assert not state.activity_icon.visible  # Worker still exiting: no yellow flash.
+        assert not state.activity_overlay.set_indicator.call_args.args[1]  # Worker still exiting: no yellow flash.
         state._update_activity()
-        assert not state.activity_icon.visible
+        assert not state.activity_overlay.set_indicator.call_args.args[1]
         state.speech.active_pid = lambda: None
         state._flash_cancel()
-        assert state.activity_key[1] and state.activity_icon.visible
+        assert state.activity_key[1] and state.activity_overlay.set_indicator.call_args.args[1]
         state.cancel_flash_until = time.monotonic() - 1
         state._update_activity()
-        assert not state.activity_icon.visible
+        assert not state.activity_overlay.set_indicator.call_args.args[1]
 print('Activity indicator: prepare, frozen playback, cancel flash, idle: OK')

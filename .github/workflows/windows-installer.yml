@@ -68,6 +68,7 @@ jobs:
           --add-data "dist/models/ru_RU-ruslan-medium.onnx.json;models"
           --hidden-import keyboard --hidden-import tkinter --hidden-import tkinter.ttk
           --hidden-import windows.app --hidden-import windows.gui --hidden-import windows.hotkeys
+          --hidden-import windows.tray_overlay
           --hidden-import updates
           --hidden-import windows.processes --hidden-import windows.clipboard --hidden-import windows.cues
           --hidden-import win32com.client --hidden-import win32com.client.dynamic

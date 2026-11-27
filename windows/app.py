@@ -89,7 +89,7 @@ class Runtime:
         self.root = None
         self.window = None
         self.icon = None
-        self.activity_icon = None
+        self.activity_overlay = None
         self.activity_ready = threading.Event()
         self.activity_key = None
         self.cancel_flash_until = 0.0
@@ -174,15 +174,9 @@ class Runtime:
             pystray.MenuItem("Выход", command("quit")),
         )
         self.icon = pystray.Icon("m4-speech", image, "M4Speech", menu)
-        from windows.tray import indicator_icon
-        self.activity_icon = pystray.Icon("m4-speech-activity", indicator_icon(), "M4Speech — подготовка", menu)
-
-        def activity_loop():
-            try:
-                self.activity_icon.run(setup=lambda icon: self.activity_ready.set())
-            except Exception:
-                self.log.exception("Speech activity indicator failed")
-        threading.Thread(target=activity_loop, name="m4speech-activity", daemon=True).start()
+        from windows.tray_overlay import TrayActivityOverlay
+        self.activity_overlay = TrayActivityOverlay(self.root)
+        self.activity_ready.set()
         self.icon_waiting = image
         self.icon_playing = playing_image
         threading.Thread(target=self._tray_loop, name="m4tts-tray", daemon=True).start()
@@ -431,11 +425,10 @@ class Runtime:
                 self.frozen_elapsed = None
         self.tray_status = state
         self.icon.title = f"M4Speech — {state.lower()}"
-        if visible:
-            from windows.tray import indicator_icon
-            self.activity_icon.icon = indicator_icon(elapsed, playing and not cancelled, cancelled)
-            self.activity_icon.title = f"M4Speech — {state.lower()}"
-        self.activity_icon.visible = visible
+        from windows.tray import indicator_icon
+        self.activity_overlay.set_indicator(
+            indicator_icon(elapsed, playing and not cancelled, cancelled), visible
+        )
 
     def _refresh_tray(self) -> None:
         try:
@@ -450,8 +443,8 @@ class Runtime:
         try:
             self.hotkey.close()
             self.speech.stop_speech()
-            if self.activity_icon:
-                self.activity_icon.stop()
+            if self.activity_overlay:
+                self.activity_overlay.close()
             if self.icon:
                 self.icon.stop()
             self.stop_server.set()
