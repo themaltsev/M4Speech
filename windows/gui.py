@@ -1,6 +1,7 @@
 """Windows M4-TTS settings/main window. All Tk calls stay on the UI thread."""
 from __future__ import annotations
 
+import ctypes
 import platform
 from pathlib import Path
 import sys
@@ -34,6 +35,30 @@ ENGINE_LABELS = {
     "windows": "🚀 Встроенная модель",
 }
 ENGINE_CODES = {label: code for code, label in ENGINE_LABELS.items()}
+THEME_LABELS = {
+    "system": "Как в системе",
+    "light": "Светлая",
+    "dark": "Тёмная",
+}
+THEME_CODES = {label: code for code, label in THEME_LABELS.items()}
+
+
+def _system_theme() -> str:
+    """Read the current Windows AppsUseLightTheme preference."""
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        )
+        try:
+            value, _kind = winreg.QueryValueEx(key, "AppsUseLightTheme")
+            return "light" if int(value) else "dark"
+        finally:
+            winreg.CloseKey(key)
+    except (OSError, ValueError, ImportError):
+        return "light"
 
 
 def _captured_key_name(event) -> str:
@@ -57,9 +82,20 @@ class SettingsWindow:
     def __init__(self, root: tk.Tk, app):
         self.root, self.app = root, app
         root.title("M4-TTS")
-        root.geometry("620x570")
-        root.minsize(580, 520)
+        root.geometry("640x610")
+        root.minsize(600, 560)
         root.protocol("WM_DELETE_WINDOW", self.hide)
+        root.bind("<Map>", self._set_titlebar_theme, add=True)
+        resource_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "resources"
+        try:
+            self._icon_photo = tk.PhotoImage(file=str(resource_dir / "m4-tts.png"))
+            root.iconphoto(True, self._icon_photo)
+        except tk.TclError:
+            self._icon_photo = None
+        self.style = ttk.Style(root)
+        self.theme_mode = "system"
+        self._effective_theme = ""
+        self._theme_palette = {}
         self.frame = ttk.Frame(root, padding=(22, 18))
         self.frame.pack(fill="both", expand=True)
         self.frame.columnconfigure(1, weight=1)
@@ -69,6 +105,10 @@ class SettingsWindow:
         ttk.Label(self.frame, textvariable=self.status).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 14))
 
         config = app.current_settings()
+        self.theme_mode = config.get("APP_THEME", "system").strip().lower()
+        if self.theme_mode not in THEME_LABELS:
+            self.theme_mode = "system"
+        self.theme = tk.StringVar(value=THEME_LABELS[self.theme_mode])
         engine_code = config.get("TTS_ENGINE", "piper")
         self.engine = tk.StringVar(value=ENGINE_LABELS.get(engine_code, ENGINE_LABELS["piper"]))
         self.voice = tk.StringVar()
@@ -93,52 +133,62 @@ class SettingsWindow:
         self._capture = False
         self._capture_modifiers: set[str] = set()
 
-        self._row_label(2, "Движок озвучки")
+        self._row_label(2, "Тема оформления")
+        theme_box = ttk.Combobox(
+            self.frame,
+            textvariable=self.theme,
+            state="readonly",
+            values=tuple(THEME_LABELS.values()),
+        )
+        theme_box.grid(row=2, column=1, sticky="ew", pady=5)
+        theme_box.bind("<<ComboboxSelected>>", self._theme_changed)
+
+        self._row_label(3, "Движок озвучки")
         engine_box = ttk.Combobox(self.frame, textvariable=self.engine, state="readonly",
                                   values=(ENGINE_LABELS["edge"], ENGINE_LABELS["piper"], ENGINE_LABELS["windows"]))
-        engine_box.grid(row=2, column=1, sticky="ew", pady=5)
+        engine_box.grid(row=3, column=1, sticky="ew", pady=5)
         engine_box.bind("<<ComboboxSelected>>", lambda _e: self._engine_changed())
 
-        ttk.Label(self.frame, textvariable=self.voice_label).grid(row=3, column=0, sticky="w", padx=(0, 18), pady=5)
+        ttk.Label(self.frame, textvariable=self.voice_label).grid(row=4, column=0, sticky="w", padx=(0, 18), pady=5)
         self.voice_box = ttk.Combobox(self.frame, textvariable=self.voice, values=self.voice_options)
-        self.voice_box.grid(row=3, column=1, sticky="ew", pady=5)
+        self.voice_box.grid(row=4, column=1, sticky="ew", pady=5)
         self.cloud_note = tk.Label(self.frame, text="Edge TTS отправляет текст во внешний сервис Microsoft.",
                                    wraplength=360, anchor="w", justify="left", background="#f0f0f0")
-        self.cloud_note.grid(row=4, column=1, sticky="w", pady=(0, 4))
+        self.cloud_note.grid(row=5, column=1, sticky="w", pady=(0, 4))
 
-        self._row_label(5, "Скорость речи")
+        self._row_label(6, "Скорость речи")
         self.speed_value = tk.StringVar(value=f"{self.speed.get():.2f}×")
         speed_row = ttk.Frame(self.frame)
-        speed_row.grid(row=5, column=1, sticky="ew", pady=5)
+        speed_row.grid(row=6, column=1, sticky="ew", pady=5)
         speed_row.columnconfigure(0, weight=1)
         ttk.Scale(speed_row, from_=0.5, to=2.5, variable=self.speed, command=self._speed_changed).grid(row=0, column=0, sticky="ew")
         ttk.Label(speed_row, textvariable=self.speed_value, width=6).grid(row=0, column=1, padx=(8, 0))
 
-        self._row_label(6, "Громкость")
+        self._row_label(7, "Громкость")
         volume_row = ttk.Frame(self.frame)
-        volume_row.grid(row=6, column=1, sticky="ew", pady=5)
+        volume_row.grid(row=7, column=1, sticky="ew", pady=5)
         volume_row.columnconfigure(0, weight=1)
         ttk.Scale(volume_row, from_=0, to=100, variable=self.volume, command=self._volume_changed).grid(row=0, column=0, sticky="ew")
         self.volume_value = tk.StringVar(value=f"{round(self.volume.get())}%")
         ttk.Label(volume_row, textvariable=self.volume_value, width=6).grid(row=0, column=1, padx=(8, 0))
 
-        self._row_label(7, "Глобальный хоткей")
+        self._row_label(8, "Глобальный хоткей")
         hotkey_row = ttk.Frame(self.frame)
-        hotkey_row.grid(row=7, column=1, sticky="ew", pady=5)
+        hotkey_row.grid(row=8, column=1, sticky="ew", pady=5)
         hotkey_row.columnconfigure(0, weight=1)
         self.hotkey_display = ttk.Entry(hotkey_row, textvariable=self.hotkey, state="readonly")
         self.hotkey_display.grid(row=0, column=0, sticky="ew")
         self.record_button = ttk.Button(hotkey_row, text="Записать…", command=self.begin_capture)
         self.record_button.grid(row=0, column=1, padx=(8, 0))
-        ttk.Checkbutton(self.frame, text="Перехватывать занятое сочетание Windows или приложения", variable=self.suppress).grid(row=8, column=0, columnspan=2, sticky="w", pady=5)
-        ttk.Checkbutton(self.frame, text="Запускать вместе с Windows (в фоне)", variable=self.startup).grid(row=9, column=0, columnspan=2, sticky="w", pady=5)
+        ttk.Checkbutton(self.frame, text="Перехватывать занятое сочетание Windows или приложения", variable=self.suppress).grid(row=9, column=0, columnspan=2, sticky="w", pady=5)
+        ttk.Checkbutton(self.frame, text="Запускать вместе с Windows (в фоне)", variable=self.startup).grid(row=10, column=0, columnspan=2, sticky="w", pady=5)
 
-        ttk.Separator(self.frame).grid(row=10, column=0, columnspan=2, sticky="ew", pady=(12, 10))
+        ttk.Separator(self.frame).grid(row=11, column=0, columnspan=2, sticky="ew", pady=(12, 10))
         self.hint = tk.StringVar(value=app.startup_warning or "Изменения действуют сразу после нажатия «Применить».")
-        tk.Label(self.frame, textvariable=self.hint, wraplength=540, anchor="w", justify="left",
-                 background="#f0f0f0").grid(row=11, column=0, columnspan=2, sticky="w")
+        self.hint_label = tk.Label(self.frame, textvariable=self.hint, wraplength=570, anchor="w", justify="left")
+        self.hint_label.grid(row=12, column=0, columnspan=2, sticky="w")
         buttons = ttk.Frame(self.frame)
-        buttons.grid(row=12, column=0, columnspan=2, sticky="e", pady=(16, 0))
+        buttons.grid(row=13, column=0, columnspan=2, sticky="e", pady=(16, 0))
         ttk.Button(buttons, text="Проверить голос", command=self.test_voice).pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text="Применить", command=self.apply).pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text="Закрыть", command=self.hide).pack(side="left")
@@ -146,6 +196,105 @@ class SettingsWindow:
         self.root.bind_all("<KeyPress>", self._capture_key, add=True)
         self._engine_changed()
         self.refresh_status()
+        self._apply_theme()
+        self._poll_system_theme()
+
+    def _theme_changed(self, _event=None) -> None:
+        self.theme_mode = THEME_CODES.get(self.theme.get(), "system")
+        self._apply_theme()
+
+    def _apply_theme(self) -> None:
+        effective = _system_theme() if self.theme_mode == "system" else self.theme_mode
+        if effective == self._effective_theme and self._theme_palette:
+            return
+        self._effective_theme = effective
+        if effective == "dark":
+            colors = {
+                "bg": "#202124", "field": "#303238", "fg": "#f1f3f4",
+                "muted": "#b7bec8", "border": "#555b66", "accent": "#60a5fa",
+                "select": "#244a70", "trough": "#454b55",
+            }
+        else:
+            colors = {
+                "bg": "#f0f0f0", "field": "#ffffff", "fg": "#17191c",
+                "muted": "#555b63", "border": "#b7bbc1", "accent": "#1677c8",
+                "select": "#cce4f7", "trough": "#d3d7dc",
+            }
+        self._theme_palette = colors
+        try:
+            self.style.theme_use("clam")
+        except tk.TclError:
+            pass
+        self.root.configure(background=colors["bg"])
+        self.root.after_idle(self._set_titlebar_theme)
+        self.style.configure(".", background=colors["bg"], foreground=colors["fg"],
+                             fieldbackground=colors["field"], bordercolor=colors["border"])
+        self.style.configure("TFrame", background=colors["bg"])
+        self.style.configure("TLabel", background=colors["bg"], foreground=colors["fg"])
+        self.style.configure("TButton", background=colors["bg"], foreground=colors["fg"],
+                             bordercolor=colors["border"], focuscolor=colors["accent"], padding=(9, 4))
+        self.style.map("TButton", background=[("active", colors["select"]), ("pressed", colors["select"])])
+        self.style.configure("TCheckbutton", background=colors["bg"], foreground=colors["fg"],
+                             indicatorcolor=colors["field"], focuscolor=colors["accent"])
+        self.style.map("TCheckbutton", indicatorcolor=[("selected", colors["accent"])],
+                       background=[("active", colors["bg"])])
+        self.style.configure("TCombobox", fieldbackground=colors["field"], background=colors["bg"],
+                             foreground=colors["fg"], arrowcolor=colors["fg"], bordercolor=colors["border"])
+        self.style.map("TCombobox", fieldbackground=[("readonly", colors["field"])],
+                       foreground=[("readonly", colors["fg"])], selectbackground=[("readonly", colors["select"])],
+                       selectforeground=[("readonly", colors["fg"])])
+        self.style.configure("TEntry", fieldbackground=colors["field"], foreground=colors["fg"],
+                             insertcolor=colors["fg"], bordercolor=colors["border"])
+        self.style.configure("Horizontal.TScale", background=colors["bg"], troughcolor=colors["trough"],
+                             sliderthickness=16)
+        self.style.configure("TSeparator", background=colors["border"])
+        self.root.option_add("*TCombobox*Listbox.background", colors["field"])
+        self.root.option_add("*TCombobox*Listbox.foreground", colors["fg"])
+        if hasattr(self, "cloud_note"):
+            self.cloud_note.configure(background=colors["bg"], foreground=colors["muted"])
+            self.hint_label.configure(background=colors["bg"], foreground=colors["fg"])
+            self._engine_changed_style_only()
+
+    def _set_titlebar_theme(self, _event=None) -> None:
+        """Ask DWM to theme the decorated top-level window, not Tk's child HWND."""
+        if platform.system() != "Windows":
+            return
+        try:
+            user32 = ctypes.windll.user32
+            user32.GetAncestor.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+            user32.GetAncestor.restype = ctypes.c_void_p
+            hwnd = user32.GetAncestor(self.root.winfo_id(), 2)  # GA_ROOT
+            if not hwnd:
+                native_frame = self.root.tk.call("wm", "frame", self.root._w)
+                hwnd = int(native_frame, 0) if isinstance(native_frame, str) else int(native_frame)
+            value = ctypes.c_int(self._effective_theme == "dark")
+            dwm = ctypes.windll.dwmapi
+            dwm.DwmSetWindowAttribute.argtypes = [
+                ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint,
+            ]
+            dwm.DwmSetWindowAttribute.restype = ctypes.c_long
+            # DWMWA_USE_IMMERSIVE_DARK_MODE: 20 on current Windows, 19 on older builds.
+            for attribute in (20, 19):
+                result = dwm.DwmSetWindowAttribute(
+                    hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value)
+                )
+                if result == 0:
+                    break
+        except (AttributeError, OSError, TypeError, ValueError, tk.TclError):
+            pass
+
+    def _engine_changed_style_only(self) -> None:
+        engine = ENGINE_CODES.get(self.engine.get(), self.engine.get())
+        self.cloud_note.configure(foreground="#e5914a" if engine == "edge" and self._effective_theme == "dark"
+                                  else "#9b4d00" if engine == "edge" else self._theme_palette["muted"])
+
+    def _poll_system_theme(self) -> None:
+        if self.theme_mode == "system":
+            self._apply_theme()
+        try:
+            self.root.after(1800, self._poll_system_theme)
+        except tk.TclError:
+            pass
 
     @staticmethod
     def _number(value: str | None, fallback: float) -> float:
@@ -167,6 +316,8 @@ class SettingsWindow:
             text="Edge TTS передаёт текст во внешний сервис Microsoft." if engine == "edge" else "Windows использует установленные в системе голоса." if engine == "windows" else "Piper синтезирует речь локально на этом компьютере.",
             foreground="#9b4d00" if engine == "edge" else "#555555")
         self._show_voice_options(engine)
+        if self._theme_palette:
+            self._engine_changed_style_only()
         self.app.fetch_voices(engine, lambda voices, selected=engine: self.set_voices(selected, voices))
 
     def _show_voice_options(self, engine: str) -> None:
@@ -258,6 +409,7 @@ class SettingsWindow:
         volume = max(0, min(100, round(self.volume.get())))
         rate = round((speed - 1.0) * 100)
         return {
+            "APP_THEME": THEME_CODES.get(self.theme.get(), "system"),
             "TTS_ENGINE": engine,
             "EDGE_TTS_VOICE": self.voice_maps.get("edge", {}).get(self.voice_names.get("edge", ""), self.voice_names.get("edge", "")),
             "WINDOWS_TTS_VOICE": self.voice_maps.get("windows", {}).get(self.voice_names.get("windows", ""), self.voice_names.get("windows", "")),

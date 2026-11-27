@@ -18,7 +18,6 @@ from pathlib import Path
 
 from windows.gui import SettingsWindow
 from windows.hotkeys import HotkeyManager
-from windows.cues import play as play_cue
 
 ERROR_ALREADY_EXISTS = 183
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -274,9 +273,11 @@ class Runtime:
             self.log.exception("Could not resume hotkey")
 
     def _toggle_speech(self) -> None:
-        if self.speech.active_pid():
-            if self.speech.stop_speech():
-                play_cue("speech-cancel")
+        active = self.speech.active_pid()
+        self.log.info("Toggle command received; active_worker=%s", bool(active))
+        if active:
+            stopped = self.speech.stop_speech()
+            self.log.info("Toggle stop completed; stopped=%s", stopped)
             return
 
         if self.selection_pending:
@@ -306,10 +307,10 @@ class Runtime:
                         self.selection_pending = False
                         return
                     self.speech.start(text)
-                    play_cue("speech-start")
+                    self.log.info("Selection accepted; speech worker started")
                     if self.cancel_pending:
-                        if self.speech.stop_speech():
-                            play_cue("speech-cancel")
+                        stopped = self.speech.stop_speech()
+                        self.log.info("Pending toggle stop completed; stopped=%s", stopped)
                     self.selection_pending = False
                 except Exception as exc:
                     self.log.exception("Selection/speech start failed (%s)", type(exc).__name__)
@@ -328,8 +329,7 @@ class Runtime:
                 elif command == "toggle_speech":
                     self._toggle_speech()
                 elif command == "stop_speech":
-                    if self.speech.stop_speech():
-                        play_cue("speech-cancel")
+                    self.speech.stop_speech()
                 elif command == "notify_empty":
                     if self.icon:
                         self.icon.notify("Сначала выдели текст", "M4-TTS")

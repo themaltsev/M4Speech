@@ -4,9 +4,11 @@ from __future__ import annotations
 import asyncio
 import fcntl
 import os
+import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from itertools import chain
 import time
@@ -32,6 +34,7 @@ def settings() -> dict[str, str]:
         "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "EDGE_TTS_RATE": "+0%",
         "EDGE_TTS_VOLUME": "+0%", "EDGE_TTS_PITCH": "+0Hz",
         "EDGE_TTS_CONNECT_TIMEOUT": "10", "EDGE_TTS_RECEIVE_TIMEOUT": "60",
+        "MACOS_TTS_VOICE": "",
         "MPV_PLAYBACK_SPEED": "1.35", "MPV_PLAYBACK_VOLUME": "100",
         "API_MAX_ATTEMPTS": "3", "API_RETRY_BASE_SECONDS": "1.5",
         "API_RETRY_MAX_SECONDS": "8", "HOTKEY": "cmd+esc",
@@ -184,9 +187,68 @@ def piper_worker(text: str, cfg: dict[str, str]) -> int:
         raise
 
 
+def macos_voices() -> dict[str, str]:
+    """Return voices installed in the macOS Speech system preference."""
+    result = subprocess.run(
+        ["/usr/bin/say", "-v", "?"], capture_output=True, text=True,
+        check=False, timeout=10,
+    )
+    voices: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        columns = re.split(r"\s{2,}", line.strip(), maxsplit=2)
+        if len(columns) >= 2 and re.fullmatch(r"[A-Za-z]{2,3}_[A-Za-z0-9-]+", columns[1]):
+            name = columns[0].strip()
+            if name:
+                voices[name] = name
+    return voices
+
+
+def macos_worker(text: str, cfg: dict[str, str]) -> int:
+    """Synthesize with macOS `say`, then play through CoreAudio's `afplay`."""
+    fd, filename = tempfile.mkstemp(prefix="m4tts-speech-", suffix=".aiff", dir=STATE)
+    os.close(fd)
+    audio_file = Path(filename)
+    try:
+        speed = max(0.5, min(2.5, float(cfg["MPV_PLAYBACK_SPEED"])))
+        rate = max(80, min(450, round(175 * speed)))
+        command = ["/usr/bin/say"]
+        voice = cfg.get("MACOS_TTS_VOICE", "").strip()
+        if voice:
+            command.extend(["-v", voice])
+        command.extend(["-r", str(rate), "-o", str(audio_file), text])
+        with LOG.open("ab") as log:
+            result = subprocess.run(
+                command, stdin=subprocess.DEVNULL, stdout=log,
+                stderr=subprocess.STDOUT, check=False,
+            )
+        if result.returncode:
+            with LOG.open("a", encoding="utf-8") as log:
+                log.write(f"MACOS_SAY_ERROR exit={result.returncode}\n")
+            return result.returncode
+        volume = max(0, min(100, int(cfg["MPV_PLAYBACK_VOLUME"]))) / 100
+        PLAYING.write_text(str(time.time()), encoding="ascii")
+        with LOG.open("ab") as log:
+            return subprocess.run(
+                ["/usr/bin/afplay", "-v", str(volume), str(audio_file)],
+                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                check=False,
+            ).returncode
+    finally:
+        audio_file.unlink(missing_ok=True)
+
+
 async def worker(text: str) -> int:
     cfg = settings()
     engine = cfg["TTS_ENGINE"].strip().lower()
+    if engine == "macos":
+        try:
+            return macos_worker(text, cfg)
+        except Cancelled:
+            raise
+        except Exception as error:
+            with LOG.open("a", encoding="utf-8") as log:
+                log.write(f"MACOS_TTS_ERROR {type(error).__name__}: {error}\n")
+            return 1
     if engine == "piper":
         try:
             return piper_worker(text, cfg)

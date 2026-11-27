@@ -4,7 +4,7 @@
 
 ## Установка
 
-Готовые версии и загрузки: [GitHub Releases](https://github.com/themaltsev/M4-TTS/releases/latest).
+Готовые версии и загрузки: [GitHub Releases](https://github.com/themaltsev/m4-pc-voice-helper/releases/latest).
 
 | Платформа | Запуск |
 |---|---|
@@ -32,9 +32,10 @@ TTS_ENGINE=edge
 
 - `piper` — локальный синтез русским голосом Irina. После первоначальной установки работает без интернета.
 - `windows` — встроенный в Windows движок речи SAPI с установленными системными голосами; сеть и скачивание моделей не нужны.
+- `macos` — встроенный движок macOS `say` с установленными системными голосами; сеть и скачивание моделей не нужны. Доступен только в macOS-версии.
 - `edge` — Edge TTS, требует интернет и отправляет текст в сервис Microsoft.
 
-В Windows список голосов зависит от выбранного движка: portable-сборка Piper содержит русские голоса Irina, Denis, Dmitri и Ruslan; Windows показывает системные голоса, Edge — облачные голоса Microsoft. Значение `TTS_ENGINE=windows` предназначено только для Windows. Скорость и громкость настраиваются в окне приложения.
+Список голосов зависит от выбранного движка: portable-сборка Piper содержит русские голоса Irina, Denis, Dmitri и Ruslan; Windows и macOS показывают установленные системные голоса, Edge — облачные голоса Microsoft. `TTS_ENGINE=windows` доступен только для Windows, а `TTS_ENGINE=macos` — только для macOS. Скорость и громкость настраиваются в окне приложения.
 
 Остальные основные ключи тоже общие: `PIPER_MODEL`, `PIPER_LENGTH_SCALE`, `PIPER_VOLUME`, `EDGE_TTS_VOICE`, `EDGE_TTS_RATE`, `EDGE_TTS_VOLUME`, `EDGE_TTS_PITCH`, `MPV_PLAYBACK_SPEED`, `MPV_PLAYBACK_VOLUME` и `HOTKEY`. Примеры и значения по умолчанию находятся в `config.env`.
 

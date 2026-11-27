@@ -126,20 +126,52 @@ def main() -> None:
     frame.grid(sticky="nsew")
     ttk.Label(frame, text="Озвучивание выделенного текста", font=("TkDefaultFont", 14, "bold")).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 14))
 
-    engine = tk.StringVar(value=values.get("TTS_ENGINE", "piper"))
-    hotkey = tk.StringVar(value=values.get("HOTKEY", "alt+esc" if platform.system() == "Windows" else "cmd+esc" if platform.system() == "Darwin" else "super+escape"))
+    system = platform.system()
+    engine_codes = ("piper", "edge", "macos") if system == "Darwin" else ("piper", "edge")
+    engine_labels = {
+        "piper": "Локальная модель Piper",
+        "edge": "Облачный голос Edge TTS",
+        "macos": "Встроенный голос macOS",
+    }
+    engine_by_label = {engine_labels[code]: code for code in engine_codes}
+    engine = tk.StringVar(value=engine_labels.get(values.get("TTS_ENGINE", "piper"), engine_labels["piper"]))
+    hotkey = tk.StringVar(value=values.get("HOTKEY", "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape"))
     ttk.Label(frame, text="Движок озвучки").grid(row=1, column=0, sticky="w", padx=(0, 16), pady=5)
-    ttk.Combobox(frame, textvariable=engine, values=("piper", "edge"), state="readonly", width=24).grid(row=1, column=1, sticky="ew", pady=5)
-    ttk.Label(frame, text="Комбинация клавиш").grid(row=2, column=0, sticky="w", padx=(0, 16), pady=5)
-    ttk.Entry(frame, textvariable=hotkey, width=27).grid(row=2, column=1, sticky="ew", pady=5)
+    engine_values = tuple(engine_by_label)
+    engine_box = ttk.Combobox(frame, textvariable=engine, values=engine_values, state="readonly", width=24)
+    engine_box.grid(row=1, column=1, sticky="ew", pady=5)
+    voice = tk.StringVar()
+    voice_map: dict[str, str] = {}
+    voice_box = None
+    next_row = 2
+    if system == "Darwin":
+        from macos.speech import macos_voices
+
+        voice_map = {"Системный голос": "", **macos_voices()}
+        current_voice = values.get("MACOS_TTS_VOICE", "")
+        voice.set(next((name for name, value in voice_map.items() if value == current_voice), "Системный голос"))
+        ttk.Label(frame, text="Голос macOS").grid(row=2, column=0, sticky="w", padx=(0, 16), pady=5)
+        voice_box = ttk.Combobox(frame, textvariable=voice, values=tuple(voice_map), state="readonly", width=24)
+        voice_box.grid(row=2, column=1, sticky="ew", pady=5)
+        next_row = 3
+    ttk.Label(frame, text="Комбинация клавиш").grid(row=next_row, column=0, sticky="w", padx=(0, 16), pady=5)
+    ttk.Entry(frame, textvariable=hotkey, width=27).grid(row=next_row, column=1, sticky="ew", pady=5)
     speed = tk.StringVar(value=values.get("MPV_PLAYBACK_SPEED", "1.35"))
-    ttk.Label(frame, text="Скорость речи").grid(row=3, column=0, sticky="w", padx=(0, 16), pady=5)
-    ttk.Entry(frame, textvariable=speed, width=27).grid(row=3, column=1, sticky="ew", pady=5)
+    ttk.Label(frame, text="Скорость речи").grid(row=next_row + 1, column=0, sticky="w", padx=(0, 16), pady=5)
+    ttk.Entry(frame, textvariable=speed, width=27).grid(row=next_row + 1, column=1, sticky="ew", pady=5)
     startup = tk.BooleanVar(value=enabled_at_startup())
-    ttk.Checkbutton(frame, text="Запускать вместе с системой", variable=startup).grid(row=4, column=0, columnspan=2, sticky="w", pady=(12, 8))
+    ttk.Checkbutton(frame, text="Запускать вместе с системой", variable=startup).grid(row=next_row + 2, column=0, columnspan=2, sticky="w", pady=(12, 8))
+
+    def update_voice_state(_event=None) -> None:
+        if voice_box is not None:
+            voice_box.configure(state="readonly" if engine_by_label.get(engine.get()) == "macos" else "disabled")
+
+    engine_box.bind("<<ComboboxSelected>>", update_voice_state)
+    update_voice_state()
 
     def save() -> None:
-        if engine.get() not in {"piper", "edge"} or not hotkey.get().strip():
+        selected_engine = engine_by_label.get(engine.get())
+        if selected_engine not in engine_codes or not hotkey.get().strip():
             messagebox.showerror("Проверь настройки", "Выбери движок и задай сочетание клавиш.", parent=root)
             return
         try:
@@ -149,7 +181,9 @@ def main() -> None:
         except ValueError:
             messagebox.showerror("Проверь настройки", "Скорость должна быть от 0.25 до 4.0.", parent=root)
             return
-        values.update(TTS_ENGINE=engine.get(), HOTKEY=hotkey.get().strip(), MPV_PLAYBACK_SPEED=str(parsed_speed))
+        values.update(TTS_ENGINE=selected_engine, HOTKEY=hotkey.get().strip(), MPV_PLAYBACK_SPEED=str(parsed_speed))
+        if system == "Darwin":
+            values["MACOS_TTS_VOICE"] = voice_map.get(voice.get(), "")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("# Настройки M4-TTS\n" + "".join(f"{k}={v}\n" for k, v in values.items()), encoding="utf-8")
         try:
@@ -163,7 +197,7 @@ def main() -> None:
         root.destroy()
 
     buttons = ttk.Frame(frame)
-    buttons.grid(row=5, column=0, columnspan=2, sticky="e", pady=(14, 0))
+    buttons.grid(row=next_row + 3, column=0, columnspan=2, sticky="e", pady=(14, 0))
     ttk.Button(buttons, text="Закрыть", command=root.destroy).pack(side="right", padx=(8, 0))
     ttk.Button(buttons, text="Сохранить", command=save).pack(side="right")
     root.mainloop()

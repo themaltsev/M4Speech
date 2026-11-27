@@ -38,6 +38,7 @@ jobs:
         run: >-
           pyinstaller --clean --noconfirm --onefile --windowed
           --name M4-TTS
+          --icon resources/m4-tts.ico
           --paths .
           --collect-all edge_tts --collect-all piper --collect-all onnxruntime
           --collect-all pygame --collect-all pystray --collect-all PIL
@@ -107,5 +108,5 @@ jobs:
             Windows portable build of M4-TTS.
 
             - Windows 10/11 x64: download `M4-TTS.exe` and run it; no installation required.
-            - Ubuntu GNOME и macOS: инструкции установки — в [README](https://github.com/themaltsev/M4-TTS#установка).
+            - Ubuntu GNOME и macOS: инструкции установки — в [README](https://github.com/themaltsev/m4-pc-voice-helper#установка).
             - Пакеты `.deb` и `.dmg` пока не входят в этот релиз.

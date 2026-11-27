@@ -49,6 +49,7 @@ if sys.platform == "win32" and getattr(sys, "frozen", False) and hasattr(os, "ad
 def settings() -> dict[str, str]:
     bundle_dir = Path(sys._MEIPASS) if PORTABLE else APP_DIR
     values = {
+        "APP_THEME": "system",
         "TTS_ENGINE": "piper",
         "PIPER_MODEL": str(bundle_dir / "models" / "ru_RU-irina-medium.onnx"),
         "PIPER_LENGTH_SCALE": "",
@@ -86,12 +87,18 @@ def settings() -> dict[str, str]:
     return values
 
 
-def frozen_child_environment() -> dict[str, str] | None:
+def frozen_child_environment(*, outlives_parent: bool = False) -> dict[str, str] | None:
     if not getattr(sys, "frozen", False):
         return None
     env = os.environ.copy()
-    # This child outlives its one-file parent; give it an independent _MEIPASS.
-    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    # The app owns its worker and remains alive until it has stopped it. Reuse
+    # the app's one-file extraction instead of unpacking the 300+ MB bundle on
+    # every hotkey press. Only detached children that outlive the app need an
+    # independent extraction directory.
+    if outlives_parent:
+        env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    else:
+        env.pop("PYINSTALLER_RESET_ENVIRONMENT", None)
     return env
 
 
@@ -111,13 +118,24 @@ def stop_speech() -> bool:
         return False
     from windows.processes import read_worker_state, terminate_worker
     worker = read_worker_state(PID)
-    if not worker or not terminate_worker(*worker):
+    if not worker:
+        with LOG.open("a", encoding="utf-8") as log:
+            log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} STOP_NO_WORKER\n")
         active_pid()  # Clear only stale or mismatched state.
         return False
+    if not terminate_worker(*worker):
+        with LOG.open("a", encoding="utf-8") as log:
+            log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} STOP_FAILED pid={worker[0]}\n")
+        active_pid()  # Clear only stale or mismatched state.
+        return False
+    with LOG.open("a", encoding="utf-8") as log:
+        log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} STOPPED pid={worker[0]}\n")
     PID.unlink(missing_ok=True)
     _cleanup_audio_temp()
     PLAYING.unlink(missing_ok=True)
     STARTED.unlink(missing_ok=True)
+    from windows.cues import play as play_cue
+    play_cue("speech-cancel")
     return True
 
 
@@ -134,7 +152,7 @@ def _cleanup_audio_temp() -> None:
         pass
 
 
-def start(text: str) -> int:
+def start(text: str, *, outlives_parent: bool = False) -> int:
     text = text.strip()
     if not text:
         raise ValueError("Выдели текст или передай его команде speak")
@@ -152,14 +170,17 @@ def start(text: str) -> int:
         try:
             worker_command = ([sys.executable, "--worker"] if getattr(sys, "frozen", False)
                               else [sys.executable, str(Path(__file__).resolve()), "--worker"])
-            env = frozen_child_environment() or os.environ.copy()
+            env = frozen_child_environment(outlives_parent=outlives_parent) or os.environ.copy()
             env["M4TTS_WORKER_TEXT"] = text
             with LOG.open("a", encoding="utf-8") as log:
+                log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} WORKER_SPAWN engine={settings()['TTS_ENGINE']}\n")
                 proc = subprocess.Popen(worker_command, stdin=subprocess.DEVNULL, stdout=log,
                                         stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW,
                                         env=env)
             from windows.processes import write_worker_state
             write_worker_state(PID, proc.pid)
+            from windows.cues import play as play_cue
+            play_cue("speech-start")
             console_print(f"Озвучивание запущено (PID {proc.pid})")
             return proc.pid
         except Exception:
@@ -268,6 +289,13 @@ async def worker(text: str) -> int:
     # GUI's voice-test path runs the worker directly in the UI process.
     STATE.mkdir(parents=True, exist_ok=True)
     cfg = settings()
+    ready_ms = 0.0
+    try:
+        ready_ms = max(0.0, (time.time() - float(STARTED.read_text(encoding="ascii"))) * 1000)
+    except (OSError, ValueError):
+        pass
+    with LOG.open("a", encoding="utf-8") as log:
+        log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} WORKER_READY delay_ms={ready_ms:.0f} engine={cfg['TTS_ENGINE']}\n")
     max_attempts = max(1, min(8, int(cfg["API_MAX_ATTEMPTS"])))
     for attempt in range(1, max_attempts + 1):
         audio_path: Path | None = None
@@ -283,7 +311,11 @@ async def worker(text: str) -> int:
                     winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
                     return 0
             elif engine == "windows":
+                started = time.perf_counter()
                 windows_speech(text, cfg)
+                elapsed_ms = (time.perf_counter() - started) * 1000
+                with LOG.open("a", encoding="utf-8") as log:
+                    log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} SAPI_DONE elapsed_ms={elapsed_ms:.0f}\n")
                 return 0
             elif engine == "edge":
                 import edge_tts
@@ -342,7 +374,7 @@ def selection(notify_empty=None) -> int:
         else:
             console_print("Сначала выдели текст", file=sys.stderr)
         return 0
-    start(text); return 0
+    start(text, outlives_parent=True); return 0
 
 
 def hotkey() -> None:
@@ -413,7 +445,7 @@ def main() -> int:
         command = [sys.executable, "--verify-local-piper", args[1]]
         subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
                          creationflags=subprocess.CREATE_NO_WINDOW,
-                         env=frozen_child_environment())
+                         env=frozen_child_environment(outlives_parent=True))
         return 0
     if args == ["--worker"]:
         text = os.environ.pop("M4TTS_WORKER_TEXT", "")
@@ -442,7 +474,7 @@ def main() -> int:
     if args == ["tray"]: tray(); return 0
     if args and args[0] == "speak": args = args[1:]
     if not args: console_print("Использование: speak TEXT | stop | status | selection | hotkey"); return 2
-    return 0 if start(" ".join(args)) else 1
+    return 0 if start(" ".join(args), outlives_parent=True) else 1
 
 
 if __name__ == "__main__":
