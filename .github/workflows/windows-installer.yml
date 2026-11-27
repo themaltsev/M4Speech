@@ -79,10 +79,12 @@ jobs:
         run: |
           $installDir = Join-Path $env:LOCALAPPDATA 'M4SPEECH'
           $setup = (Resolve-Path 'dist/M4SPEECH-Setup.exe').Path
-          $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
+          $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=desktopicon') -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)" }
           $installed = Join-Path $installDir 'M4SPEECH.exe'
           if (-not (Test-Path $installed)) { throw 'Installer did not install M4SPEECH.exe' }
+          $desktopShortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'M4Speech.lnk'
+          if (-not (Test-Path $desktopShortcut)) { throw 'Installer did not create the requested desktop shortcut' }
           foreach ($mode in @('--verify-ui-runtime', '--verify-local-piper')) {
             $check = Start-Process -FilePath $installed -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
             if ($check.ExitCode -ne 0) { throw "Installed app mode $mode failed with exit code $($check.ExitCode)" }

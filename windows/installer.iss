@@ -1,5 +1,5 @@
 #define AppName "M4Speech"
-#define AppVersion "1.2.3"
+#define AppVersion "1.2.4"
 #define AppExe "M4SPEECH.exe"
 #define SourceExe "M4-TTS.exe"
 
@@ -34,8 +34,12 @@ Name: "{userappdata}\selected-text-speech"
 Source: "..\dist\{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
 Source: "uninstall-windows.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
+[Tasks]
+Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные значки:"; Flags: unchecked
+
 [Icons]
 Name: "{userprograms}\M4Speech"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
+Name: "{autodesktop}\M4Speech"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 Name: "{userprograms}\Uninstall M4Speech"; Filename: "{sys}\cmd.exe"; Parameters: "/c ""{app}\uninstall-windows.cmd"""; WorkingDir: "{app}"
 
 [Run]
