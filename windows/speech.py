@@ -36,6 +36,17 @@ def console_print(*args: object, file=None, **kwargs: object) -> None:
     if stream is not None:
         print(*args, file=stream, **kwargs)
 
+
+def read_config_text(path: Path) -> str:
+    """Read current UTF-8 configs and legacy Russian Inno Setup ANSI configs."""
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        # Older installers created Russian comments using the active Windows
+        # ANSI code page (CP1251 on the original Russian Windows setup).
+        return raw.decode("cp1251")
+
 # One-file PyInstaller puts pygame's native extensions and DLLs in separate
 # directories. Add both explicitly to the Windows DLL search path before any
 # audio-backend module is imported.
@@ -69,7 +80,7 @@ def settings() -> dict[str, str]:
             legacy = Path(os.environ.get("APPDATA", Path.home())) / APP / "config.env"
             if legacy.exists():
                 config_path = legacy
-        for line in config_path.read_text(encoding="utf-8").splitlines():
+        for line in read_config_text(config_path).splitlines():
             line = line.strip().lstrip("\ufeff")
             if line and not line.startswith("#") and "=" in line:
                 key, value = line.split("=", 1)

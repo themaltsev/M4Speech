@@ -111,7 +111,7 @@ class Runtime:
             if legacy.exists():
                 config_path = legacy
         try:
-            for line in config_path.read_text(encoding="utf-8-sig").splitlines():
+            for line in self.speech.read_config_text(config_path).splitlines():
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:
                     key, value = line.split("=", 1)
