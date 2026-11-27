@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import threading
+import time
 from ctypes import wintypes
 from typing import Callable
 
@@ -240,10 +241,19 @@ class HotkeyManager:
                 self._hook = None
 
     def _invoke_after_release(self, event: threading.Event) -> None:
-        event.wait(2.0)
-        with self._lock:
-            if self._closing or self._suspended or not self._spec:
+        if not event.wait(10.0):
+            return
+        deadline = time.monotonic() + 10.0
+        while True:
+            with self._lock:
+                if self._closing or self._suspended or not self._spec:
+                    return
+                modifiers_down = bool(self._pressed_mods)
+            if not modifiers_down:
+                break
+            if time.monotonic() >= deadline:
                 return
+            time.sleep(0.02)
         try:
             self.callback()
         except Exception:
