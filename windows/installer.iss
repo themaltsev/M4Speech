@@ -1,5 +1,5 @@
 #define AppName "M4Speech"
-#define AppVersion "1.2.1"
+#define AppVersion "1.2.2"
 #define AppExe "M4-TTS.exe"
 
 [Setup]
@@ -7,7 +7,8 @@ AppId={{90C85A27-B6BB-4FD1-BB7E-6D9A1B711FAB}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=themaltsev
-DefaultDirName={localappdata}\M4-TTS
+DefaultDirName={localappdata}\M4SPEECH
+UsePreviousAppDir=no
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest

@@ -77,9 +77,9 @@ jobs:
       - name: Smoke-test installed Windows app
         shell: pwsh
         run: |
-          $installDir = Join-Path $env:RUNNER_TEMP 'M4SPEECH-installer-smoke'
+          $installDir = Join-Path $env:LOCALAPPDATA 'M4SPEECH'
           $setup = (Resolve-Path 'dist/M4SPEECH-Setup.exe').Path
-          $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$installDir") -Wait -PassThru
+          $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)" }
           $installed = Join-Path $installDir 'M4-TTS.exe'
           if (-not (Test-Path $installed)) { throw 'Installer did not install M4-TTS.exe' }

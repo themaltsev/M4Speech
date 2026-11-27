@@ -44,7 +44,7 @@ def _logger(speech) -> logging.Logger:
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         log.addHandler(handler)
     except OSError:
-        fallback = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "M4-TTS" / "m4-tts.log"
+        fallback = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "M4SPEECH" / "m4-tts.log"
         fallback.parent.mkdir(parents=True, exist_ok=True)
         log.addHandler(logging.FileHandler(fallback, encoding="utf-8"))
     return log

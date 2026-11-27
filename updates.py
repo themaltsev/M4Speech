@@ -5,7 +5,7 @@ import json
 import re
 from urllib.request import Request, urlopen
 
-CURRENT_VERSION = "1.2.1"
+CURRENT_VERSION = "1.2.2"
 RELEASES_API = "https://api.github.com/repos/themaltsev/M4Speech/releases/latest"
 RELEASES_PAGE = "https://github.com/themaltsev/M4Speech/releases/latest"
 
