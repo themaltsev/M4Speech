@@ -408,6 +408,10 @@ class Runtime:
                     playback_started = time.time()
                 self.frozen_elapsed = max(0, int(playback_started - started)) if started else 0
             elapsed = self.frozen_elapsed
+        # A worker may spend a short time exiting after removing PLAYING.
+        # Do not show a second yellow preparation phase during that teardown.
+        if self.frozen_elapsed is not None and not playing and not self.selection_pending:
+            preparing = False
         visible = cancelled or preparing
         if not visible:
             elapsed = 0
@@ -423,7 +427,8 @@ class Runtime:
             state = f"Подготовка озвучивания — {elapsed} с"
         else:
             state = "Готово"
-            self.frozen_elapsed = None
+            if pid is None:
+                self.frozen_elapsed = None
         self.tray_status = state
         self.icon.title = f"M4Speech — {state.lower()}"
         if visible:

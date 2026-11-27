@@ -39,6 +39,11 @@ with TemporaryDirectory() as d:
         state.selection_started_at -= 10
         state._update_activity()
         assert state.frozen_elapsed == 2
+        playing.unlink()
+        state._update_activity()
+        assert not state.activity_icon.visible  # Worker still exiting: no yellow flash.
+        state._update_activity()
+        assert not state.activity_icon.visible
         state.speech.active_pid = lambda: None
         state._flash_cancel()
         assert state.activity_key[1] and state.activity_icon.visible
