@@ -109,12 +109,13 @@ fi
 
 applications_dir="$HOME/.local/share/applications"
 mkdir -p "$applications_dir"
+tray_command="${M4SPEECH_LAUNCH_COMMAND:-$repo_dir/linux-gnome/bin/speak-tray}"
 cat > "$applications_dir/selected-text-speech.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=M4Speech
 Comment=Озвучивание выделенного текста
-Exec=$repo_dir/linux-gnome/bin/speak-tray
+Exec=$tray_command
 Icon=$repo_dir/resources/m4-speech.svg
 Terminal=false
 Categories=Utility;Accessibility;

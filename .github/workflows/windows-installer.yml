@@ -7,6 +7,11 @@ on:
     paths:
       - 'windows/**'
       - 'resources/**'
+      - 'install-linux.sh'
+      - 'install-mac.sh'
+      - 'linux-gnome/**'
+      - 'macos/**'
+      - 'packaging/**'
       - 'README.md'
       - 'settings_gui.py'
       - 'updates.py'
@@ -134,8 +139,47 @@ jobs:
             dist/M4SPEECH-Setup.exe
           if-no-files-found: error
           retention-days: 30
+  build-deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Ubuntu GNOME package
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            version="$(sed -n 's/^CURRENT_VERSION = "\([^"]*\)"/\1/p' updates.py)"
+          fi
+          bash packaging/deb/build-deb.sh "$version" dist
+      - name: Inspect Debian package payload
+        run: |
+          dpkg-deb --info dist/M4Speech_*_all.deb
+          dpkg-deb --contents dist/M4Speech_*_all.deb
+          bash -n packaging/deb/*.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M4SPEECH-Ubuntu
+          path: dist/M4Speech_*_all.deb
+          if-no-files-found: error
+          retention-days: 30
+  build-dmg:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build macOS installer disk image
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            version="$(sed -n 's/^CURRENT_VERSION = "\([^"]*\)"/\1/p' updates.py)"
+          fi
+          bash packaging/macos/build-dmg.sh "$version" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M4SPEECH-macOS
+          path: dist/M4Speech-*-macOS.dmg
+          if-no-files-found: error
+          retention-days: 30
   release:
-    needs: build
+    needs: [build, build-deb, build-dmg]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -145,6 +189,14 @@ jobs:
         with:
           name: M4SPEECH-Windows
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: M4SPEECH-Ubuntu
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: M4SPEECH-macOS
+          path: dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
@@ -152,10 +204,13 @@ jobs:
           files: |
             dist/M4SPEECH.exe
             dist/M4SPEECH-Setup.exe
+            dist/M4Speech_*_all.deb
+            dist/M4Speech-*-macOS.dmg
           body: |
-            Windows builds of M4SPEECH.
+            M4SPEECH installers.
 
             - Portable: download `M4SPEECH.exe` and run it; no installation required.
             - Installer: download `M4SPEECH-Setup.exe` for a per-user Windows 10/11 x64 installation; administrator rights are not required.
+            - Ubuntu GNOME: install `M4Speech_<version>_all.deb` with App Center or `sudo apt install ./M4Speech_<version>_all.deb`; open M4Speech from the application menu to finish user setup.
+            - macOS: open `M4Speech-<version>-macOS.dmg`, move M4Speech Installer to Applications, and run it. Homebrew is required. The disk image is not signed or notarized.
             - Ubuntu GNOME и macOS: инструкции установки — в [README](https://github.com/themaltsev/M4Speech#установка).
-            - Пакеты `.deb` и `.dmg` пока не входят в этот релиз.

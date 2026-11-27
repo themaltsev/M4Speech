@@ -11,8 +11,8 @@
 | Платформа | Установка |
 | --- | --- |
 | Windows 10/11 x64 | Portable: скачать `M4SPEECH.exe`. Установка: скачать `M4SPEECH-Setup.exe`. Оба файла находятся на странице [Releases](https://github.com/themaltsev/M4Speech/releases/latest). Установщик работает для текущего пользователя и не требует прав администратора. |
-| Ubuntu с GNOME | Скачать/клонировать репозиторий и запустить `./install-linux.sh` из графического сеанса. Скрипт установит необходимые системные пакеты, Python-зависимости и локальный голос Piper. Для установки пакетов потребуется пароль `sudo`. |
-| macOS | Установить [Homebrew](https://brew.sh/), затем запустить `./install-mac.sh` из Terminal. Скрипт установит `mpv`, зависимости Python и голос Piper. |
+| Ubuntu с GNOME | Скачать `M4Speech_<версия>_all.deb` из [Releases](https://github.com/themaltsev/M4Speech/releases/latest), установить через App Center или `sudo apt install ./M4Speech_<версия>_all.deb`, затем открыть M4Speech из меню приложений для настройки хоткея и голоса. Также можно запустить `./install-linux.sh` из графического сеанса. |
+| macOS | Скачать `M4Speech-<версия>-macOS.dmg` из [Releases](https://github.com/themaltsev/M4Speech/releases/latest), открыть образ, перенести M4Speech Installer в Applications и запустить. Мастер откроет Terminal и выполнит установку, включая `mpv`, Python-зависимости и голос Piper; предварительно нужен [Homebrew](https://brew.sh/). Также можно запустить `./install-mac.sh` из Terminal. |
 
 На Windows обычный запуск portable-файла открывает окно и значок в системном трее. Закрытие окна крестиком прячет приложение в трей; команда «Выход» в меню значка завершает его. Установщик размещает приложение в `%LOCALAPPDATA%\\M4SPEECH` и создаёт ярлык M4Speech в меню «Пуск»; на отдельном шаге можно дополнительно выбрать ярлык на рабочем столе. Путь по умолчанию применяется и при обновлении; пользовательские настройки хранятся отдельно для совместимости.
 
@@ -66,6 +66,6 @@ cat article.txt | ./linux-gnome/bin/speak
 
 ## Разработка
 
-Windows portable EXE и установщик собираются GitHub Actions. Создание тега `v*` запускает сборку, проверку локального Piper, GUI/Tk и tray-ресурсов, smoke-установку и публикацию обоих Windows-файлов в GitHub Release. Текущий релиз называется **M4SPEECH**.
+Windows portable EXE/установщик, Ubuntu `.deb` и macOS `.dmg` собираются GitHub Actions. Создание тега `v*` запускает сборки платформенных пакетов и публикует их вместе в GitHub Release. Текущий релиз называется **M4SPEECH**.
 
 Ключевые каталоги: `windows/` — Windows-приложение и трей; `macos/` — приложение строки меню; `linux-gnome/` — интеграция GNOME; `resources/` — иконки и звуковые сигналы; `scripts/` — подготовка ресурсов и голосов.
