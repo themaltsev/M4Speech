@@ -34,7 +34,7 @@ WINDOWS_KEY_NAMES = {
     192: "`", 219: "[", 220: "\\", 221: "]", 222: "'",
 }
 ENGINE_LABELS = {
-    "edge": "☁️ Облачная модель",
+    "edge": "☁ Облачная модель",
     "piper": "🧠 Локальная модель",
     "windows": "🚀 Встроенная модель",
 }
@@ -100,11 +100,11 @@ class SettingsWindow:
         self.theme_mode = "system"
         self._effective_theme = ""
         self._theme_palette = {}
-        self.frame = ttk.Frame(root, padding=(22, 18))
+        self.frame = ttk.Frame(root, padding=(24, 20))
         self.frame.pack(fill="both", expand=True)
         self.frame.columnconfigure(1, weight=1)
 
-        ttk.Label(self.frame, text="M4Speech", font=("Segoe UI", 20, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(self.frame, text="M4Speech", font=("Segoe UI", 23, "bold")).grid(row=0, column=0, columnspan=2, sticky="w")
         self.status = tk.StringVar(value="Запущено")
         ttk.Label(self.frame, textvariable=self.status).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 14))
 
@@ -234,7 +234,8 @@ class SettingsWindow:
         self.root.configure(background=colors["bg"])
         self.root.after_idle(self._set_titlebar_theme)
         self.style.configure(".", background=colors["bg"], foreground=colors["fg"],
-                             fieldbackground=colors["field"], bordercolor=colors["border"])
+                             fieldbackground=colors["field"], bordercolor=colors["border"],
+                             font=("Segoe UI", 11))
         self.style.configure("TFrame", background=colors["bg"])
         self.style.configure("TLabel", background=colors["bg"], foreground=colors["fg"])
         self.style.configure("TButton", background=colors["bg"], foreground=colors["fg"],
@@ -245,7 +246,8 @@ class SettingsWindow:
         self.style.map("TCheckbutton", indicatorcolor=[("selected", colors["accent"])],
                        background=[("active", colors["bg"])])
         self.style.configure("TCombobox", fieldbackground=colors["field"], background=colors["bg"],
-                             foreground=colors["fg"], arrowcolor=colors["fg"], bordercolor=colors["border"])
+                             foreground=colors["fg"], arrowcolor=colors["fg"], bordercolor=colors["border"],
+                             padding=(7, 5))
         self.style.map("TCombobox", fieldbackground=[("readonly", colors["field"])],
                        foreground=[("readonly", colors["fg"])], selectbackground=[("readonly", colors["select"])],
                        selectforeground=[("readonly", colors["fg"])])
@@ -254,10 +256,11 @@ class SettingsWindow:
         self.style.configure("Horizontal.TScale", background=colors["bg"], troughcolor=colors["trough"],
                              sliderthickness=16)
         self.style.configure("TSeparator", background=colors["border"])
+        self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 11))
         self.root.option_add("*TCombobox*Listbox.background", colors["field"])
         self.root.option_add("*TCombobox*Listbox.foreground", colors["fg"])
         if hasattr(self, "cloud_note"):
-            self.cloud_note.configure(background=colors["bg"], foreground=colors["muted"])
+            self.cloud_note.configure(background=colors["bg"], foreground=colors["muted"], font=("Segoe UI", 10))
             self.hint_label.configure(background=colors["bg"], foreground=colors["fg"])
             self._engine_changed_style_only()
 
