@@ -239,20 +239,25 @@ def selected_text(hotkey_manager=None, force_clipboard: bool = False) -> str:
         text = _uia_selection()
         if text:
             return text
-    import keyboard
     original = snapshot_clipboard()
     before = sequence_number()
+    copied_sequence = before
     try:
         if hotkey_manager is not None:
             hotkey_manager.ignore_injected_until(1.0)
-        keyboard.press_and_release("ctrl+c")
-        deadline = time.monotonic() + 0.75
+        # Copy is a virtual-key shortcut, independent of the current layout.
+        # keyboard.press_and_release resolves character names through the
+        # calling thread's keyboard layout, which need not be the browser's.
+        user32.keybd_event(0x11, 0, 0, 0)  # Ctrl down
+        user32.keybd_event(0x43, 0, 0, 0)  # C down
+        user32.keybd_event(0x43, 0, 2, 0)  # C up
+        user32.keybd_event(0x11, 0, 2, 0)  # Ctrl up
+        deadline = time.monotonic() + 1.5
         while time.monotonic() < deadline and sequence_number() == before:
             time.sleep(0.02)
         copied_sequence = sequence_number()
         text = read_unicode_text().strip() if copied_sequence != before else ""
     finally:
-        copied_sequence = sequence_number()
         if copied_sequence != before:
             try:
                 restore_clipboard(original, copied_sequence)
