@@ -36,6 +36,7 @@ jobs:
           $env:SDL_AUDIODRIVER = 'dummy'
           $env:PYTHONPATH = '.'
           python tests/check_edge_stream.py
+          python tests/check_activity_indicator.py
       - name: Download Russian local voices for Windows
         run: python scripts/download_voice.py --windows dist/models
       - name: Verify Piper can synthesize the local voice
@@ -51,6 +52,9 @@ jobs:
           --collect-all av --collect-all pygame --collect-all pystray --collect-all PIL
           --collect-all pywinauto --collect-all comtypes
           --add-data "resources/m4-speech.png;resources" --add-data "resources/m4-speech-playing.png;resources"
+          --add-data "resources/speech-preparing.svg;resources"
+          --add-data "resources/speech-playing.svg;resources"
+          --add-data "resources/speech-cancelled.svg;resources"
           --add-data "resources/sounds/speech-start.wav;resources/sounds"
           --add-data "resources/sounds/speech-cancel.wav;resources/sounds"
           --add-data "dist/models/ru_RU-irina-medium.onnx;models"

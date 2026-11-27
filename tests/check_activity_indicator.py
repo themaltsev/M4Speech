@@ -1,0 +1,48 @@
+"""State transitions without requiring a real Windows taskbar."""
+import ast
+import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+source = ast.parse(Path('windows/app.py').read_text())
+cls = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'Runtime')
+methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in {'_update_activity', '_flash_cancel'}]
+ns = {'time': time}
+exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.ClassDef(name='Runtime', bases=[], keywords=[], body=methods, decorator_list=[])], type_ignores=[])), 'state', 'exec'), ns)
+with TemporaryDirectory() as d:
+    playing = Path(d) / 'playing'
+    started = Path(d) / 'started'
+    state = ns['Runtime']()
+    state.activity_ready = Mock(is_set=lambda: True)
+    state.speech = SimpleNamespace(active_pid=lambda: None, PLAYING=playing, STARTED=started)
+    state.selection_pending = False
+    state.selection_started_at = 0
+    state.cancel_flash_until = 0
+    state.frozen_elapsed = None
+    state.activity_key = None
+    state.icon = SimpleNamespace()
+    state.activity_icon = SimpleNamespace()
+    with patch('windows.tray.indicator_icon', return_value=object()):
+        state._update_activity()
+        assert not state.activity_icon.visible
+        state.selection_pending = True
+        state.selection_started_at = time.time() - 3
+        state._update_activity()
+        assert state.activity_icon.visible and state.activity_key[-1] == 3
+        playing.write_text(str(state.selection_started_at + 2))
+        state.speech.active_pid = lambda: 123
+        state.selection_pending = False
+        state._update_activity()
+        assert state.frozen_elapsed == 2 and state.activity_key[2]
+        state.selection_started_at -= 10
+        state._update_activity()
+        assert state.frozen_elapsed == 2
+        state.speech.active_pid = lambda: None
+        state._flash_cancel()
+        assert state.activity_key[1] and state.activity_icon.visible
+        state.cancel_flash_until = time.monotonic() - 1
+        state._update_activity()
+        assert not state.activity_icon.visible
+print('Activity indicator: prepare, frozen playback, cancel flash, idle: OK')

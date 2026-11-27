@@ -1,32 +1,37 @@
-"""Windows notification-area badge matching M4Speech speech-state cues."""
+"""48px notification-area speech indicator (Windows scales it for the taskbar)."""
 from __future__ import annotations
 
 from PIL import Image, ImageDraw, ImageFont
 
 
-def status_icon(base: Image.Image, elapsed_seconds: int, playing: bool) -> Image.Image:
-    """Show a blue elapsed-time badge while preparing, green signal while speaking."""
-    icon = base.convert("RGBA").copy()
-    draw = ImageDraw.Draw(icon)
-    scale = min(icon.size) / 64
-    left, top, right, bottom = (round(value * scale) for value in (38, 40, 63, 63))
-    radius = max(2, round(7 * scale))
-    if playing:
-        draw.ellipse((left, top, right, bottom), fill="#061226", outline="#20d987", width=max(1, round(2 * scale)))
-        center_x, center_y = (left + right) // 2, (top + bottom) // 2
-        bar_width = max(1, round(2 * scale))
-        for offset, height in ((-round(5 * scale), round(6 * scale)), (0, round(12 * scale)), (round(5 * scale), round(8 * scale))):
-            draw.rounded_rectangle((center_x + offset - bar_width // 2, center_y - height // 2,
-                                    center_x + offset + bar_width // 2, center_y + height // 2),
-                                   radius=max(1, round(scale)), fill="#45f59a")
-    else:
-        draw.rounded_rectangle((left, top, right, bottom), radius=radius,
-                               fill="#061226", outline="#168fff", width=max(1, round(2 * scale)))
-        label = str(elapsed_seconds % 100)
+def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False) -> str:
+    color = '#26d979' if playing else '#ffd43b'
+    label = '' if cancelled else str(max(0, elapsed_seconds))
+    size = 28 if len(label) <= 2 else 22 if len(label) == 3 else 16
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
+            f'<circle cx="24" cy="24" r="23" fill="{color}"/>'
+            f'<text x="24" y="24" text-anchor="middle" dominant-baseline="central" '
+            f'font-family="Arial,sans-serif" font-weight="bold" font-size="{size}" fill="#132017">{label}</text></svg>')
+
+
+def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False) -> Image.Image:
+    # Pillow renders the same simple SVG geometry without adding an SVG runtime.
+    factor = 4
+    image = Image.new('RGBA', (48 * factor, 48 * factor))
+    draw = ImageDraw.Draw(image)
+    color = '#26d979' if playing else '#ffd43b'
+    draw.ellipse((factor, factor, 47 * factor, 47 * factor), fill=color)
+    if not cancelled:
+        label = str(max(0, elapsed_seconds))
+        size = 28 if len(label) <= 2 else 22 if len(label) == 3 else 16
         try:
-            font = ImageFont.truetype("arial.ttf", max(7, round(13 * scale)))
+            font = ImageFont.truetype('arialbd.ttf', size * factor)
         except OSError:
-            font = ImageFont.load_default()
-        draw.text(((left + right) // 2, (top + bottom) // 2), label, fill="#ffffff",
-                  font=font, anchor="mm", stroke_width=0)
-    return icon
+            font = ImageFont.truetype('DejaVuSans-Bold.ttf', size * factor)
+        draw.text((24 * factor, 24 * factor), label, font=font, anchor='mm', fill='#132017')
+    return image.resize((48, 48), Image.Resampling.LANCZOS)
+
+
+def status_icon(base: Image.Image, elapsed_seconds: int, playing: bool) -> Image.Image:
+    """Compatibility for existing diagnostic render commands."""
+    return indicator_icon(elapsed_seconds, playing)

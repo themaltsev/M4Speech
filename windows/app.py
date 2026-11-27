@@ -89,6 +89,11 @@ class Runtime:
         self.root = None
         self.window = None
         self.icon = None
+        self.activity_icon = None
+        self.activity_ready = threading.Event()
+        self.activity_key = None
+        self.cancel_flash_until = 0.0
+        self.frozen_elapsed = None
         self.hotkey = HotkeyManager(lambda: self.commands.put(("toggle_speech", None)))
         self.worker_lock = threading.Lock()
         self.selection_pending = False
@@ -169,6 +174,15 @@ class Runtime:
             pystray.MenuItem("Выход", command("quit")),
         )
         self.icon = pystray.Icon("m4-speech", image, "M4Speech", menu)
+        from windows.tray import indicator_icon
+        self.activity_icon = pystray.Icon("m4-speech-activity", indicator_icon(), "M4Speech — подготовка", menu)
+
+        def activity_loop():
+            try:
+                self.activity_icon.run(setup=lambda icon: self.activity_ready.set())
+            except Exception:
+                self.log.exception("Speech activity indicator failed")
+        threading.Thread(target=activity_loop, name="m4speech-activity", daemon=True).start()
         self.icon_waiting = image
         self.icon_playing = playing_image
         threading.Thread(target=self._tray_loop, name="m4tts-tray", daemon=True).start()
@@ -280,17 +294,26 @@ class Runtime:
         self.log.info("Toggle command received; active_worker=%s", bool(active))
         if active:
             stopped = self.speech.stop_speech()
+            if stopped:
+                self._flash_cancel()
             self.log.info("Toggle stop completed; stopped=%s", stopped)
             return
 
         if self.selection_pending:
             self.cancel_pending = True
+            self._flash_cancel()
             if self.speech.active_pid():
                 self.speech.stop_speech()
+            else:
+                from windows.cues import play
+                play("speech-cancel")
             return
         self.selection_pending = True
         self.selection_started_at = time.time()
+        self.cancel_flash_until = 0.0
+        self.frozen_elapsed = None
         self.cancel_pending = False
+        self._update_activity()
 
         def read_and_speak():
             with self.worker_lock:
@@ -333,7 +356,8 @@ class Runtime:
                 elif command == "toggle_speech":
                     self._toggle_speech()
                 elif command == "stop_speech":
-                    self.speech.stop_speech()
+                    if self.speech.stop_speech():
+                        self._flash_cancel()
                 elif command == "notify_empty":
                     if self.icon:
                         self.icon.notify("Сначала выдели текст", "M4Speech")
@@ -358,39 +382,71 @@ class Runtime:
             pass
         self.root.after(60, self._dispatch)
 
-    def _refresh_tray(self) -> None:
-        if self.icon:
+    def _flash_cancel(self):
+        self.cancel_flash_until = time.monotonic() + 0.5
+        self._update_activity()
+
+    def _update_activity(self):
+        if not self.activity_ready.is_set():
+            return
+        pid = self.speech.active_pid()
+        playing = bool(pid and self.speech.PLAYING.exists())
+        preparing = self.selection_pending or pid is not None
+        cancelled = time.monotonic() < self.cancel_flash_until
+        started = self.selection_started_at
+        if not started and pid:
             try:
-                pid = self.speech.active_pid()
-                preparing = self.selection_pending or pid is not None
-                playing = bool(pid and self.speech.PLAYING.exists())
-                if preparing:
-                    started_at = self.selection_started_at
-                    if pid:
-                        try:
-                            started_at = float(self.speech.STARTED.read_text(encoding="ascii"))
-                        except (OSError, ValueError):
-                            pass
-                    elapsed = max(0, int(time.time() - started_at)) if started_at else 0
-                    state = "Идёт озвучивание" if playing else f"Подготовка озвучивания — {elapsed} с"
-                    self.tray_status = state
-                    self.icon.title = f"M4Speech — {state.lower()}"
-                    base = self.icon_playing if playing else self.icon_waiting
-                    from windows.tray import status_icon
-                    self.icon.icon = status_icon(base, elapsed, playing)
-                else:
-                    self.tray_status = "Готово"
-                    self.icon.title = "M4Speech — готово"
-                    self.icon.icon = self.icon_waiting
-            except Exception:
-                self.log.exception("Tray status update failed")
-        self.root.after(1000, self._refresh_tray)
+                started = float(self.speech.STARTED.read_text(encoding="ascii"))
+            except (OSError, ValueError):
+                pass
+        elapsed = max(0, int(time.time() - started)) if started else 0
+        if playing:
+            if self.frozen_elapsed is None:
+                try:
+                    playback_started = float(self.speech.PLAYING.read_text(encoding="ascii"))
+                except (OSError, ValueError):
+                    playback_started = time.time()
+                self.frozen_elapsed = max(0, int(playback_started - started)) if started else 0
+            elapsed = self.frozen_elapsed
+        visible = cancelled or preparing
+        if not visible:
+            elapsed = 0
+        key = (visible, cancelled, playing if not cancelled else False, elapsed if not cancelled else 0)
+        if key == self.activity_key:
+            return
+        self.activity_key = key
+        if cancelled:
+            state = "Озвучивание остановлено"
+        elif playing:
+            state = f"Идёт озвучивание — подготовка {elapsed} с"
+        elif preparing:
+            state = f"Подготовка озвучивания — {elapsed} с"
+        else:
+            state = "Готово"
+            self.frozen_elapsed = None
+        self.tray_status = state
+        self.icon.title = f"M4Speech — {state.lower()}"
+        if visible:
+            from windows.tray import indicator_icon
+            self.activity_icon.icon = indicator_icon(elapsed, playing and not cancelled, cancelled)
+            self.activity_icon.title = f"M4Speech — {state.lower()}"
+        self.activity_icon.visible = visible
+
+    def _refresh_tray(self) -> None:
+        try:
+            self._update_activity()
+        except Exception:
+            self.log.exception("Tray status update failed")
+        if not self.closing:
+            self.root.after(50, self._refresh_tray)
 
     def close(self) -> None:
         self.closing = True
         try:
             self.hotkey.close()
             self.speech.stop_speech()
+            if self.activity_icon:
+                self.activity_icon.stop()
             if self.icon:
                 self.icon.stop()
             self.stop_server.set()
@@ -422,7 +478,7 @@ class Runtime:
         self._make_tray()
         threading.Thread(target=self._serve_ipc, name="m4tts-ipc", daemon=True).start()
         self.root.after(60, self._dispatch)
-        self.root.after(1000, self._refresh_tray)
+        self.root.after(50, self._refresh_tray)
         try:
             self.root.mainloop()
         except Exception as exc:
