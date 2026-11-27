@@ -43,6 +43,8 @@ jobs:
           --collect-all pygame --collect-all pystray --collect-all PIL
           --collect-all pywinauto --collect-all comtypes
           --add-data "resources/m4-tts.png;resources" --add-data "resources/m4-tts-playing.png;resources"
+          --add-data "resources/sounds/speech-start.wav;resources/sounds"
+          --add-data "resources/sounds/speech-cancel.wav;resources/sounds"
           --add-data "dist/models/ru_RU-irina-medium.onnx;models"
           --add-data "dist/models/ru_RU-irina-medium.onnx.json;models"
           --add-data "dist/models/ru_RU-denis-medium.onnx;models"
@@ -53,7 +55,7 @@ jobs:
           --add-data "dist/models/ru_RU-ruslan-medium.onnx.json;models"
           --hidden-import keyboard --hidden-import tkinter --hidden-import tkinter.ttk
           --hidden-import windows.app --hidden-import windows.gui --hidden-import windows.hotkeys
-          --hidden-import windows.processes --hidden-import windows.clipboard
+          --hidden-import windows.processes --hidden-import windows.clipboard --hidden-import windows.cues
           --hidden-import win32com.client --hidden-import win32com.client.dynamic
           --hidden-import pythoncom --hidden-import pywintypes --hidden-import win32api
           --hidden-import win32con --hidden-import win32gui --hidden-import win32process

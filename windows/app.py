@@ -18,6 +18,7 @@ from pathlib import Path
 
 from windows.gui import SettingsWindow
 from windows.hotkeys import HotkeyManager
+from windows.cues import play as play_cue
 
 ERROR_ALREADY_EXISTS = 183
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -274,7 +275,8 @@ class Runtime:
 
     def _toggle_speech(self) -> None:
         if self.speech.active_pid():
-            self.speech.stop_speech()
+            if self.speech.stop_speech():
+                play_cue("speech-cancel")
             return
 
         if self.selection_pending:
@@ -304,8 +306,10 @@ class Runtime:
                         self.selection_pending = False
                         return
                     self.speech.start(text)
+                    play_cue("speech-start")
                     if self.cancel_pending:
-                        self.speech.stop_speech()
+                        if self.speech.stop_speech():
+                            play_cue("speech-cancel")
                     self.selection_pending = False
                 except Exception as exc:
                     self.log.exception("Selection/speech start failed (%s)", type(exc).__name__)
@@ -324,7 +328,8 @@ class Runtime:
                 elif command == "toggle_speech":
                     self._toggle_speech()
                 elif command == "stop_speech":
-                    self.speech.stop_speech()
+                    if self.speech.stop_speech():
+                        play_cue("speech-cancel")
                 elif command == "notify_empty":
                     if self.icon:
                         self.icon.notify("Сначала выдели текст", "M4-TTS")
