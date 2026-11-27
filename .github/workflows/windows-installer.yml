@@ -37,6 +37,7 @@ jobs:
           $env:PYTHONPATH = '.'
           python tests/check_edge_stream.py
           python tests/check_activity_indicator.py
+          python tests/check_voice_labels.py
       - name: Download Russian local voices for Windows
         run: python scripts/download_voice.py --windows dist/models
       - name: Verify Piper can synthesize the local voice

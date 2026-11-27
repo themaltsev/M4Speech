@@ -119,12 +119,12 @@ class SettingsWindow:
         self.voice_label = tk.StringVar(value="Голос")
         self.voice_maps = {
             "edge": {config.get("EDGE_TTS_VOICE", "ru-RU-SvetlanaNeural"): config.get("EDGE_TTS_VOICE", "ru-RU-SvetlanaNeural")},
-            "windows": {config.get("WINDOWS_TTS_VOICE", ""): config.get("WINDOWS_TTS_VOICE", "")},
+            "windows": {"Выбранный голос (загрузка…)" if config.get("WINDOWS_TTS_VOICE") else "Системный голос по умолчанию": config.get("WINDOWS_TTS_VOICE", "")},
             "piper": {},
         }
         self.voice_names = {
             "edge": config.get("EDGE_TTS_VOICE", "ru-RU-SvetlanaNeural"),
-            "windows": config.get("WINDOWS_TTS_VOICE", ""),
+            "windows": "Выбранный голос (загрузка…)" if config.get("WINDOWS_TTS_VOICE") else "Системный голос по умолчанию",
             "piper": "",
         }
         self._active_engine = engine_code
@@ -394,6 +394,11 @@ class SettingsWindow:
         return "break"
 
     def set_voices(self, engine: str, voices: dict[str, str]) -> None:
+        previous = self.voice_names.get(engine, "")
+        selected_token = self.voice_maps.get(engine, {}).get(previous, previous)
+        voices = dict(voices)
+        if engine == "windows":
+            voices["Системный голос по умолчанию"] = ""
         self.voice_maps[engine] = voices
         if engine == "piper":
             configured = self.app.current_settings().get("PIPER_MODEL", "")
@@ -401,11 +406,13 @@ class SettingsWindow:
             if match:
                 self.voice_names[engine] = match
         elif engine == "windows":
-            configured = self.app.current_settings().get("WINDOWS_TTS_VOICE", "")
-            match = next((name for name, token in voices.items() if token == configured or name == configured), "")
-            if match:
-                self.voice_names[engine] = match
-        if self.engine.get() == engine:
+            match = next((name for name, token in voices.items()
+                          if token.casefold() == selected_token.casefold() or name == previous), "")
+            if not match and selected_token:
+                match = "Сохранённый голос (недоступен)"
+                voices[match] = selected_token
+            self.voice_names[engine] = match or "Системный голос по умолчанию"
+        if ENGINE_CODES.get(self.engine.get(), self.engine.get()) == engine:
             self._show_voice_options(engine)
 
     def values(self) -> dict[str, str]:

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-source = ast.parse(Path('windows/app.py').read_text())
+source = ast.parse(Path('windows/app.py').read_text(encoding='utf-8'))
 cls = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'Runtime')
 methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in {'_update_activity', '_flash_cancel'}]
 ns = {'time': time}
