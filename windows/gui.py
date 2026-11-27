@@ -5,6 +5,8 @@ import platform
 import tkinter as tk
 from tkinter import ttk
 
+from windows.hotkeys import format_hotkey, parse_hotkey
+
 
 KEY_NAMES = {
     "Escape": "esc", "Return": "enter", "KP_Enter": "enter", "space": "space",
@@ -16,6 +18,31 @@ KEY_NAMES = {
     "Shift_L": "shift", "Shift_R": "shift", "Super_L": "windows", "Super_R": "windows",
     "Win_L": "windows", "Win_R": "windows",
 }
+WINDOWS_KEY_NAMES = {
+    8: "backspace", 9: "tab", 13: "enter", 16: "shift", 17: "ctrl", 18: "alt",
+    27: "esc", 32: "space", 33: "page up", 34: "page down", 35: "end",
+    36: "home", 37: "left", 38: "up", 39: "right", 40: "down", 44: "print screen",
+    45: "insert", 46: "delete", 91: "windows", 92: "windows",
+    186: ";", 187: "=", 188: ",", 189: "-", 190: ".", 191: "/",
+    192: "`", 219: "[", 220: "\\", 221: "]", 222: "'",
+}
+
+
+def _captured_key_name(event) -> str:
+    """Prefer the Windows virtual key so the active keyboard layout can't yield `??`."""
+    code = int(getattr(event, "keycode", 0) or 0)
+    if 65 <= code <= 90:
+        return chr(code).lower()
+    if 48 <= code <= 57:
+        return chr(code)
+    if 112 <= code <= 135:
+        return f"f{code - 111}"
+    if 96 <= code <= 105:
+        return f"num {code - 96}"
+    if code in WINDOWS_KEY_NAMES:
+        return WINDOWS_KEY_NAMES[code]
+    keysym = getattr(event, "keysym", "")
+    return KEY_NAMES.get(keysym, str(keysym).lower())
 
 
 class SettingsWindow:
@@ -43,6 +70,7 @@ class SettingsWindow:
         self.startup = tk.BooleanVar(value=app.autostart_enabled())
         self.voice_options = [self.voice.get(), "ru-RU-DmitryNeural", "ru-RU-DariyaNeural", "ru-RU-SvetlanaNeural"]
         self._capture = False
+        self._capture_modifiers: set[str] = set()
 
         self._row_label(2, "Движок озвучки")
         engine_box = ttk.Combobox(self.frame, textvariable=self.engine, state="readonly", values=("piper", "edge"))
@@ -120,17 +148,19 @@ class SettingsWindow:
 
     def begin_capture(self) -> None:
         self._capture = True
+        self._capture_modifiers.clear()
         self.app.pause_hotkey()
         self.record_button.configure(text="Нажмите сочетание…")
         self.hotkey_display.configure(state="normal")
         self.hotkey.set("ожидание клавиш…")
         self.hotkey_display.configure(state="readonly")
-        self.root.focus_force()
+        self.hotkey_display.focus_force()
+        self.hint.set("Нажми или удерживай Ctrl, Alt, Shift или Win, затем нажми вторую клавишу.")
 
     def _capture_key(self, event) -> str | None:
         if not self._capture:
             return None
-        key = KEY_NAMES.get(event.keysym, event.keysym.lower())
+        key = _captured_key_name(event)
         mods: list[str] = []
         if event.state & 0x0004:
             mods.append("ctrl")
@@ -139,17 +169,23 @@ class SettingsWindow:
         if event.state & 0x0001:
             mods.append("shift")
         if key in {"ctrl", "alt", "shift", "windows"}:
-            if key not in mods:
-                mods.append(key)
-            self.hint.set("Продолжай удерживать модификатор и нажми вторую клавишу.")
+            self._capture_modifiers.add(key)
+            self.hint.set("Модификатор записан. Теперь нажми вторую клавишу.")
             return "break"
         if len(key) == 1 or key.startswith("f") and key[1:].isdigit():
             key = key.lower()
+        mods = list(dict.fromkeys([*self._capture_modifiers, *mods]))
         if mods:
+            try:
+                candidate = format_hotkey(parse_hotkey("+".join([*mods, key])))
+            except ValueError as exc:
+                self.hint.set(str(exc))
+                return "break"
             self.hotkey_display.configure(state="normal")
-            self.hotkey.set("+".join(mods + [key]))
+            self.hotkey.set(candidate)
             self.hotkey_display.configure(state="readonly")
             self._capture = False
+            self._capture_modifiers.clear()
             self.record_button.configure(text="Записать…")
             self.root.after(120, self.app.resume_hotkey)
             self.hint.set("Сочетание записано; нажми «Применить».")
@@ -204,5 +240,6 @@ class SettingsWindow:
 
     def hide(self) -> None:
         self._capture = False
+        self._capture_modifiers.clear()
         self.app.resume_hotkey()
         self.root.withdraw()

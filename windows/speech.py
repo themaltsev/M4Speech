@@ -194,6 +194,9 @@ def piper_audio_file(text: str, cfg: dict[str, str]) -> Path:
 
 
 async def worker(text: str) -> int:
+    # `--worker` normally inherits a directory created by `start()`, but the
+    # GUI's voice-test path runs the worker directly in the UI process.
+    STATE.mkdir(parents=True, exist_ok=True)
     cfg = settings()
     max_attempts = max(1, min(8, int(cfg["API_MAX_ATTEMPTS"])))
     for attempt in range(1, max_attempts + 1):
@@ -253,6 +256,7 @@ async def worker(text: str) -> int:
             if audio_path is not None:
                 audio_path.unlink(missing_ok=True)
                 AUDIO_PATH.unlink(missing_ok=True)
+            PLAYING.unlink(missing_ok=True)
     return 1
 
 

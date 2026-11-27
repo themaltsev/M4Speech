@@ -92,7 +92,7 @@ class HotkeyManager:
             try:
                 import keyboard
                 new_hook = keyboard.add_hotkey(
-                    canonical, self._fire, suppress=bool(suppress), trigger_on_release=False
+                    canonical, self._fire, suppress=bool(suppress), trigger_on_release=True
                 )
             except Exception:
                 self._hook = None
@@ -111,7 +111,7 @@ class HotkeyManager:
     def _register(self, spec: str, suppress: bool):
         import keyboard
         self._keyboard = keyboard
-        return keyboard.add_hotkey(spec, self._fire, suppress=suppress, trigger_on_release=False)
+        return keyboard.add_hotkey(spec, self._fire, suppress=suppress, trigger_on_release=True)
 
     def suspend(self, suspended: bool) -> None:
         with self._lock:
