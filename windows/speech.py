@@ -16,7 +16,7 @@ APP_DIR = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False
            else Path(__file__).resolve().parents[1])
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
-PORTABLE = getattr(sys, "frozen", False) and Path(sys.executable).name.lower() == "m4-tts.exe"
+PORTABLE = getattr(sys, "frozen", False) and Path(sys.executable).name.lower() in {"m4-tts.exe", "m4speech.exe"}
 ROOT = APP_DIR if PORTABLE else Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP
 STATE = ROOT / "state"
 CONFIG = ROOT / "config.env" if PORTABLE else Path(os.environ.get("APPDATA", Path.home())) / APP / "config.env"

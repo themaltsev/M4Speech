@@ -1,5 +1,5 @@
 #define AppName "M4Speech"
-#define AppVersion "1.2.0"
+#define AppVersion "1.2.1"
 #define AppExe "M4-TTS.exe"
 
 [Setup]
@@ -15,7 +15,7 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 SetupIconFile=..\resources\m4-speech.ico
 OutputDir=..\dist
-OutputBaseFilename=M4Speech-Setup
+OutputBaseFilename=M4SPEECH-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

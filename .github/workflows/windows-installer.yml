@@ -64,18 +64,21 @@ jobs:
           --hidden-import win32con --hidden-import win32gui --hidden-import win32process
           --hidden-import onnxruntime.capi.onnxruntime_pybind11_state
           windows/speech.py
+      - name: Stage branded portable executable
+        shell: pwsh
+        run: Copy-Item 'dist/M4-TTS.exe' 'dist/M4SPEECH.exe'
       - name: Compile per-user Windows installer
         shell: pwsh
         run: |
           $iscc = (Get-Command 'ISCC.exe' -ErrorAction Stop).Source
           & $iscc 'windows/installer.iss'
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
-          if (-not (Test-Path 'dist/M4Speech-Setup.exe')) { throw 'Installer output is missing' }
+          if (-not (Test-Path 'dist/M4SPEECH-Setup.exe')) { throw 'Installer output is missing' }
       - name: Smoke-test installed Windows app
         shell: pwsh
         run: |
-          $installDir = Join-Path $env:RUNNER_TEMP 'M4Speech-installer-smoke'
-          $setup = (Resolve-Path 'dist/M4Speech-Setup.exe').Path
+          $installDir = Join-Path $env:RUNNER_TEMP 'M4SPEECH-installer-smoke'
+          $setup = (Resolve-Path 'dist/M4SPEECH-Setup.exe').Path
           $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=$installDir") -Wait -PassThru
           if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)" }
           $installed = Join-Path $installDir 'M4-TTS.exe'
@@ -92,6 +95,11 @@ jobs:
             $result = Start-Process -FilePath $exe -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
             if ($result.ExitCode -ne 0) { throw "Packaged mode $mode failed with exit code $($result.ExitCode)" }
           }
+          $portable = (Resolve-Path 'dist/M4SPEECH.exe').Path
+          foreach ($mode in @('--verify-ui-runtime', '--verify-tray-icon', '--verify-local-piper')) {
+            $result = Start-Process -FilePath $portable -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
+            if ($result.ExitCode -ne 0) { throw "Branded portable mode $mode failed with exit code $($result.ExitCode)" }
+          }
           $marker = Join-Path $env:TEMP 'selected-text-speech-worker-smoke.txt'
           Remove-Item $marker -Force -ErrorAction SilentlyContinue
           $result = Start-Process -FilePath $exe -ArgumentList @('--verify-detached-worker', $marker) -Wait -PassThru -WindowStyle Hidden
@@ -106,10 +114,10 @@ jobs:
           Remove-Item $marker -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: M4Speech-Windows
+          name: M4SPEECH-Windows
           path: |
-            dist/M4-TTS.exe
-            dist/M4Speech-Setup.exe
+            dist/M4SPEECH.exe
+            dist/M4SPEECH-Setup.exe
           if-no-files-found: error
           retention-days: 30
   release:
@@ -121,19 +129,19 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: M4Speech-Windows
+          name: M4SPEECH-Windows
           path: dist
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           name: M4SPEECH ${{ github.ref_name }}
           files: |
-            dist/M4-TTS.exe
-            dist/M4Speech-Setup.exe
+            dist/M4SPEECH.exe
+            dist/M4SPEECH-Setup.exe
           body: |
             Windows builds of M4SPEECH.
 
-            - Portable: download `M4-TTS.exe` (the app is named M4Speech) and run it; no installation required.
-            - Installer: download `M4Speech-Setup.exe` for a per-user Windows 10/11 x64 installation; administrator rights are not required.
+            - Portable: download `M4SPEECH.exe` and run it; no installation required.
+            - Installer: download `M4SPEECH-Setup.exe` for a per-user Windows 10/11 x64 installation; administrator rights are not required.
             - Ubuntu GNOME и macOS: инструкции установки — в [README](https://github.com/themaltsev/M4Speech#установка).
             - Пакеты `.deb` и `.dmg` пока не входят в этот релиз.

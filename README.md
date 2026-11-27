@@ -10,7 +10,7 @@
 
 | Платформа | Установка |
 | --- | --- |
-| Windows 10/11 x64 | Portable: скачать `M4-TTS.exe`. Установка: скачать `M4Speech-Setup.exe`. Оба файла находятся на странице [Releases](https://github.com/themaltsev/M4Speech/releases/latest). Установщик работает для текущего пользователя и не требует прав администратора. |
+| Windows 10/11 x64 | Portable: скачать `M4SPEECH.exe`. Установка: скачать `M4SPEECH-Setup.exe`. Оба файла находятся на странице [Releases](https://github.com/themaltsev/M4Speech/releases/latest). Установщик работает для текущего пользователя и не требует прав администратора. |
 | Ubuntu с GNOME | Скачать/клонировать репозиторий и запустить `./install-linux.sh` из графического сеанса. Скрипт установит необходимые системные пакеты, Python-зависимости и локальный голос Piper. Для установки пакетов потребуется пароль `sudo`. |
 | macOS | Установить [Homebrew](https://brew.sh/), затем запустить `./install-mac.sh` из Terminal. Скрипт установит `mpv`, зависимости Python и голос Piper. |
 
@@ -41,7 +41,7 @@
 
 ## Настройки и журналы
 
-- Windows portable: `config.env` рядом с `M4-TTS.exe`.
+- Windows portable: `config.env` рядом с `M4SPEECH.exe`.
 - Windows установщик: `%LOCALAPPDATA%\\M4-TTS\\config.env` (прежний конфиг `%APPDATA%\\selected-text-speech\\config.env` читается для совместимости).
 - Ubuntu checkout: `config.local.env` в корне репозитория; рабочие данные и модели остаются в checkout.
 - macOS: `~/Library/Application Support/selected-text-speech/config.env`.
