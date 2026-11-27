@@ -38,6 +38,7 @@ ENGINE_LABELS = {
     "piper": "🧠 Локальная модель",
     "windows": "🚀 Встроенная модель",
 }
+SELECT_FONT = ("Segoe UI", 13)
 ENGINE_CODES = {label: code for code, label in ENGINE_LABELS.items()}
 THEME_LABELS = {
     "system": "Как в системе",
@@ -247,7 +248,7 @@ class SettingsWindow:
                        background=[("active", colors["bg"])])
         self.style.configure("TCombobox", fieldbackground=colors["field"], background=colors["bg"],
                              foreground=colors["fg"], arrowcolor=colors["fg"], bordercolor=colors["border"],
-                             padding=(7, 5))
+                             font=SELECT_FONT, padding=(7, 5))
         self.style.map("TCombobox", fieldbackground=[("readonly", colors["field"])],
                        foreground=[("readonly", colors["fg"])], selectbackground=[("readonly", colors["select"])],
                        selectforeground=[("readonly", colors["fg"])])
@@ -256,7 +257,7 @@ class SettingsWindow:
         self.style.configure("Horizontal.TScale", background=colors["bg"], troughcolor=colors["trough"],
                              sliderthickness=16)
         self.style.configure("TSeparator", background=colors["border"])
-        self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 11))
+        self.root.option_add("*TCombobox*Listbox.font", SELECT_FONT)
         self.root.option_add("*TCombobox*Listbox.background", colors["field"])
         self.root.option_add("*TCombobox*Listbox.foreground", colors["fg"])
         if hasattr(self, "cloud_note"):

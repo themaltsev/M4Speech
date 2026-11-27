@@ -94,7 +94,11 @@ class Runtime:
         self.activity_key = None
         self.cancel_flash_until = 0.0
         self.frozen_elapsed = None
-        self.hotkey = HotkeyManager(lambda: self.commands.put(("toggle_speech", None)))
+        self.stop_lock = threading.Lock()
+        self.hotkey = HotkeyManager(
+            lambda: self.commands.put(("toggle_speech", None)),
+            press_callback=self._stop_on_hotkey_press,
+        )
         self.worker_lock = threading.Lock()
         self.selection_pending = False
         self.selection_started_at = 0.0
@@ -283,21 +287,43 @@ class Runtime:
         except Exception:
             self.log.exception("Could not resume hotkey")
 
+    def _stop_on_hotkey_press(self) -> bool:
+        """Stop an active worker from the key-down edge, before UI dispatch/release."""
+        if not self.speech.active_pid():
+            return False
+        if not self.stop_lock.acquire(blocking=False):
+            return True
+
+        def stop_worker():
+            try:
+                stopped = self.speech.stop_speech()
+            except Exception:
+                self.log.exception("Immediate speech stop failed")
+                stopped = False
+            finally:
+                self.stop_lock.release()
+            self.commands.put(("speech_stopped", stopped))
+
+        try:
+            threading.Thread(target=stop_worker, name="m4tts-stop-speech", daemon=True).start()
+            return True
+        except Exception:
+            self.stop_lock.release()
+            self.log.exception("Could not start immediate speech stop")
+            return False
+
     def _toggle_speech(self) -> None:
         active = self.speech.active_pid()
         self.log.info("Toggle command received; active_worker=%s", bool(active))
         if active:
-            stopped = self.speech.stop_speech()
-            if stopped:
-                self._flash_cancel()
-            self.log.info("Toggle stop completed; stopped=%s", stopped)
+            self._stop_on_hotkey_press()
             return
 
         if self.selection_pending:
             self.cancel_pending = True
             self._flash_cancel()
             if self.speech.active_pid():
-                self.speech.stop_speech()
+                self._stop_on_hotkey_press()
             else:
                 from windows.cues import play
                 play("speech-cancel")
@@ -350,7 +376,9 @@ class Runtime:
                 elif command == "toggle_speech":
                     self._toggle_speech()
                 elif command == "stop_speech":
-                    if self.speech.stop_speech():
+                    self._stop_on_hotkey_press()
+                elif command == "speech_stopped":
+                    if payload and not self.speech.active_pid():
                         self._flash_cancel()
                 elif command == "notify_empty":
                     if self.icon:

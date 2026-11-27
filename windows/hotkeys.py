@@ -81,8 +81,13 @@ def _virtual_key(key: str) -> int:
 class HotkeyManager:
     """Use WH_KEYBOARD_LL to suppress only the configured terminal key."""
 
-    def __init__(self, callback: Callable[[], None]):
+    def __init__(
+        self,
+        callback: Callable[[], None],
+        press_callback: Callable[[], bool] | None = None,
+    ):
         self.callback = callback
+        self.press_callback = press_callback
         self._lock = threading.RLock()
         self._ready = threading.Event()
         self._thread: threading.Thread | None = None
@@ -203,6 +208,14 @@ class HotkeyManager:
                             if self._pressed_mods != self._required_mods:
                                 return user32.CallNextHookEx(self._hook, code, message, data)
                             self._active_vk = vk
+                            if self.press_callback:
+                                try:
+                                    if self.press_callback():
+                                        self._release_event = None
+                                        return (1 if self._suppress else
+                                                user32.CallNextHookEx(self._hook, code, message, data))
+                                except Exception:
+                                    pass
                             release_event = threading.Event()
                             self._release_event = release_event
                             threading.Thread(target=self._invoke_after_release, args=(release_event,),
