@@ -369,7 +369,10 @@ class Runtime:
                 stopped = False
                 with self.worker_lock:
                     try:
-                        pending["event"].wait(3.0)
+                        # Verified process-tree termination can legitimately take
+                        # several seconds; never abandon the replacement selection
+                        # while the old worker is still being stopped.
+                        pending["event"].wait()
                         stopped = bool(pending["stopped"])
                         if self.closing:
                             return
