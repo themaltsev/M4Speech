@@ -95,6 +95,8 @@ class Runtime:
         self.cancel_flash_until = 0.0
         self.frozen_elapsed = None
         self.stop_lock = threading.Lock()
+        self.current_selection_hash: str | None = None
+        self.pending_hotkey_switch: dict[str, object] | None = None
         self.hotkey = HotkeyManager(
             lambda: self.commands.put(("toggle_speech", None)),
             press_callback=self._stop_on_hotkey_press,
@@ -288,31 +290,114 @@ class Runtime:
             self.log.exception("Could not resume hotkey")
 
     def _stop_on_hotkey_press(self) -> bool:
-        """Stop an active worker from the key-down edge, before UI dispatch/release."""
+        """Stop at key-down, then compare the selection after the hotkey is released."""
         if not self.speech.active_pid():
             return False
         if not self.stop_lock.acquire(blocking=False):
             return True
+        pending: dict[str, object] = {
+            "selection_hash": self.current_selection_hash,
+            "event": threading.Event(),
+            "stopped": False,
+        }
+        self.pending_hotkey_switch = pending
+
+        def stop_worker():
+            try:
+                stopped = self.speech.stop_speech(play_cancel=False)
+                pending["stopped"] = stopped
+                if stopped:
+                    self.current_selection_hash = None
+            except Exception:
+                self.log.exception("Immediate speech stop failed")
+            finally:
+                pending["event"].set()
+                self.stop_lock.release()
+
+        try:
+            threading.Thread(target=stop_worker, name="m4tts-stop-speech", daemon=True).start()
+            # Let HotkeyManager invoke us again after the key and modifiers are
+            # released; reading a selection while Ctrl/Alt is still down can
+            # interfere with clipboard-based selection capture.
+            return False
+        except Exception:
+            self.stop_lock.release()
+            self.pending_hotkey_switch = None
+            self.log.exception("Could not start immediate speech stop")
+            return False
+
+    def _stop_from_menu(self) -> bool:
+        """Manual tray Stop never replaces speech from the current selection."""
+        if not self.speech.active_pid() or not self.stop_lock.acquire(blocking=False):
+            return False
 
         def stop_worker():
             try:
                 stopped = self.speech.stop_speech()
+                if stopped:
+                    self.current_selection_hash = None
             except Exception:
-                self.log.exception("Immediate speech stop failed")
+                self.log.exception("Tray stop failed")
                 stopped = False
             finally:
                 self.stop_lock.release()
             self.commands.put(("speech_stopped", stopped))
 
         try:
-            threading.Thread(target=stop_worker, name="m4tts-stop-speech", daemon=True).start()
-            return True
+            threading.Thread(target=stop_worker, name="m4tts-tray-stop", daemon=True).start()
         except Exception:
             self.stop_lock.release()
-            self.log.exception("Could not start immediate speech stop")
+            self.log.exception("Could not start tray stop")
             return False
+        return True
 
     def _toggle_speech(self) -> None:
+        pending = self.pending_hotkey_switch
+        if pending is not None:
+            self.pending_hotkey_switch = None
+            self.selection_pending = True
+            self.selection_started_at = time.time()
+            self.cancel_flash_until = 0.0
+            self.frozen_elapsed = None
+            self.cancel_pending = False
+            self._update_activity()
+
+            def read_replacement():
+                switched = False
+                stopped = False
+                with self.worker_lock:
+                    try:
+                        pending["event"].wait(3.0)
+                        stopped = bool(pending["stopped"])
+                        if self.closing:
+                            return
+                        if not stopped and self.speech.active_pid():
+                            return
+                        from windows.clipboard import selected_text
+                        text = selected_text(self.hotkey).strip()
+                        old_hash = pending["selection_hash"]
+                        digest = hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
+                        should_start = bool(text) and (
+                            not stopped or (old_hash is not None and digest != old_hash)
+                        )
+                        if should_start and not self.cancel_pending and not self.closing:
+                            self.speech.start(text)
+                            self.current_selection_hash = digest
+                            switched = True
+                            self.log.info("Hotkey selection changed; speech restarted")
+                    except Exception as exc:
+                        self.log.exception("Selection toggle failed (%s)", type(exc).__name__)
+                        self.commands.put(("notify_error", None))
+                    finally:
+                        self.selection_pending = False
+                if stopped and not switched:
+                    from windows.cues import play
+                    play("speech-cancel")
+                    self.commands.put(("speech_stopped", True))
+
+            threading.Thread(target=read_replacement, name="m4tts-selection-toggle", daemon=True).start()
+            return
+
         active = self.speech.active_pid()
         self.log.info("Toggle command received; active_worker=%s", bool(active))
         if active:
@@ -354,6 +439,7 @@ class Runtime:
                         self.selection_pending = False
                         return
                     self.speech.start(text)
+                    self.current_selection_hash = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
                     self.log.info("Selection accepted; speech worker started")
                     if self.cancel_pending:
                         stopped = self.speech.stop_speech()
@@ -376,7 +462,7 @@ class Runtime:
                 elif command == "toggle_speech":
                     self._toggle_speech()
                 elif command == "stop_speech":
-                    self._stop_on_hotkey_press()
+                    self._stop_from_menu()
                 elif command == "speech_stopped":
                     if payload and not self.speech.active_pid():
                         self._flash_cancel()
@@ -414,6 +500,8 @@ class Runtime:
         pid = self.speech.active_pid()
         playing = bool(pid and self.speech.PLAYING.exists())
         preparing = self.selection_pending or pid is not None
+        from windows.audio_level import read_level
+        amplitude = read_level(self.speech.AUDIO_LEVEL) if playing else 0.0
         cancelled = time.monotonic() < self.cancel_flash_until
         started = self.selection_started_at
         if not started and pid:
@@ -437,7 +525,8 @@ class Runtime:
         visible = cancelled or preparing
         if not visible:
             elapsed = 0
-        key = (visible, cancelled, playing if not cancelled else False, elapsed if not cancelled else 0)
+        key = (visible, cancelled, playing if not cancelled else False,
+               elapsed if not cancelled else 0, round(amplitude, 2))
         if key == self.activity_key:
             return
         self.activity_key = key
@@ -455,7 +544,8 @@ class Runtime:
         self.icon.title = f"M4Speech — {state.lower()}"
         from windows.tray import indicator_icon
         self.activity_overlay.set_indicator(
-            indicator_icon(elapsed, playing and not cancelled, cancelled), visible
+            indicator_icon(elapsed, playing and not cancelled, cancelled,
+                           amplitude if playing and not cancelled else 0.0), visible
         )
 
     def _refresh_tray(self) -> None:

@@ -24,6 +24,7 @@ PID = STATE / "worker.pid"
 TRAY_PID = STATE / "tray.pid"
 STARTED = STATE / "started-at"
 PLAYING = STATE / "playing"
+AUDIO_LEVEL = STATE / "audio-level"
 LOG = STATE / "tts.log"
 START_LOCK = STATE / "worker-start.lock"
 AUDIO_PATH = STATE / "audio.path"
@@ -124,7 +125,7 @@ def active_pid() -> int | None:
     return None
 
 
-def stop_speech() -> bool:
+def stop_speech(*, play_cancel: bool = True) -> bool:
     if os.name != "nt":
         return False
     from windows.processes import read_worker_state, terminate_worker
@@ -144,9 +145,11 @@ def stop_speech() -> bool:
     PID.unlink(missing_ok=True)
     _cleanup_audio_temp()
     PLAYING.unlink(missing_ok=True)
+    AUDIO_LEVEL.unlink(missing_ok=True)
     STARTED.unlink(missing_ok=True)
-    from windows.cues import play as play_cue
-    play_cue("speech-cancel")
+    if play_cancel:
+        from windows.cues import play as play_cue
+        play_cue("speech-cancel")
     return True
 
 
@@ -223,6 +226,27 @@ def piper_audio_file(text: str, cfg: dict[str, str]) -> Path:
     except Exception:
         path.unlink(missing_ok=True)
         raise
+
+
+def _monitor_wave_level(audio_path: Path, stopped: threading.Event) -> None:
+    from windows.audio_level import clear_level, write_pcm_level
+
+    try:
+        with wave.open(str(audio_path), "rb") as source:
+            sample_rate = source.getframerate()
+            volume = max(0, min(100, int(settings()["MPV_PLAYBACK_VOLUME"]))) / 100
+            frames = max(1, sample_rate // 20)
+            while not stopped.is_set():
+                pcm = source.readframes(frames)
+                if not pcm:
+                    break
+                write_pcm_level(AUDIO_LEVEL, pcm, volume)
+                if stopped.wait(0.05):
+                    break
+    except (OSError, wave.Error, ValueError):
+        pass
+    finally:
+        clear_level(AUDIO_LEVEL)
 
 
 def piper_models() -> dict[str, str]:
@@ -318,8 +342,19 @@ async def worker(text: str) -> int:
                 AUDIO_PATH.write_text(str(audio_path), encoding="utf-8")
                 if os.name == "nt":
                     import winsound
+                    from windows.audio_level import clear_level
+
                     PLAYING.write_text(str(time.time()), encoding="ascii")
-                    winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
+                    stopped = threading.Event()
+                    monitor = threading.Thread(target=_monitor_wave_level, args=(audio_path, stopped),
+                                               name="m4tts-wave-level", daemon=True)
+                    monitor.start()
+                    try:
+                        winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
+                    finally:
+                        stopped.set()
+                        monitor.join(timeout=0.5)
+                        clear_level(AUDIO_LEVEL)
                     return 0
             elif engine == "windows":
                 started = time.perf_counter()
@@ -356,6 +391,7 @@ async def worker(text: str) -> int:
             return 0
         except Exception as exc:
             PLAYING.unlink(missing_ok=True)
+            AUDIO_LEVEL.unlink(missing_ok=True)
             if pygame is not None:
                 try:
                     pygame.mixer.quit()
@@ -371,6 +407,7 @@ async def worker(text: str) -> int:
                 audio_path.unlink(missing_ok=True)
                 AUDIO_PATH.unlink(missing_ok=True)
             PLAYING.unlink(missing_ok=True)
+            AUDIO_LEVEL.unlink(missing_ok=True)
     return 1
 
 
@@ -471,6 +508,7 @@ def main() -> int:
             except (OSError, ValueError):
                 pass
             PLAYING.unlink(missing_ok=True)
+            AUDIO_LEVEL.unlink(missing_ok=True)
             STARTED.unlink(missing_ok=True)
             _cleanup_audio_temp()
     if args == ["stop"]:

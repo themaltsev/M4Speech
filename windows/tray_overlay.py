@@ -16,10 +16,10 @@ _ARROW_NAMES = (
 
 
 class TrayActivityOverlay:
-    """A small non-activating window, anchored 20px before the tray chevron."""
+    """A compact non-activating window, anchored 20px before the tray chevron."""
 
     GAP = 20
-    SIZE = 32
+    SIZE = 30
     TRANSPARENT = "#010203"
 
     def __init__(self, root: tk.Misc):

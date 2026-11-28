@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
+import hashlib
 import os
 import re
 import signal
@@ -21,6 +22,7 @@ STATE = SUPPORT / "state"
 PID = STATE / "worker.pid"
 STARTED = STATE / "started-at"
 PLAYING = STATE / "playing"
+SELECTION = STATE / "worker-selection"
 LOG = STATE / "tts.log"
 TRAY_ICON = Path(__file__).resolve().parent / "resources" / "m4-speech-template.png"
 
@@ -81,6 +83,23 @@ def active_pid() -> int | None:
         return None
 
 
+def selection_hash(pid: int) -> str | None:
+    try:
+        owner, digest = SELECTION.read_text(encoding="ascii").split()
+        return digest if int(owner) == pid else None
+    except (OSError, ValueError):
+        return None
+
+
+def clear_selection_hash(pid: int) -> None:
+    try:
+        owner, _digest = SELECTION.read_text(encoding="ascii").split()
+        if int(owner) == pid:
+            SELECTION.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        pass
+
+
 def start(text: str) -> int:
     text = text.strip()
     if not text:
@@ -100,12 +119,16 @@ def start(text: str) -> int:
             )
         PID.write_text(str(proc.pid), encoding="ascii")
         PID.chmod(0o600)
+        digest = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
+        SELECTION.write_text(f"{proc.pid} {digest}\n", encoding="ascii")
+        SELECTION.chmod(0o600)
         assert proc.stdin is not None
         try:
             proc.stdin.write(text.encode("utf-8"))
             proc.stdin.close()
         except BrokenPipeError as error:
             PID.unlink(missing_ok=True)
+            clear_selection_hash(proc.pid)
             raise RuntimeError("Не удалось запустить процесс озвучивания") from error
     return proc.pid
 
@@ -131,6 +154,7 @@ def stop() -> bool:
         except ProcessLookupError:
             pass
     PID.unlink(missing_ok=True)
+    clear_selection_hash(pid)
     PLAYING.unlink(missing_ok=True)
     STARTED.unlink(missing_ok=True)
     return True
@@ -330,20 +354,29 @@ def notify_no_selection() -> None:
 
 
 def selection() -> None:
+    active = active_pid()
+    current_hash = selection_hash(active) if active is not None else None
+    if active is not None:
+        stop()
+
     import pynput.keyboard
 
     previous = subprocess.run(["pbpaste"], capture_output=True, check=False).stdout
-    subprocess.run(["pbcopy"], input=b"", check=False)
-    controller = pynput.keyboard.Controller()
-    with controller.pressed(pynput.keyboard.Key.cmd):
-        controller.press("c")
-        controller.release("c")
-    time.sleep(0.18)
-    selected = subprocess.run(["pbpaste"], capture_output=True, check=False).stdout.decode("utf-8", errors="replace")
-    subprocess.run(["pbcopy"], input=previous, check=False)
-    if selected.strip():
+    try:
+        subprocess.run(["pbcopy"], input=b"", check=False)
+        controller = pynput.keyboard.Controller()
+        with controller.pressed(pynput.keyboard.Key.cmd):
+            controller.press("c")
+            controller.release("c")
+        time.sleep(0.18)
+        selected = subprocess.run(["pbpaste"], capture_output=True, check=False).stdout.decode("utf-8", errors="replace").strip()
+    finally:
+        subprocess.run(["pbcopy"], input=previous, check=False)
+
+    selected_hash = hashlib.sha256(selected.encode("utf-8")).hexdigest() if selected else None
+    if selected and (active is None or (current_hash is not None and selected_hash != current_hash)):
         start(selected)
-    else:
+    elif active is None:
         notify_no_selection()
 
 
@@ -431,6 +464,7 @@ def main() -> int:
                 pass
             PLAYING.unlink(missing_ok=True)
             STARTED.unlink(missing_ok=True)
+            clear_selection_hash(os.getpid())
     if args == ["tray"]:
         tray()
         return 0

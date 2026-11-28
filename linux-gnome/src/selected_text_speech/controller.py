@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import os
+import hashlib
 import signal
 import subprocess
 import time
 from pathlib import Path
 
 from .config import Config
-from .runtime import clear_worker_pid, launch_lock, package_environment, state_dir, system_python, worker_pid, write_worker_pid
+from .runtime import clear_worker_pid, launch_lock, package_environment, state_dir, system_python, worker_pid, worker_selection_hash, write_worker_pid, write_worker_selection
 
 
 def _notify(title: str, body: str) -> None:
@@ -52,6 +53,7 @@ def _launch_locked(text: str) -> int:
     finally:
         log.close()
     write_worker_pid(process.pid)
+    write_worker_selection(process.pid, text)
     assert process.stdin is not None
     try:
         process.stdin.write(text.encode("utf-8"))
@@ -112,8 +114,31 @@ def stop_speech() -> bool:
 
 def toggle_selection() -> str:
     with launch_lock():
-        if _stop_locked():
-            action = "stopped"
+        active = worker_pid()
+        if active is not None:
+            from .selection import selected_text
+
+            selection_error: Exception | None = None
+            try:
+                text = selected_text().strip()
+            except (RuntimeError, subprocess.TimeoutExpired) as error:
+                text = ""
+                selection_error = error
+            current_hash = worker_selection_hash(active)
+            if not _stop_locked():
+                action = "stopped"
+            elif text and current_hash and hashlib.sha256(text.encode("utf-8")).hexdigest() != current_hash:
+                try:
+                    Config.load()
+                    _launch_locked(text)
+                    action = "restarted"
+                except (OSError, ValueError, RuntimeError) as error:
+                    _notify("Ошибка запуска озвучивания", str(error))
+                    action = "stopped"
+            else:
+                action = "stopped"
+            if selection_error:
+                _notify("Озвучивание", str(selection_error))
         else:
             try:
                 config = Config.load()

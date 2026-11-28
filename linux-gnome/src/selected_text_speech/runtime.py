@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import os
 import sys
 from contextlib import contextmanager
@@ -45,7 +46,13 @@ def worker_pid() -> int | None:
             raise ValueError
         return pid
     except (FileNotFoundError, ProcessLookupError, PermissionError, ValueError, OSError):
+        try:
+            stale_pid = int(path.read_text(encoding="ascii").strip())
+        except (FileNotFoundError, ValueError):
+            stale_pid = 0
         path.unlink(missing_ok=True)
+        if stale_pid:
+            clear_worker_selection(stale_pid)
         return None
 
 
@@ -61,6 +68,34 @@ def clear_worker_pid(pid: int) -> None:
     path = state_dir() / "worker.pid"
     try:
         if int(path.read_text(encoding="ascii").strip()) == pid:
+            path.unlink(missing_ok=True)
+            clear_worker_selection(pid)
+    except (FileNotFoundError, ValueError):
+        pass
+
+
+def write_worker_selection(pid: int, text: str) -> None:
+    path = state_dir() / "worker-selection"
+    digest = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
+    temp = path.with_suffix(".tmp")
+    temp.write_text(f"{pid} {digest}\n", encoding="ascii")
+    temp.chmod(0o600)
+    os.replace(temp, path)
+
+
+def worker_selection_hash(pid: int) -> str | None:
+    try:
+        owner, digest = (state_dir() / "worker-selection").read_text(encoding="ascii").split()
+        return digest if int(owner) == pid else None
+    except (FileNotFoundError, ValueError):
+        return None
+
+
+def clear_worker_selection(pid: int) -> None:
+    path = state_dir() / "worker-selection"
+    try:
+        owner, _digest = path.read_text(encoding="ascii").split()
+        if int(owner) == pid:
             path.unlink(missing_ok=True)
     except (FileNotFoundError, ValueError):
         pass

@@ -13,11 +13,13 @@ async def speak(text, cfg, playing_path, report):
     import av
     import edge_tts
     import pygame
+    from windows.audio_level import clear_level, write_pcm_level
 
     started = time.perf_counter()
     decoder = av.CodecContext.create('mp3', 'r')
     resampler = av.AudioResampler(format='s16', layout='mono', rate=24000)
     pending = bytearray()
+    audio_level_path = playing_path.with_name("audio-level")
     # 180 ms gives the mixer time to queue the next buffer without waiting
     # for the whole utterance. Network iteration remains on the asyncio loop.
     block_size = 8640
@@ -30,6 +32,7 @@ async def speak(text, cfg, playing_path, report):
 
     async def submit(data):
         nonlocal played
+        write_pcm_level(audio_level_path, data, max(0, min(100, int(cfg['MPV_PLAYBACK_VOLUME']))) / 100)
         sound = pygame.mixer.Sound(buffer=data)
         while channel.get_queue() is not None:
             await asyncio.sleep(0.005)
@@ -80,3 +83,4 @@ async def speak(text, cfg, playing_path, report):
         channel.stop()
         pygame.mixer.quit()
         playing_path.unlink(missing_ok=True)
+        clear_level(audio_level_path)
