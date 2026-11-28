@@ -501,7 +501,8 @@ class Runtime:
         playing = bool(pid and self.speech.PLAYING.exists())
         preparing = self.selection_pending or pid is not None
         from windows.audio_level import read_level
-        amplitude = read_level(self.speech.AUDIO_LEVEL) if playing else 0.0
+        amplitude = (read_level(self.speech.AUDIO_LEVEL)
+                     if playing and hasattr(self.speech, "AUDIO_LEVEL") else 0.0)
         cancelled = time.monotonic() < self.cancel_flash_until
         started = self.selection_started_at
         if not started and pid:
@@ -526,7 +527,7 @@ class Runtime:
         if not visible:
             elapsed = 0
         key = (visible, cancelled, playing if not cancelled else False,
-               elapsed if not cancelled else 0, round(amplitude, 2))
+               round(amplitude, 2), elapsed if not cancelled else 0)
         if key == self.activity_key:
             return
         self.activity_key = key
