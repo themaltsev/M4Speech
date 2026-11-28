@@ -33,7 +33,7 @@ def _indicator_color(playing: bool, cancelled: bool) -> str:
 def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False, amplitude: float = 0.0) -> str:
     color = _indicator_color(playing, cancelled)
     label = '' if cancelled else str(max(0, elapsed_seconds))
-    size = 28 if len(label) <= 2 else 22 if len(label) == 3 else 16
+    size = 20 if len(label) <= 2 else 16 if len(label) == 3 else 12
     radius = 21.2 + max(0.0, min(1.0, amplitude)) * 4.0
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
             f'<circle cx="24" cy="24" r="{radius:.2f}" fill="{color}"/>'
@@ -135,7 +135,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     result = orb.resize((48, 48), Image.Resampling.LANCZOS)
     if not cancelled:
         label = str(max(0, elapsed_seconds))
-        font_size = 28 if len(label) <= 2 else 22 if len(label) == 3 else 16
+        font_size = 20 if len(label) <= 2 else 16 if len(label) == 3 else 12
         try:
             font = ImageFont.truetype('arialbd.ttf', font_size)
         except OSError:

@@ -94,6 +94,9 @@ class Runtime:
         self.activity_key = None
         self.cancel_flash_until = 0.0
         self.frozen_elapsed = None
+        self.activity_was_playing = False
+        self.activity_finished_until = 0.0
+        self.activity_finished_elapsed = 0
         self.activity_amplitude = 0.0
         self.activity_amplitude_at = time.monotonic()
         self.stop_lock = threading.Lock()
@@ -507,6 +510,16 @@ class Runtime:
         pid = self.speech.active_pid()
         playing = bool(pid and self.speech.PLAYING.exists())
         preparing = self.selection_pending or pid is not None
+        monotonic_now = time.monotonic()
+        cancelled = monotonic_now < self.cancel_flash_until
+        if playing:
+            self.activity_was_playing = True
+            self.activity_finished_until = 0.0
+            self.activity_finished_elapsed = 0
+        elif self.activity_was_playing and not self.selection_pending:
+            self.activity_was_playing = False
+            self.activity_finished_until = 0.0 if cancelled else monotonic_now + 1.0
+        finishing = not playing and monotonic_now < self.activity_finished_until and not cancelled
         from windows.audio_level import read_level
         raw_amplitude = (read_level(self.speech.AUDIO_LEVEL)
                          if playing and hasattr(self.speech, "AUDIO_LEVEL") else 0.0)
@@ -520,7 +533,6 @@ class Runtime:
         )
         self.activity_amplitude_at = amplitude_at
         amplitude = self.activity_amplitude if playing else 0.0
-        cancelled = time.monotonic() < self.cancel_flash_until
         started = self.selection_started_at
         if not started and pid:
             try:
@@ -536,13 +548,19 @@ class Runtime:
                     playback_started = time.time()
                 self.frozen_elapsed = max(0, int(playback_started - started)) if started else 0
             elapsed = self.frozen_elapsed
+        if finishing:
+            # Keep the last playback timer visible while the orb fades out.
+            elapsed = self.activity_finished_elapsed
+        elif playing:
+            self.activity_finished_elapsed = elapsed
         # A worker may spend a short time exiting after removing PLAYING.
         # Do not show a second yellow preparation phase during that teardown.
         if self.frozen_elapsed is not None and not playing and not self.selection_pending:
             preparing = False
-        visible = cancelled or preparing
+        visible = cancelled or preparing or finishing
         if not visible:
             elapsed = 0
+            self.activity_finished_elapsed = 0
         key = (visible, cancelled, playing if not cancelled else False,
                round(amplitude, 2), elapsed if not cancelled else 0,
                int(time.monotonic() * 18) if playing and not cancelled else 0)
@@ -563,7 +581,7 @@ class Runtime:
         self.icon.title = f"M4Speech — {state.lower()}"
         from windows.tray import indicator_icon
         self.activity_overlay.set_indicator(
-            indicator_icon(elapsed, playing and not cancelled, cancelled,
+            indicator_icon(elapsed, (playing or finishing) and not cancelled, cancelled,
                            amplitude if playing and not cancelled else 0.0,
                            amplitude_at), visible
         )

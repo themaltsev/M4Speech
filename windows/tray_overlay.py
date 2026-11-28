@@ -110,7 +110,16 @@ class TrayActivityOverlay:
                     pass
                 self._timer = None
             return
-        self.photo = ImageTk.PhotoImage(image.resize((self.SIZE, self.SIZE)), master=self.window)
+        from PIL import Image
+
+        # Tk's transparentcolor window mode is a color-key, not per-pixel alpha.
+        # Passing RGBA directly can make Windows paint transparent pixels black.
+        # Flatten onto the exact key color so the surrounding square keys out.
+        resized = image.resize((self.SIZE, self.SIZE), Image.Resampling.LANCZOS).convert("RGBA")
+        key = tuple(int(self.TRANSPARENT[index:index + 2], 16) for index in (1, 3, 5))
+        matte = Image.new("RGBA", resized.size, key + (255,))
+        keyed_image = Image.alpha_composite(matte, resized).convert("RGB")
+        self.photo = ImageTk.PhotoImage(keyed_image, master=self.window)
         self.label.configure(image=self.photo)
         needs_placement = not self.visible or self.window.state() == "withdrawn"
         self.visible = True

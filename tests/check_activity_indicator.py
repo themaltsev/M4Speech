@@ -21,6 +21,9 @@ with TemporaryDirectory() as d:
     state.selection_started_at = 0
     state.cancel_flash_until = 0
     state.frozen_elapsed = None
+    state.activity_was_playing = False
+    state.activity_finished_until = 0
+    state.activity_finished_elapsed = 0
     state.activity_key = None
     state.icon = SimpleNamespace()
     state.activity_overlay = SimpleNamespace(set_indicator=Mock())
@@ -30,7 +33,7 @@ with TemporaryDirectory() as d:
         state.selection_pending = True
         state.selection_started_at = time.time() - 3
         state._update_activity()
-        assert state.activity_overlay.set_indicator.call_args.args[1] and state.activity_key[-1] == 3
+        assert state.activity_overlay.set_indicator.call_args.args[1] and state.activity_key[4] == 3
         playing.write_text(str(state.selection_started_at + 2))
         state.speech.active_pid = lambda: 123
         state.selection_pending = False
@@ -41,10 +44,12 @@ with TemporaryDirectory() as d:
         assert state.frozen_elapsed == 2
         playing.unlink()
         state._update_activity()
-        assert not state.activity_overlay.set_indicator.call_args.args[1]  # Worker still exiting: no yellow flash.
+        assert state.activity_overlay.set_indicator.call_args.args[1]  # Keep the final timer for one second.
+        assert state.activity_finished_elapsed == 2
+        state.activity_finished_until = time.monotonic() - 1
+        state.speech.active_pid = lambda: None
         state._update_activity()
         assert not state.activity_overlay.set_indicator.call_args.args[1]
-        state.speech.active_pid = lambda: None
         state._flash_cancel()
         assert state.activity_key[1] and state.activity_overlay.set_indicator.call_args.args[1]
         state.cancel_flash_until = time.monotonic() - 1
