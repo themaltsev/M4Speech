@@ -103,11 +103,19 @@ class TrayActivityOverlay:
         if not visible:
             self.visible = False
             self.window.withdraw()
+            if self._timer is not None:
+                try:
+                    self.root.after_cancel(self._timer)
+                except tk.TclError:
+                    pass
+                self._timer = None
             return
         self.photo = ImageTk.PhotoImage(image.resize((self.SIZE, self.SIZE)), master=self.window)
         self.label.configure(image=self.photo)
+        needs_placement = not self.visible or self.window.state() == "withdrawn"
         self.visible = True
-        if not self._place():
+        # Do not query Explorer's accessibility tree for every animation frame.
+        if needs_placement and self._timer is None and not self._place():
             # Explorer may still be rebuilding its UIA tree after a taskbar restart.
             self.window.withdraw()
         self._schedule_tracking()

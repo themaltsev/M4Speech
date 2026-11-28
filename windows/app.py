@@ -94,6 +94,8 @@ class Runtime:
         self.activity_key = None
         self.cancel_flash_until = 0.0
         self.frozen_elapsed = None
+        self.activity_amplitude = 0.0
+        self.activity_amplitude_at = time.monotonic()
         self.stop_lock = threading.Lock()
         self.current_selection_hash: str | None = None
         self.pending_hotkey_switch: dict[str, object] | None = None
@@ -497,12 +499,24 @@ class Runtime:
     def _update_activity(self):
         if not self.activity_ready.is_set():
             return
+        import math
+
         pid = self.speech.active_pid()
         playing = bool(pid and self.speech.PLAYING.exists())
         preparing = self.selection_pending or pid is not None
         from windows.audio_level import read_level
-        amplitude = (read_level(self.speech.AUDIO_LEVEL)
-                     if playing and hasattr(self.speech, "AUDIO_LEVEL") else 0.0)
+        raw_amplitude = (read_level(self.speech.AUDIO_LEVEL)
+                         if playing and hasattr(self.speech, "AUDIO_LEVEL") else 0.0)
+        amplitude_at = time.monotonic()
+        current_amplitude = getattr(self, "activity_amplitude", 0.0)
+        previous_at = getattr(self, "activity_amplitude_at", amplitude_at)
+        amplitude_delta = min(0.1, max(0.001, amplitude_at - previous_at))
+        response_time = 0.055 if raw_amplitude > current_amplitude else 0.12
+        self.activity_amplitude = current_amplitude + (raw_amplitude - current_amplitude) * (
+            1.0 - math.exp(-amplitude_delta / response_time)
+        )
+        self.activity_amplitude_at = amplitude_at
+        amplitude = self.activity_amplitude if playing else 0.0
         cancelled = time.monotonic() < self.cancel_flash_until
         started = self.selection_started_at
         if not started and pid:
@@ -527,7 +541,8 @@ class Runtime:
         if not visible:
             elapsed = 0
         key = (visible, cancelled, playing if not cancelled else False,
-               round(amplitude, 2), elapsed if not cancelled else 0)
+               round(amplitude, 2), elapsed if not cancelled else 0,
+               int(time.monotonic() * 18) if playing and not cancelled else 0)
         if key == self.activity_key:
             return
         self.activity_key = key
@@ -546,7 +561,8 @@ class Runtime:
         from windows.tray import indicator_icon
         self.activity_overlay.set_indicator(
             indicator_icon(elapsed, playing and not cancelled, cancelled,
-                           amplitude if playing and not cancelled else 0.0), visible
+                           amplitude if playing and not cancelled else 0.0,
+                           amplitude_at), visible
         )
 
     def _refresh_tray(self) -> None:

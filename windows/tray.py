@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 import ctypes
+import math
 from functools import lru_cache
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
 @lru_cache(maxsize=1)
@@ -33,31 +34,114 @@ def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bo
     color = _indicator_color(playing, cancelled)
     label = '' if cancelled else str(max(0, elapsed_seconds))
     size = 28 if len(label) <= 2 else 22 if len(label) == 3 else 16
-    radius = 21.2 + max(0.0, min(1.0, amplitude)) * 1.3
+    radius = 21.2 + max(0.0, min(1.0, amplitude)) * 4.0
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
             f'<circle cx="24" cy="24" r="{radius:.2f}" fill="{color}"/>'
             f'<text x="24" y="24" text-anchor="middle" dominant-baseline="central" '
             f'font-family="Arial,sans-serif" font-weight="bold" font-size="{size}" fill="#ffffff">{label}</text></svg>')
 
 
-def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False, amplitude: float = 0.0) -> Image.Image:
-    # Pillow renders the same simple SVG geometry without adding an SVG runtime.
+def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False,
+                   amplitude: float = 0.0, animation_time: float = 0.0) -> Image.Image:
+    """Render a compact cPush-style glass orb; the timer is composited at fixed size."""
     factor = 4
-    image = Image.new('RGBA', (48 * factor, 48 * factor))
-    draw = ImageDraw.Draw(image)
-    color = _indicator_color(playing, cancelled)
-    radius = (21.2 + max(0.0, min(1.0, amplitude)) * 1.3) * factor
-    draw.ellipse((24 * factor - radius, 24 * factor - radius,
-                  24 * factor + radius, 24 * factor + radius), fill=color)
+    size = 48 * factor
+    center = size / 2
+    level = max(0.0, min(1.0, amplitude))
+    phase = animation_time
+    color_hex = _indicator_color(playing, cancelled)
+    color = tuple(int(color_hex[index:index + 2], 16) for index in (1, 3, 5))
+
+    orb = Image.new('RGBA', (size, size))
+    if cancelled:
+        ImageDraw.Draw(orb).ellipse((center - 21 * factor, center - 21 * factor,
+                                     center + 21 * factor, center + 21 * factor), fill=color + (255,))
+    else:
+        # Soft accent halo and glossy tinted sphere, matching the cPush orb's glassy surface.
+        glow = Image.new('RGBA', (size, size))
+        glow_draw = ImageDraw.Draw(glow)
+        halo_radius = (18.5 + level * 2.5) * factor
+        glow_draw.ellipse((center - halo_radius, center - halo_radius,
+                           center + halo_radius, center + halo_radius), fill=color + (92,))
+        orb.alpha_composite(glow.filter(ImageFilter.GaussianBlur(3.2 * factor)))
+        draw = ImageDraw.Draw(orb)
+        sphere_radius = 17.2 * factor
+        draw.ellipse((center - sphere_radius, center - sphere_radius,
+                      center + sphere_radius, center + sphere_radius), fill=color + (185,))
+        draw.ellipse((center - 13.0 * factor, center - 15.0 * factor,
+                      center + 13.0 * factor, center + 13.0 * factor), fill=color + (60,))
+
+        # Five animated membranes echo cPush's overlapping organic ribbons.
+        for layer in range(5):
+            base_radius = (15.7 - layer * 1.35) * factor
+            offset = layer * 1.17
+            points = []
+            for step in range(128):
+                angle = step * math.tau / 128
+                wave = (math.sin(angle * (2.0 + layer % 3) + phase * (1.3 + layer * .07) + offset) * .48 +
+                        math.sin(angle * 3.0 - phase * .9 + layer * 1.8) * .30 +
+                        math.sin(angle * 5.0 + phase * .55 + layer) * .22)
+                distortion = (0.22 + level * 2.0) * factor
+                radius = base_radius + wave * distortion
+                y_scale = .82 + layer * .035
+                points.append((center + math.cos(angle) * radius,
+                               center + math.sin(angle) * radius * y_scale))
+            hue_shift = (layer - 2) * 0.045
+            shade = tuple(max(0, min(255, int(channel * (1.0 + hue_shift)))) for channel in color)
+            alpha = 26 + int(level * 72)
+            ImageDraw.Draw(orb).polygon(points, fill=shade + (alpha,))
+
+        # Two luminous moving filaments are the visible voice-reactive detail.
+        for ribbon in range(2):
+            points = []
+            radius = (15.8 - ribbon * 3.0) * factor
+            for step in range(160):
+                angle = step * math.tau / 160
+                wave = (math.sin(angle * 3.0 + phase * (1.7 + ribbon * .12) + ribbon) * .55 +
+                        math.sin(angle * 5.0 - phase * 1.1 + ribbon * 2.0) * .45)
+                displacement = (0.35 + level * 2.6) * factor
+                r = radius + wave * displacement
+                half_width = (0.32 + level * .34) * factor
+                points.append((center + math.cos(angle) * (r + half_width),
+                               center + math.sin(angle) * (r + half_width) * .86))
+            for step in range(159, -1, -1):
+                angle = step * math.tau / 160
+                wave = (math.sin(angle * 3.0 + phase * (1.7 + ribbon * .12) + ribbon) * .55 +
+                        math.sin(angle * 5.0 - phase * 1.1 + ribbon * 2.0) * .45)
+                displacement = (0.35 + level * 2.6) * factor
+                r = radius + wave * displacement
+                half_width = (0.32 + level * .34) * factor
+                points.append((center + math.cos(angle) * (r - half_width),
+                               center + math.sin(angle) * (r - half_width) * .86))
+            ImageDraw.Draw(orb).polygon(points, fill=color + ((112 if ribbon == 0 else 72) + int(level * 70),))
+
+        # A bright off-centre core gives the same soft inner glow as the web orb.
+        core = Image.new('RGBA', (size, size))
+        core_draw = ImageDraw.Draw(core)
+        core_radius = (4.0 + level * 2.5) * factor
+        core_draw.ellipse((center - core_radius * .55, center - core_radius * .70,
+                           center + core_radius * .55, center + core_radius * .70),
+                          fill=(236, 255, 246, 90 + int(level * 90)))
+        orb.alpha_composite(core.filter(ImageFilter.GaussianBlur(2.0 * factor)))
+
+        # Scale the orb only. The timer is drawn afterwards and never pulses.
+        scale = 1.0 + level * 0.22 if playing else 1.0
+        if scale > 1.001:
+            scaled = orb.resize((round(size * scale), round(size * scale)), Image.Resampling.LANCZOS)
+            scaled = scaled.crop(((scaled.width - size) // 2, (scaled.height - size) // 2,
+                                  (scaled.width + size) // 2, (scaled.height + size) // 2))
+            orb = scaled
+
+    result = orb.resize((48, 48), Image.Resampling.LANCZOS)
     if not cancelled:
         label = str(max(0, elapsed_seconds))
-        size = 28 if len(label) <= 2 else 22 if len(label) == 3 else 16
+        font_size = 28 if len(label) <= 2 else 22 if len(label) == 3 else 16
         try:
-            font = ImageFont.truetype('arialbd.ttf', size * factor)
+            font = ImageFont.truetype('arialbd.ttf', font_size)
         except OSError:
-            font = ImageFont.truetype('DejaVuSans-Bold.ttf', size * factor)
-        draw.text((24 * factor, 24 * factor), label, font=font, anchor='mm', fill='#ffffff')
-    return image.resize((48, 48), Image.Resampling.LANCZOS)
+            font = ImageFont.truetype('DejaVuSans-Bold.ttf', font_size)
+        ImageDraw.Draw(result).text((24, 24), label, font=font, anchor='mm', fill='#ffffff')
+    return result
 
 
 def status_icon(base: Image.Image, elapsed_seconds: int, playing: bool) -> Image.Image:

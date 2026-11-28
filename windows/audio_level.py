@@ -15,7 +15,10 @@ def write_pcm_level(path: Path, pcm: bytes, volume: float = 1.0) -> float:
         samples = array.array("h")
         samples.frombytes(pcm[:count * 2])
         rms = math.sqrt(sum(sample * sample for sample in samples) / count) / 32768.0
-        level = max(0.0, min(1.0, rms * 4.0 * max(0.0, min(1.0, volume))))
+        audible = max(0.0, rms * max(0.0, min(1.0, volume)) - 0.002)
+        # Match the web analyser's gain: ordinary speech should drive the orb
+        # visibly rather than changing its radius by a fraction of one pixel.
+        level = max(0.0, min(1.0, audible * 10.0)) ** 0.8
     temporary = path.with_suffix(".tmp")
     temporary.write_text(f"{level:.4f}\n", encoding="ascii")
     os.replace(temporary, path)
