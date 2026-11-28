@@ -100,6 +100,22 @@ def clear_selection_hash(pid: int) -> None:
         pass
 
 
+def play_cancel_cue() -> None:
+    source_dir = Path(__file__).resolve().parent
+    cue = next((candidate for candidate in (
+        source_dir / "resources" / "sounds" / "speech-cancel.wav",
+        source_dir.parent / "resources" / "sounds" / "speech-cancel.wav",
+    ) if candidate.is_file()), None)
+    if cue is None:
+        return
+    try:
+        volume = max(0, min(100, int(settings()["MPV_PLAYBACK_VOLUME"]))) / 100
+        subprocess.Popen(["/usr/bin/afplay", "-v", str(volume), str(cue)],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, ValueError):
+        pass
+
+
 def start(text: str) -> int:
     text = text.strip()
     if not text:
@@ -374,9 +390,11 @@ def selection() -> None:
         subprocess.run(["pbcopy"], input=previous, check=False)
 
     selected_hash = hashlib.sha256(selected.encode("utf-8")).hexdigest() if selected else None
-    if selected and (active is None or (current_hash is not None and selected_hash != current_hash)):
+    if selected and (active is None or current_hash is None or selected_hash != current_hash):
         start(selected)
-    elif active is None:
+    elif active is not None:
+        play_cancel_cue()
+    else:
         notify_no_selection()
 
 

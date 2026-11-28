@@ -14,9 +14,10 @@ source="$contents/Resources/source"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$source" "$output_dir"
 cp "$repo_dir/install-mac.sh" "$repo_dir/requirements-piper.txt" "$repo_dir/requirements-edge.txt" \
   "$repo_dir/settings_gui.py" "$repo_dir/updates.py" "$repo_dir/config.env" "$source/"
-mkdir -p "$source/macos" "$source/resources" "$source/scripts"
+mkdir -p "$source/macos" "$source/resources/sounds" "$source/scripts"
 cp "$repo_dir/macos/speech.py" "$source/macos/"
 cp "$repo_dir/resources/m4-speech.png" "$repo_dir/resources/m4-speech-template.png" "$source/resources/"
+cp "$repo_dir/resources/sounds/speech-cancel.wav" "$source/resources/sounds/"
 cp "$repo_dir/scripts/download_voice.py" "$source/scripts/"
 
 iconset="$work_dir/M4Speech.iconset"

@@ -380,10 +380,10 @@ class Runtime:
                         old_hash = pending["selection_hash"]
                         digest = hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
                         should_start = bool(text) and (
-                            not stopped or (old_hash is not None and digest != old_hash)
+                            not stopped or old_hash is None or digest != old_hash
                         )
                         if should_start and not self.cancel_pending and not self.closing:
-                            self.speech.start(text)
+                            self.speech.start(text, play_start=False)
                             self.current_selection_hash = digest
                             switched = True
                             self.log.info("Hotkey selection changed; speech restarted")

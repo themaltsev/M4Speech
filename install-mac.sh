@@ -35,6 +35,8 @@ install -m 0644 "$repo_dir/settings_gui.py" "$app_dir/settings_gui.py"
 install -m 0644 "$repo_dir/updates.py" "$app_dir/updates.py"
 install -m 0644 "$repo_dir/resources/m4-speech.png" "$app_dir/resources/m4-speech.png"
 install -m 0644 "$repo_dir/resources/m4-speech-template.png" "$app_dir/resources/m4-speech-template.png"
+mkdir -p "$app_dir/resources/sounds"
+install -m 0644 "$repo_dir/resources/sounds/speech-cancel.wav" "$app_dir/resources/sounds/speech-cancel.wav"
 "$venv/bin/python" "$repo_dir/scripts/download_voice.py" "$app_dir/models"
 
 if [[ ! -e "$config_dir/config.env" ]]; then

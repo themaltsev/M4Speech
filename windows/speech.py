@@ -166,7 +166,7 @@ def _cleanup_audio_temp() -> None:
         pass
 
 
-def start(text: str, *, outlives_parent: bool = False) -> int:
+def start(text: str, *, outlives_parent: bool = False, play_start: bool = True) -> int:
     text = text.strip()
     if not text:
         raise ValueError("Выдели текст или передай его команде speak")
@@ -193,8 +193,9 @@ def start(text: str, *, outlives_parent: bool = False) -> int:
                                         env=env)
             from windows.processes import write_worker_state
             write_worker_state(PID, proc.pid)
-            from windows.cues import play as play_cue
-            play_cue("speech-start")
+            if play_start:
+                from windows.cues import play as play_cue
+                play_cue("speech-start")
             console_print(f"Озвучивание запущено (PID {proc.pid})")
             return proc.pid
         except Exception:

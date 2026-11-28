@@ -127,7 +127,7 @@ def toggle_selection() -> str:
             current_hash = worker_selection_hash(active)
             if not _stop_locked():
                 action = "stopped"
-            elif text and current_hash and hashlib.sha256(text.encode("utf-8")).hexdigest() != current_hash:
+            elif text and (not current_hash or hashlib.sha256(text.encode("utf-8")).hexdigest() != current_hash):
                 try:
                     Config.load()
                     _launch_locked(text)
