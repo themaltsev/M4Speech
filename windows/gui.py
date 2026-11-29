@@ -380,13 +380,27 @@ class SettingsWindow:
         if not self._capture:
             return None
         key = _captured_key_name(event)
+        # Use physical key state instead of event.state, which can report
+        # phantom Alt during Ctrl+Space on Windows (WM_SYSKEYDOWN quirk).
         mods: list[str] = []
-        if event.state & 0x0004:
-            mods.append("ctrl")
-        if event.state & 0x0008:
-            mods.append("alt")
-        if event.state & 0x0001:
-            mods.append("shift")
+        try:
+            user32 = ctypes.windll.user32
+            if user32.GetAsyncKeyState(0x11) & 0x8000:  # VK_CONTROL
+                mods.append("ctrl")
+            if user32.GetAsyncKeyState(0x12) & 0x8000:  # VK_MENU (Alt)
+                mods.append("alt")
+            if user32.GetAsyncKeyState(0x10) & 0x8000:  # VK_SHIFT
+                mods.append("shift")
+            if user32.GetAsyncKeyState(0x5B) & 0x8000 or user32.GetAsyncKeyState(0x5C) & 0x8000:
+                mods.append("windows")
+        except Exception:
+            # Fallback to event.state if GetAsyncKeyState unavailable
+            if event.state & 0x0004:
+                mods.append("ctrl")
+            if event.state & 0x0008:
+                mods.append("alt")
+            if event.state & 0x0001:
+                mods.append("shift")
         if key in {"ctrl", "alt", "shift", "windows"}:
             self._capture_modifiers.add(key)
             self.hint.set("Модификатор записан. Теперь нажми вторую клавишу.")
