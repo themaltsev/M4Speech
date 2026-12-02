@@ -34,9 +34,9 @@ WINDOWS_KEY_NAMES = {
     192: "`", 219: "[", 220: "\\", 221: "]", 222: "'",
 }
 ENGINE_LABELS = {
-    "edge": "☁ Облачная модель",
-    "piper": "🧠 Локальная модель",
-    "windows": "🚀 Встроенная модель",
+    "edge": "Облако · Edge TTS",
+    "piper": "Локально · Piper",
+    "windows": "Система · Windows",
 }
 SELECT_FONT = ("Segoe UI", 13)
 ENGINE_CODES = {label: code for code, label in ENGINE_LABELS.items()}
@@ -87,8 +87,8 @@ class SettingsWindow:
     def __init__(self, root: tk.Tk, app):
         self.root, self.app = root, app
         root.title("M4Speech")
-        root.geometry("640x610")
-        root.minsize(600, 560)
+        root.geometry("820x780")
+        root.minsize(700, 700)
         root.protocol("WM_DELETE_WINDOW", self.hide)
         root.bind("<Map>", self._set_titlebar_theme, add=True)
         resource_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "resources"
@@ -101,26 +101,39 @@ class SettingsWindow:
         self.theme_mode = "system"
         self._effective_theme = ""
         self._theme_palette = {}
-        self.frame = ttk.Frame(root, padding=(24, 20))
+        self.frame = ttk.Frame(root, padding=(28, 24))
         self.frame.pack(fill="both", expand=True)
-        self.frame.columnconfigure(1, weight=1)
+        self.frame.columnconfigure((0, 1), weight=1, uniform="content")
 
         header = ttk.Frame(self.frame)
         header.grid(row=0, column=0, columnspan=2, sticky="ew")
         header.columnconfigure(1, weight=1)
-        ttk.Label(header, text="M4Speech", font=("Segoe UI", 23, "bold")).grid(
+        ttk.Label(header, text="M4Speech", font=("Segoe UI", 27, "bold"), style="Brand.TLabel").grid(
             row=0, column=0, sticky="w"
         )
         ttk.Label(
             header,
-            text="озвучивает выделенный текст по сочетанию клавиш",
+            text="ГОЛОСОВОЙ ПОМОЩНИК  ·  НАСТРОЙКИ",
             style="HeaderSubtitle.TLabel",
             anchor="e",
             justify="right",
             wraplength=390,
         ).grid(row=0, column=1, sticky="e", padx=(12, 0))
         self.status = tk.StringVar(value="Запущено")
-        ttk.Label(self.frame, textvariable=self.status).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 14))
+        ttk.Label(self.frame, textvariable=self.status, style="Status.TLabel").grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 18))
+        voice_card = ttk.Frame(self.frame, padding=(18, 16), style="Card.TFrame")
+        voice_card.grid(row=2, column=0, sticky="nsew", padx=(0, 8), pady=(0, 12))
+        audio_card = ttk.Frame(self.frame, padding=(18, 16), style="Card.TFrame")
+        audio_card.grid(row=2, column=1, sticky="nsew", padx=(8, 0), pady=(0, 12))
+        hotkey_card = ttk.Frame(self.frame, padding=(18, 16), style="Card.TFrame")
+        hotkey_card.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        options_card = ttk.Frame(self.frame, padding=(18, 14), style="Card.TFrame")
+        options_card.grid(row=4, column=0, columnspan=2, sticky="ew")
+        for card in (voice_card, audio_card, hotkey_card, options_card):
+            card.columnconfigure(1, weight=1)
+        for card, title in ((voice_card, "ГОЛОС И ОФОРМЛЕНИЕ"), (audio_card, "ЗВУЧАНИЕ"),
+                            (hotkey_card, "УПРАВЛЕНИЕ"), (options_card, "ПОВЕДЕНИЕ")):
+            ttk.Label(card, text=title, style="Eyebrow.TLabel").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 10))
 
         config = app.current_settings()
         self.theme_mode = config.get("APP_THEME", "system").strip().lower()
@@ -151,62 +164,62 @@ class SettingsWindow:
         self._capture = False
         self._capture_modifiers: set[str] = set()
 
-        self._row_label(2, "Тема оформления")
+        self._row_label(1, "Тема", voice_card)
         theme_box = ttk.Combobox(
-            self.frame,
+            voice_card,
             textvariable=self.theme,
             state="readonly",
             values=tuple(THEME_LABELS.values()),
         )
-        theme_box.grid(row=2, column=1, sticky="ew", pady=5)
+        theme_box.grid(row=1, column=1, sticky="ew", pady=4)
         theme_box.bind("<<ComboboxSelected>>", self._theme_changed)
 
-        self._row_label(3, "Движок озвучки")
-        engine_box = ttk.Combobox(self.frame, textvariable=self.engine, state="readonly",
+        self._row_label(2, "Движок", voice_card)
+        engine_box = ttk.Combobox(voice_card, textvariable=self.engine, state="readonly",
                                   values=(ENGINE_LABELS["edge"], ENGINE_LABELS["piper"], ENGINE_LABELS["windows"]))
-        engine_box.grid(row=3, column=1, sticky="ew", pady=5)
+        engine_box.grid(row=2, column=1, sticky="ew", pady=4)
         engine_box.bind("<<ComboboxSelected>>", lambda _e: self._engine_changed())
 
-        ttk.Label(self.frame, textvariable=self.voice_label).grid(row=4, column=0, sticky="w", padx=(0, 18), pady=5)
-        self.voice_box = ttk.Combobox(self.frame, textvariable=self.voice, values=self.voice_options)
-        self.voice_box.grid(row=4, column=1, sticky="ew", pady=5)
-        self.cloud_note = tk.Label(self.frame, text="Edge TTS отправляет текст во внешний сервис Microsoft.",
+        ttk.Label(voice_card, textvariable=self.voice_label, style="Card.TLabel").grid(row=3, column=0, sticky="w", padx=(0, 12), pady=4)
+        self.voice_box = ttk.Combobox(voice_card, textvariable=self.voice, values=self.voice_options)
+        self.voice_box.grid(row=3, column=1, sticky="ew", pady=4)
+        self.cloud_note = tk.Label(voice_card, text="Edge TTS отправляет текст во внешний сервис Microsoft.",
                                    wraplength=360, anchor="w", justify="left", background="#f0f0f0")
-        self.cloud_note.grid(row=5, column=1, sticky="w", pady=(0, 4))
+        self.cloud_note.grid(row=4, column=0, columnspan=2, sticky="w", pady=(4, 0))
 
-        self._row_label(6, "Скорость речи")
+        self._row_label(1, "Скорость", audio_card)
         self.speed_value = tk.StringVar(value=f"{self.speed.get():.2f}×")
-        speed_row = ttk.Frame(self.frame)
-        speed_row.grid(row=6, column=1, sticky="ew", pady=5)
+        speed_row = ttk.Frame(audio_card, style="Card.TFrame")
+        speed_row.grid(row=1, column=1, sticky="ew", pady=4)
         speed_row.columnconfigure(0, weight=1)
         ttk.Scale(speed_row, from_=0.5, to=2.5, variable=self.speed, command=self._speed_changed).grid(row=0, column=0, sticky="ew")
-        ttk.Label(speed_row, textvariable=self.speed_value, width=6).grid(row=0, column=1, padx=(8, 0))
+        ttk.Label(speed_row, textvariable=self.speed_value, width=6, style="Card.TLabel").grid(row=0, column=1, padx=(8, 0))
 
-        self._row_label(7, "Громкость")
-        volume_row = ttk.Frame(self.frame)
-        volume_row.grid(row=7, column=1, sticky="ew", pady=5)
+        self._row_label(2, "Громкость", audio_card)
+        volume_row = ttk.Frame(audio_card, style="Card.TFrame")
+        volume_row.grid(row=2, column=1, sticky="ew", pady=4)
         volume_row.columnconfigure(0, weight=1)
         ttk.Scale(volume_row, from_=0, to=100, variable=self.volume, command=self._volume_changed).grid(row=0, column=0, sticky="ew")
         self.volume_value = tk.StringVar(value=f"{round(self.volume.get())}%")
-        ttk.Label(volume_row, textvariable=self.volume_value, width=6).grid(row=0, column=1, padx=(8, 0))
+        ttk.Label(volume_row, textvariable=self.volume_value, width=6, style="Card.TLabel").grid(row=0, column=1, padx=(8, 0))
 
-        self._row_label(8, "Глобальный хоткей")
-        hotkey_row = ttk.Frame(self.frame)
-        hotkey_row.grid(row=8, column=1, sticky="ew", pady=5)
+        self._row_label(1, "Глобальный хоткей", hotkey_card)
+        hotkey_row = ttk.Frame(hotkey_card, style="Card.TFrame")
+        hotkey_row.grid(row=1, column=1, sticky="ew", pady=4)
         hotkey_row.columnconfigure(0, weight=1)
         self.hotkey_display = ttk.Entry(hotkey_row, textvariable=self.hotkey, state="readonly")
         self.hotkey_display.grid(row=0, column=0, sticky="ew")
         self.record_button = ttk.Button(hotkey_row, text="Записать…", command=self.begin_capture)
         self.record_button.grid(row=0, column=1, padx=(8, 0))
-        ttk.Checkbutton(self.frame, text="Перехватывать занятое сочетание Windows или приложения", variable=self.suppress).grid(row=9, column=0, columnspan=2, sticky="w", pady=5)
-        ttk.Checkbutton(self.frame, text="Запускать вместе с Windows (в фоне)", variable=self.startup).grid(row=10, column=0, columnspan=2, sticky="w", pady=5)
+        ttk.Checkbutton(hotkey_card, text="Перехватывать занятое сочетание Windows или приложения", variable=self.suppress, style="Card.TCheckbutton").grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 3))
+        ttk.Checkbutton(options_card, text="Запускать вместе с Windows (в фоне)", variable=self.startup, style="Card.TCheckbutton").grid(row=1, column=0, columnspan=2, sticky="w")
 
-        ttk.Separator(self.frame).grid(row=11, column=0, columnspan=2, sticky="ew", pady=(12, 10))
+        ttk.Separator(self.frame).grid(row=5, column=0, columnspan=2, sticky="ew", pady=(18, 12))
         self.hint = tk.StringVar(value=app.startup_warning or "Изменения действуют сразу после нажатия «Применить».")
         self.hint_label = tk.Label(self.frame, textvariable=self.hint, wraplength=570, anchor="w", justify="left")
-        self.hint_label.grid(row=12, column=0, columnspan=2, sticky="w")
+        self.hint_label.grid(row=6, column=0, columnspan=2, sticky="w")
         buttons = ttk.Frame(self.frame)
-        buttons.grid(row=13, column=0, columnspan=2, sticky="e", pady=(16, 0))
+        buttons.grid(row=7, column=0, columnspan=2, sticky="e", pady=(14, 0))
         self.update_button = ttk.Button(buttons, text="Проверить обновления", command=self.check_updates)
         self.update_button.pack(side="left", padx=(0, 8))
         ttk.Button(buttons, text="Проверить голос", command=self.test_voice).pack(side="left", padx=(0, 8))
@@ -230,15 +243,15 @@ class SettingsWindow:
         self._effective_theme = effective
         if effective == "dark":
             colors = {
-                "bg": "#202124", "field": "#303238", "fg": "#f1f3f4",
-                "muted": "#b7bec8", "border": "#555b66", "accent": "#60a5fa",
-                "select": "#244a70", "trough": "#454b55",
+                "bg": "#101014", "card": "#1c1c23", "field": "#2b2b34", "fg": "#f4f4f5",
+                "muted": "#b5b5bf", "border": "#393941", "accent": "#ff8a00",
+                "select": "#493018", "trough": "#393941",
             }
         else:
             colors = {
-                "bg": "#f0f0f0", "field": "#ffffff", "fg": "#17191c",
-                "muted": "#555b63", "border": "#b7bbc1", "accent": "#1677c8",
-                "select": "#cce4f7", "trough": "#d3d7dc",
+                "bg": "#eef0f4", "card": "#ffffff", "field": "#ffffff", "fg": "#191a22",
+                "muted": "#4b4d59", "border": "#d7d9df", "accent": "#ff8a00",
+                "select": "#ffe2c2", "trough": "#d9dbe1",
             }
         self._theme_palette = colors
         try:
@@ -251,12 +264,19 @@ class SettingsWindow:
                              fieldbackground=colors["field"], bordercolor=colors["border"],
                              font=("Segoe UI", 11))
         self.style.configure("TFrame", background=colors["bg"])
+        self.style.configure("Card.TFrame", background=colors["card"], relief="solid", borderwidth=1)
         self.style.configure("TLabel", background=colors["bg"], foreground=colors["fg"])
+        self.style.configure("Card.TLabel", background=colors["card"], foreground=colors["fg"])
+        self.style.configure("Card.TCheckbutton", background=colors["card"], foreground=colors["fg"], indicatorcolor=colors["field"], focuscolor=colors["accent"])
+        self.style.map("Card.TCheckbutton", indicatorcolor=[("selected", colors["accent"])], background=[("active", colors["card"])])
+        self.style.configure("Brand.TLabel", background=colors["bg"], foreground=colors["fg"])
+        self.style.configure("Status.TLabel", background=colors["bg"], foreground=colors["accent"], font=("Segoe UI", 10, "bold"))
+        self.style.configure("Eyebrow.TLabel", background=colors["card"], foreground=colors["accent"], font=("Segoe UI", 9, "bold"))
         self.style.configure("HeaderSubtitle.TLabel", background=colors["bg"],
                              foreground=colors["muted"], font=("Segoe UI", 10))
-        self.style.configure("TButton", background=colors["bg"], foreground=colors["fg"],
+        self.style.configure("TButton", background=colors["card"], foreground=colors["fg"],
                              bordercolor=colors["border"], focuscolor=colors["accent"], padding=(9, 4))
-        self.style.map("TButton", background=[("active", colors["select"]), ("pressed", colors["select"])])
+        self.style.map("TButton", background=[("active", colors["select"]), ("pressed", colors["select"]), ("disabled", colors["card"])])
         self.style.configure("TCheckbutton", background=colors["bg"], foreground=colors["fg"],
                              indicatorcolor=colors["field"], focuscolor=colors["accent"])
         self.style.map("TCheckbutton", indicatorcolor=[("selected", colors["accent"])],
@@ -269,14 +289,14 @@ class SettingsWindow:
                        selectforeground=[("readonly", colors["fg"])])
         self.style.configure("TEntry", fieldbackground=colors["field"], foreground=colors["fg"],
                              insertcolor=colors["fg"], bordercolor=colors["border"])
-        self.style.configure("Horizontal.TScale", background=colors["bg"], troughcolor=colors["trough"],
+        self.style.configure("Horizontal.TScale", background=colors["card"], troughcolor=colors["trough"],
                              sliderthickness=16)
         self.style.configure("TSeparator", background=colors["border"])
         self.root.option_add("*TCombobox*Listbox.font", SELECT_FONT)
         self.root.option_add("*TCombobox*Listbox.background", colors["field"])
         self.root.option_add("*TCombobox*Listbox.foreground", colors["fg"])
         if hasattr(self, "cloud_note"):
-            self.cloud_note.configure(background=colors["bg"], foreground=colors["muted"], font=("Segoe UI", 10))
+            self.cloud_note.configure(background=colors["card"], foreground=colors["muted"], font=("Segoe UI", 10))
             self.hint_label.configure(background=colors["bg"], foreground=colors["fg"])
             self._engine_changed_style_only()
 
@@ -328,8 +348,8 @@ class SettingsWindow:
         except (TypeError, ValueError):
             return fallback
 
-    def _row_label(self, row: int, title: str) -> None:
-        ttk.Label(self.frame, text=title).grid(row=row, column=0, sticky="w", padx=(0, 18), pady=5)
+    def _row_label(self, row: int, title: str, parent=None) -> None:
+        ttk.Label(parent or self.frame, text=title, style="Card.TLabel" if parent else "TLabel").grid(row=row, column=0, sticky="w", padx=(0, 12), pady=4)
 
     def _engine_changed(self) -> None:
         engine = ENGINE_CODES.get(self.engine.get(), self.engine.get())
