@@ -165,7 +165,7 @@ class Runtime:
     def _handle_webview_request(self, request: dict[str, object]) -> dict[str, object]:
         action = str(request.get("action", ""))
         if action == "get_state":
-            allowed = {"APP_THEME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+            allowed = {"APP_THEME", "UI_ACCENT", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS"}
             from updates import CURRENT_VERSION
             from settings_gui import autostart_path
@@ -181,7 +181,7 @@ class Runtime:
             error = self.apply_settings({str(key): str(value) for key, value in values.items()})
             if error:
                 return {"error": error}
-            allowed = {"APP_THEME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+            allowed = {"APP_THEME", "UI_ACCENT", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS"}
             return {"settings": {key: value for key, value in self.current_settings().items() if key in allowed}}
         if action == "test_voice":
@@ -194,6 +194,15 @@ class Runtime:
             if not finished.wait(90):
                 return {"error": "Тест голоса не завершился за отведённое время."}
             return result
+        if action == "set_hotkey_capture":
+            if bool(request.get("enabled")):
+                self.pause_hotkey()
+            else:
+                self.resume_hotkey()
+            return {"ok": True}
+        if action == "set_native_theme":
+            from settings_webview import SettingsApi
+            return {"ok": SettingsApi().set_native_theme(str(request.get("theme", "dark")), str(request.get("accent", "#FF8A00")))}
         if action == "begin_update":
             if not self.speech.PORTABLE:
                 return {"error": "Эта сборка не поддерживает автоматическую установку обновлений."}

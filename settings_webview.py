@@ -5,6 +5,7 @@ import asyncio
 import ctypes
 import os
 import platform
+import re
 import subprocess
 import sys
 import threading
@@ -24,6 +25,7 @@ def frontend_path() -> Path:
 
 def defaults(system: str) -> dict[str, str]:
     return {"APP_THEME": "system", "TTS_ENGINE": "macos" if system == "Darwin" else "piper",
+            "UI_ACCENT": "#FF8A00", "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
             "MPV_PLAYBACK_SPEED": "1.35", "PIPER_VOLUME": "1.0", "MPV_PLAYBACK_VOLUME": "100",
             "HOTKEY": "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape",
             "HOTKEY_SUPPRESS": "true", "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "WINDOWS_TTS_VOICE": "",
@@ -90,7 +92,12 @@ class SettingsApi:
         engine, voice = str(values.get("engine", "piper")), str(values.get("voice", ""))
         speed = max(.5, min(2.5, float(values.get("speed", 1.35))))
         volume = max(0, min(100, int(float(values.get("volume", 100)))))
-        result = {"APP_THEME": str(values.get("theme", "system")), "TTS_ENGINE": engine,
+        accent = str(values.get("accent", "#FF8A00"))
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): accent = "#FF8A00"
+        sound_volume = max(0, min(1, float(values.get("sound_volume", .5))))
+        result = {"APP_THEME": str(values.get("theme", "system")), "UI_ACCENT": accent.upper(),
+                  "UI_SOUNDS": str(values.get("sounds") is True).lower(),
+                  "UI_SOUND_VOLUME": f"{sound_volume:.2f}", "TTS_ENGINE": engine,
                   "MPV_PLAYBACK_SPEED": f"{speed:.2f}", "EDGE_TTS_RATE": f"{round((speed-1)*100):+d}%",
                   "AUTOSTART": str(values.get("autostart") is True).lower(),
                   "HOTKEY": str(values.get("hotkey", "alt+esc"))}
@@ -111,6 +118,30 @@ class SettingsApi:
         elif engine == "windows": result["WINDOWS_TTS_VOICE"] = voice
         elif engine == "macos": result["MACOS_TTS_VOICE"] = voice
         return result
+
+    def set_native_theme(self, theme: str, accent: str = "#FF8A00") -> bool:
+        """Synchronize Windows' native caption with the in-window appearance."""
+        if self.system != "Windows": return False
+        try:
+            hwnd = ctypes.windll.user32.FindWindowW(None, "M4Speech — Настройки")
+            if not hwnd: return False
+            dark = 1 if theme == "dark" else 0
+            dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+            for attribute in (20, 19):
+                value = ctypes.c_int(dark)
+                if dwm(hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value)) == 0: break
+            if re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
+                rgb = bytes.fromhex(accent[1:])
+                color = ctypes.c_uint(rgb[0] | (rgb[1] << 8) | (rgb[2] << 16))
+                dwm(hwnd, 35, ctypes.byref(color), ctypes.sizeof(color))
+            ctypes.windll.user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100)
+            return True
+        except Exception:
+            return False
+
+    def set_hotkey_capture(self, enabled: bool) -> bool:
+        if self.system != "Windows" or not self.pipe_name: return False
+        return bool(self._parent({"action": "set_hotkey_capture", "enabled": bool(enabled)}).get("ok"))
 
     def apply_settings(self, values: dict[str, Any]) -> dict[str, Any]:
         normalized = self._normalize(values, self.system)
