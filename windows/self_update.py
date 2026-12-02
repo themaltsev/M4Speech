@@ -22,8 +22,11 @@ $backup = $target + '.m4speech-previous-' + $suffix
 $stage = $target + '.m4speech-' + $suffix + '.new'
 $replaced = $false
 try {
-    $running = Get-Process -Id ([int]$payload.parentPid) -ErrorAction SilentlyContinue
-    if ($running -and -not $running.WaitForExit(120000)) { throw 'Программа не завершилась за 2 минуты.' }
+    $processIds = @([int]$payload.parentPid) + @($payload.waitPids | ForEach-Object { [int]$_ })
+    foreach ($processId in ($processIds | Select-Object -Unique)) {
+        $running = Get-Process -Id $processId -ErrorAction SilentlyContinue
+        if ($running -and -not $running.WaitForExit(120000)) { throw 'Окно приложения не завершилось за 2 минуты.' }
+    }
 
     Copy-Item -LiteralPath $download -Destination $stage -Force
     $actual = (Get-FileHash -LiteralPath $stage -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -77,7 +80,8 @@ try {
 '''
 
 
-def launch_replacement(downloaded_exe: Path, target_exe: Path, expected_sha256: str) -> None:
+def launch_replacement(downloaded_exe: Path, target_exe: Path, expected_sha256: str,
+                       *, wait_pids: list[int] | None = None) -> None:
     """Start PowerShell, then let the current app exit before atomic replacement."""
     download = Path(downloaded_exe).resolve(strict=True)
     target = Path(target_exe).resolve()
@@ -94,6 +98,7 @@ def launch_replacement(downloaded_exe: Path, target_exe: Path, expected_sha256: 
         "download": str(download),
         "sha256": expected,
         "parentPid": os.getpid(),
+        "waitPids": [int(pid) for pid in (wait_pids or []) if int(pid) > 0],
     }
     encoded_payload = base64.b64encode(
         json.dumps(payload, ensure_ascii=False).encode("utf-8")

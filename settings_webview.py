@@ -1,0 +1,237 @@
+"""M4Speech's cross-platform WebView settings frontend and native API."""
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import os
+import platform
+import subprocess
+import sys
+import threading
+import webbrowser
+from multiprocessing.connection import Client
+from pathlib import Path
+from typing import Any
+
+from updates import CURRENT_VERSION, RELEASES_PAGE, check_latest_release, download_windows_update
+
+ROOT = Path(__file__).resolve().parent
+
+
+def frontend_path() -> Path:
+    return Path(getattr(sys, "_MEIPASS", ROOT)) / "frontend" / "index.html"
+
+
+def defaults(system: str) -> dict[str, str]:
+    return {"APP_THEME": "system", "TTS_ENGINE": "macos" if system == "Darwin" else "piper",
+            "MPV_PLAYBACK_SPEED": "1.35", "PIPER_VOLUME": "1.0", "MPV_PLAYBACK_VOLUME": "100",
+            "HOTKEY": "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape",
+            "HOTKEY_SUPPRESS": "true", "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "WINDOWS_TTS_VOICE": "",
+            "MACOS_TTS_VOICE": "", "PIPER_MODEL": ""}
+
+
+class SettingsApi:
+    def __init__(self, pipe_name: str | None = None):
+        self.system, self.pipe_name, self.window = platform.system(), pipe_name, None
+        self.update_state: dict[str, Any] = {"percent": 0, "message": "", "done": False, "error": ""}
+        self.update_lock = threading.Lock()
+
+    def _parent(self, request: dict[str, Any]) -> dict[str, Any]:
+        if not self.pipe_name:
+            raise RuntimeError("Не найдено активное приложение M4Speech.")
+        with Client(self.pipe_name, family="AF_PIPE") as connection:
+            connection.send({"m4speech_webview": request})
+            response = connection.recv()
+        if not isinstance(response, dict):
+            raise RuntimeError("Приложение вернуло некорректный ответ.")
+        if response.get("error"):
+            raise RuntimeError(str(response["error"]))
+        return response
+
+    def get_state(self) -> dict[str, Any]:
+        if self.system == "Windows":
+            return self._parent({"action": "get_state"})
+        from settings_gui import autostart_path, config_path, current_values
+        config = defaults(self.system)
+        config.update(current_values(config_path()))
+        if not config.get("PIPER_MODEL"):
+            config["PIPER_MODEL"] = str(ROOT / "models" / "ru_RU-irina-medium.onnx")
+        return {"platform": self.system, "version": CURRENT_VERSION, "settings": config,
+                "engine_options": ["piper", "edge", "macos"] if self.system == "Darwin" else ["piper", "edge"],
+                "autostart": autostart_path().exists(), "status": "Приложение готово", "startup_warning": "",
+                "capabilities": {"self_update": False, "test_voice": False}}
+
+    def get_voices(self, engine: str) -> dict[str, str]:
+        if engine == "edge":
+            import edge_tts
+            return {v["ShortName"]: v["ShortName"] for v in asyncio.run(edge_tts.list_voices())
+                    if v.get("Locale", "").lower().startswith("ru-")}
+        if self.system == "Windows":
+            import windows.speech as speech
+            return speech.piper_models() if engine == "piper" else speech.windows_voices() if engine == "windows" else {}
+        if engine == "macos" and self.system == "Darwin":
+            from macos.speech import macos_voices
+            return {"Системный голос": "", **macos_voices()}
+        if engine == "piper":
+            from settings_gui import config_path, current_values
+            configured = current_values(config_path()).get("PIPER_MODEL", "")
+            candidates = list((ROOT / "models").glob("*.onnx"))
+            if configured:
+                path = Path(configured).expanduser()
+                if not path.is_absolute(): path = ROOT / path
+                if path.is_file() and path not in candidates: candidates.insert(0, path)
+            result = {p.stem.replace("_", " "): str(p) for p in candidates}
+            if configured and configured not in result.values(): result["Выбранная модель"] = configured
+            return result
+        return {}
+
+    @staticmethod
+    def _normalize(values: dict[str, Any], system: str) -> dict[str, str]:
+        engine, voice = str(values.get("engine", "piper")), str(values.get("voice", ""))
+        speed = max(.5, min(2.5, float(values.get("speed", 1.35))))
+        volume = max(0, min(100, int(float(values.get("volume", 100)))))
+        result = {"APP_THEME": str(values.get("theme", "system")), "TTS_ENGINE": engine,
+                  "MPV_PLAYBACK_SPEED": f"{speed:.2f}", "EDGE_TTS_RATE": f"{round((speed-1)*100):+d}%",
+                  "AUTOSTART": str(values.get("autostart") is True).lower(),
+                  "HOTKEY": str(values.get("hotkey", "alt+esc"))}
+        if system == "Windows":
+            result.update(MPV_PLAYBACK_VOLUME=str(volume), PIPER_VOLUME=f"{volume / 100:.2f}",
+                          HOTKEY_SUPPRESS=str(values.get("suppress") is True).lower())
+        if engine == "piper":
+            if system == "Windows" and getattr(sys, "frozen", False):
+                try:
+                    model_path = Path(voice).resolve()
+                    bundled_models = (Path(sys._MEIPASS) / "models").resolve()
+                    if model_path.parent == bundled_models:
+                        voice = f"models\\{model_path.name}"
+                except (OSError, TypeError, ValueError):
+                    pass
+            result["PIPER_MODEL"] = voice
+        elif engine == "edge": result["EDGE_TTS_VOICE"] = voice
+        elif engine == "windows": result["WINDOWS_TTS_VOICE"] = voice
+        elif engine == "macos": result["MACOS_TTS_VOICE"] = voice
+        return result
+
+    def apply_settings(self, values: dict[str, Any]) -> dict[str, Any]:
+        normalized = self._normalize(values, self.system)
+        if self.system == "Windows":
+            return self._parent({"action": "apply_settings", "values": normalized})
+        from settings_gui import autostart_path, config_path, current_values, set_autostart
+        path, merged = config_path(), current_values(config_path())
+        old_hotkey = merged.get("HOTKEY", defaults(self.system)["HOTKEY"])
+        merged.update({k:v for k,v in normalized.items() if k != "AUTOSTART"})
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(path.suffix + ".tmp")
+        temp.write_text("# Настройки M4Speech\n" + "".join(f"{k}={v}\n" for k,v in merged.items()), encoding="utf-8")
+        temp.replace(path)
+        set_autostart(values.get("autostart") is True)
+        if self.system == "Linux" and values.get("hotkey"):
+            from settings_gui import apply_linux_hotkey
+            apply_linux_hotkey(str(values["hotkey"]))
+        return {"settings": merged, "autostart": autostart_path().exists(),
+                "restart_required": self.system == "Darwin" and old_hotkey != values.get("hotkey", old_hotkey)}
+
+    def test_voice(self) -> dict[str, Any]:
+        return self._parent({"action": "test_voice"}) if self.system == "Windows" else {
+            "ok": False, "message": "Проверка голоса доступна в Windows."}
+
+    def check_updates(self) -> dict[str, Any]:
+        release = check_latest_release()
+        result = {"current": str(release["current"]), "latest": str(release["latest"]),
+                  "available": bool(release["available"]), "url": str(release.get("url") or RELEASES_PAGE),
+                  "size": int(release.get("windows_asset_size", 0) or 0),
+                  "can_install": self.system == "Windows" and bool(release.get("windows_asset_url") and release.get("windows_asset_digest"))}
+        self.update_state["release"] = release
+        return result
+
+    def open_release(self, url: str) -> bool:
+        return webbrowser.open(url or RELEASES_PAGE)
+
+    def start_update(self) -> dict[str, bool]:
+        release = self.update_state.get("release")
+        if self.system != "Windows" or not self.pipe_name or not release:
+            raise RuntimeError("Сначала проверь доступность обновления.")
+        if self.update_state.get("running"): return {"started": True}
+        with self.update_lock:
+            self.update_state = {"percent": 0, "message": "Подготовка загрузки…", "done": False,
+                                 "error": "", "running": True, "release": release}
+        threading.Thread(target=self._download_update, daemon=True).start()
+        return {"started": True}
+
+    def _download_update(self) -> None:
+        try:
+            release = self.update_state["release"]
+            path = download_windows_update(release, self._progress)
+            digest = str(release["windows_asset_digest"]).partition(":")[2]
+            self.update_state.update(percent=100, message="Файл проверен. Перезапускаю приложение…")
+            self._parent({"action": "begin_update", "download": str(path), "sha256": digest, "child_pid": os.getpid()})
+            self.update_state["done"] = True
+        except Exception as error:
+            self.update_state.update(error=str(error), message="Не удалось установить обновление", done=True)
+        finally:
+            self.update_state["running"] = False
+
+    def _progress(self, percent: int) -> None:
+        with self.update_lock:
+            self.update_state.update(percent=int(percent), message=f"Загрузка обновления… {int(percent)}%")
+
+    def update_status(self) -> dict[str, Any]:
+        with self.update_lock:
+            return {k:v for k,v in self.update_state.items() if k not in {"release", "running"}}
+
+    def close_for_update(self) -> bool:
+        if self.window: threading.Timer(.2, self.window.destroy).start()
+        return True
+
+
+class WindowsSettingsController:
+    """Launch settings in a helper WebView while the main process owns tray state."""
+    def __init__(self, pipe_name: str):
+        self.pipe_name, self.process, self.updating = pipe_name, None, False
+
+    def show(self) -> None:
+        if self.process and self.process.poll() is None: return
+        if getattr(sys, "frozen", False): command = [sys.executable, "--settings-webview", self.pipe_name]
+        else: command = [sys.executable, str(ROOT / "settings_webview.py"), "--windows", self.pipe_name]
+        self.process = subprocess.Popen(command, cwd=str(ROOT), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    def hide(self) -> None:
+        if self.process and self.process.poll() is None: self.process.terminate()
+
+    def close(self) -> None:
+        if not self.updating: self.hide()
+
+
+def run_settings_webview(pipe_name: str | None = None) -> None:
+    try:
+        import webview
+        api = SettingsApi(pipe_name)
+        assets = Path(getattr(sys, "_MEIPASS", ROOT)) / "resources"
+        api.window = webview.create_window("M4Speech — Настройки", frontend_path().as_uri(), js_api=api,
+                                           width=1060, height=850, min_size=(760, 620), resizable=True)
+        if os.name == "nt": webview.start(debug=False, gui="edgechromium")
+        elif sys.platform.startswith("linux"): webview.start(debug=False, gui="gtk", icon=str(assets / "m4-speech.png"))
+        else: webview.start(debug=False)
+    except Exception as error:
+        message = "Не удалось открыть окно настроек M4Speech."
+        if os.name == "nt":
+            message += "\nПроверь, что установлен Microsoft Edge WebView2 Runtime."
+            try:
+                ctypes.windll.user32.MessageBoxW(None, message, "M4Speech", 0x10)
+            except Exception:
+                pass
+        else:
+            print(f"{message} {error}", file=sys.stderr)
+        raise
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if args and args[0] == "--windows" and len(args) == 2:
+        run_settings_webview(args[1])
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

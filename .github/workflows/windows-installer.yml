@@ -55,9 +55,11 @@ jobs:
           --icon resources/m4-speech.ico
           --paths .
           --collect-all edge_tts --collect-all piper --collect-all onnxruntime
+          --collect-all webview
           --collect-all av --collect-all pygame --collect-all pystray --collect-all PIL
           --collect-all pywinauto --collect-all comtypes
           --add-data "resources/m4-speech.png;resources" --add-data "resources/m4-speech-playing.png;resources"
+          --add-data "frontend;frontend"
           --add-data "resources/speech-preparing.svg;resources"
           --add-data "resources/speech-playing.svg;resources"
           --add-data "resources/speech-cancelled.svg;resources"
@@ -72,7 +74,7 @@ jobs:
           --add-data "dist/models/ru_RU-ruslan-medium.onnx;models"
           --add-data "dist/models/ru_RU-ruslan-medium.onnx.json;models"
           --hidden-import keyboard --hidden-import tkinter --hidden-import tkinter.ttk
-          --hidden-import windows.app --hidden-import windows.gui --hidden-import windows.hotkeys
+          --hidden-import settings_webview --hidden-import windows.app --hidden-import windows.gui --hidden-import windows.hotkeys
           --hidden-import windows.tray_overlay
           --hidden-import updates
           --hidden-import windows.processes --hidden-import windows.clipboard --hidden-import windows.cues

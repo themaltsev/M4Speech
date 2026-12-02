@@ -441,6 +441,10 @@ def tray() -> None:
 
 def main() -> int:
     args = sys.argv[1:]
+    if args and args[0] == "--settings-webview" and len(args) == 2:
+        from settings_webview import run_settings_webview
+        run_settings_webview(args[1])
+        return 0
     if not args or args in (["--settings"], ["settings"], ["--background"], ["tray"]):
         from windows.app import run_application
         return run_application(

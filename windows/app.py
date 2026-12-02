@@ -1,4 +1,4 @@
-"""Single-instance Windows UI runtime with a Tk-owned command loop."""
+"""Single-instance Windows speech runtime with Tk tray and WebView settings."""
 from __future__ import annotations
 
 import asyncio
@@ -16,7 +16,7 @@ import time
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
 
-from windows.gui import SettingsWindow
+from settings_webview import WindowsSettingsController
 from windows.hotkeys import HotkeyManager
 
 ERROR_ALREADY_EXISTS = 183
@@ -148,7 +148,9 @@ class Runtime:
                 conn = self.listener.accept()
                 try:
                     command = conn.recv()
-                    if command in {"settings", "background", "quit"}:
+                    if isinstance(command, dict) and isinstance(command.get("m4speech_webview"), dict):
+                        conn.send(self._handle_webview_request(command["m4speech_webview"]))
+                    elif isinstance(command, str) and command in {"settings", "background", "quit"}:
                         self.commands.put((command, None))
                         conn.send("ok")
                     else:
@@ -159,6 +161,56 @@ class Runtime:
                 if not self.stop_server.is_set():
                     self.log.exception("IPC listener failed")
                 return
+
+    def _handle_webview_request(self, request: dict[str, object]) -> dict[str, object]:
+        action = str(request.get("action", ""))
+        if action == "get_state":
+            allowed = {"APP_THEME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+                       "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS"}
+            from updates import CURRENT_VERSION
+            from settings_gui import autostart_path
+            settings = {key: value for key, value in self.current_settings().items() if key in allowed}
+            return {"platform": "Windows", "version": CURRENT_VERSION, "settings": settings,
+                    "engine_options": ["piper", "edge", "windows"], "autostart": autostart_path().exists(),
+                    "status": self.status_text(), "startup_warning": self.startup_warning,
+                    "capabilities": {"self_update": bool(self.speech.PORTABLE), "test_voice": True}}
+        if action == "apply_settings":
+            values = request.get("values")
+            if not isinstance(values, dict):
+                return {"error": "Некорректные данные настроек."}
+            error = self.apply_settings({str(key): str(value) for key, value in values.items()})
+            if error:
+                return {"error": error}
+            allowed = {"APP_THEME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+                       "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS"}
+            return {"settings": {key: value for key, value in self.current_settings().items() if key in allowed}}
+        if action == "test_voice":
+            finished = threading.Event()
+            result: dict[str, object] = {}
+            def complete(ok: bool, message: str) -> None:
+                result.update(ok=ok, message=message)
+                finished.set()
+            self.test_voice(complete)
+            if not finished.wait(90):
+                return {"error": "Тест голоса не завершился за отведённое время."}
+            return result
+        if action == "begin_update":
+            if not self.speech.PORTABLE:
+                return {"error": "Эта сборка не поддерживает автоматическую установку обновлений."}
+            child_pid = int(request.get("child_pid", 0) or 0)
+            if not self.window or not self.window.process or child_pid != self.window.process.pid:
+                return {"error": "Окно настроек обновилось или было закрыто. Повтори попытку."}
+            try:
+                from windows.self_update import launch_replacement
+                self.window.updating = True
+                launch_replacement(Path(str(request.get("download", ""))), Path(sys.executable),
+                                   str(request.get("sha256", "")), wait_pids=[child_pid])
+            except Exception as exc:
+                self.window.updating = False
+                return {"error": str(exc)}
+            self.commands.put(("quit_after_update", None))
+            return {"ok": True}
+        return {"error": "Неизвестный запрос интерфейса."}
 
     def _make_tray(self) -> None:
         import pystray
@@ -497,6 +549,8 @@ class Runtime:
                     callback(ok, message)
                 elif command == "tray_error":
                     self.show()
+                elif command == "quit_after_update":
+                    self.root.after(500, lambda: self.commands.put(("quit", None)))
                 elif command == "quit":
                     self.close()
                     return
@@ -603,6 +657,8 @@ class Runtime:
     def close(self) -> None:
         self.closing = True
         try:
+            if self.window:
+                self.window.close()
             self.hotkey.close()
             self.speech.stop_speech()
             if self.activity_overlay:
@@ -631,14 +687,14 @@ class Runtime:
         self.root.report_callback_exception = lambda typ, value, tb: self.log.error(
             "GUI callback failed", exc_info=(typ, value, tb)
         )
-        self.window = SettingsWindow(self.root, self)
-        self.root.protocol("WM_DELETE_WINDOW", self.hide)
-        if self.hidden:
-            self.root.withdraw()
+        self.window = WindowsSettingsController(self.pipe_name)
+        self.root.withdraw()
         self._make_tray()
         threading.Thread(target=self._serve_ipc, name="m4tts-ipc", daemon=True).start()
         self.root.after(60, self._dispatch)
         self.root.after(50, self._refresh_tray)
+        if not self.hidden:
+            self.show()
         try:
             self.root.mainloop()
         except Exception as exc:

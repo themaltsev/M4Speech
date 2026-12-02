@@ -35,7 +35,7 @@ Section: sound
 Priority: optional
 Architecture: all
 Maintainer: M4Speech <noreply@github.com>
-Depends: bash, coreutils, curl, gir1.2-ayatanaappindicator3-0.1, gir1.2-gtk-3.0, gnome-session-canberra, libcanberra-gtk3-module, libnotify-bin, mpv, python3, python3-gi, python3-tk, python3-venv, sudo, util-linux, wl-clipboard, xclip, x-terminal-emulator, yaru-theme-sound
+Depends: bash, coreutils, curl, gir1.2-ayatanaappindicator3-0.1, gir1.2-gtk-3.0, gnome-session-canberra, libcanberra-gtk3-module, libnotify-bin, mpv, python3, python3-gi, python3-tk, python3-venv, python3-webview, sudo, util-linux, wl-clipboard, xclip, x-terminal-emulator, yaru-theme-sound
 Description: Text-to-speech applet for Ubuntu GNOME
  M4Speech reads selected text using a global keyboard shortcut and provides
  a GNOME top-panel indicator. Launch M4Speech from the application menu after

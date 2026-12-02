@@ -36,6 +36,7 @@ if (( install_system_packages )); then
     python3-venv \
     python3-gi \
     python3-tk \
+    python3-webview \
     wl-clipboard \
     xclip \
     yaru-theme-sound
@@ -47,6 +48,9 @@ chmod 0755 "$repo_dir/linux-gnome/bin/speak-tray"
 if [[ ! -x "$repo_dir/.venv/bin/python" ]]; then
   python3 -m venv "$repo_dir/.venv"
 fi
+# GTK/WebKit bindings such as gi come from Ubuntu's system packages. Expose
+# them to the app venv while keeping pip-installed app dependencies isolated.
+sed -i 's/^include-system-site-packages = .*/include-system-site-packages = true/' "$repo_dir/.venv/pyvenv.cfg"
 "$repo_dir/.venv/bin/python" -m pip install -r "$repo_dir/requirements-piper.txt" -r "$repo_dir/requirements-edge.txt"
 
 "$repo_dir/.venv/bin/python" "$repo_dir/scripts/download_voice.py" "$model_dir"
@@ -124,7 +128,7 @@ cat > "$applications_dir/selected-text-speech-settings.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=M4Speech — Настройки
-Exec=/usr/bin/python3 $repo_dir/settings_gui.py
+Exec=$repo_dir/.venv/bin/python $repo_dir/settings_gui.py
 Icon=preferences-system
 Terminal=false
 Categories=Utility;Accessibility;
