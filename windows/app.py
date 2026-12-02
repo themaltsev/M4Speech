@@ -483,6 +483,12 @@ class Runtime:
                 elif command == "update_result":
                     window, result, error = payload
                     window.finish_update_check(result, error)
+                elif command == "update_progress":
+                    window, percent = payload
+                    window.update_progress(percent)
+                elif command == "update_downloaded":
+                    window, path, result, error = payload
+                    window.finish_update_download(path, result, error)
                 elif command == "voices_result":
                     callback, voices = payload
                     callback(voices)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import math
 import platform
 import subprocess
 import sys
@@ -15,6 +16,43 @@ from tkinter import messagebox, ttk
 from updates import CURRENT_VERSION, check_latest_release, RELEASES_PAGE
 
 APP = "selected-text-speech"
+
+
+class CardPanel(tk.Frame):
+    """Rounded solid-fallback surface shared by the Linux and macOS settings."""
+
+    def __init__(self, master, *, height: int, padding=(14, 12)):
+        super().__init__(master, background="#eef0f4", borderwidth=0, highlightthickness=0, height=height)
+        self.background, self.surface, self.border = "#eef0f4", "#ffffff", "#d7d9df"
+        self.canvas = tk.Canvas(self, background=self.background, borderwidth=0, highlightthickness=0)
+        self.canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        self.content = ttk.Frame(self, style="Card.TFrame", padding=padding)
+        self.content.place(x=6, y=6, relwidth=1, relheight=1, width=-12, height=-12)
+        self.bind("<Configure>", self._draw, add=True)
+        self._draw()
+
+    def columnconfigure(self, index, **options):
+        self.content.columnconfigure(index, **options)
+
+    def set_palette(self, background: str, surface: str, border: str) -> None:
+        self.background, self.surface, self.border = background, surface, border
+        self.configure(background=background)
+        self.canvas.configure(background=background)
+        self._draw()
+
+    def _draw(self, _event=None) -> None:
+        width, height = max(4, self.winfo_width()), max(4, self.winfo_height())
+        radius = min(18, width / 4, height / 4)
+        points = []
+        for cx, cy, start in ((radius, radius, 180), (width-radius, radius, 270),
+                              (width-radius, height-radius, 0), (radius, height-radius, 90)):
+            for step in range(7):
+                angle = math.radians(start + step * 15)
+                points.extend((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
+        self.canvas.delete("surface")
+        self.canvas.create_polygon(points, smooth=True, splinesteps=12, fill=self.surface,
+                                   outline=self.border, width=1.25, tags="surface")
+        self.canvas.tag_lower("surface")
 
 
 def config_path() -> Path:
@@ -152,17 +190,35 @@ def main() -> None:
     frame.columnconfigure((0, 1), weight=1, uniform="settings")
     header = ttk.Frame(frame)
     header.grid(row=0, column=0, columnspan=2, sticky="ew")
-    ttk.Label(header, text="M4Speech", style="Brand.TLabel", font=("TkDefaultFont", 25, "bold")).pack(anchor="w")
-    ttk.Label(header, text="ГОЛОСОВОЙ ПОМОЩНИК  ·  НАСТРОЙКИ", style="Eyebrow.TLabel").pack(anchor="w", pady=(2, 0))
+    header.columnconfigure(1, weight=1)
+    brand = ttk.Frame(header)
+    brand.grid(row=0, column=0, sticky="w")
+    try:
+        icon_path = Path(__file__).resolve().parent / "resources" / "m4-speech.png"
+        icon = tk.PhotoImage(file=str(icon_path))
+        icon = icon.subsample(max(1, round(icon.width() / 42)), max(1, round(icon.width() / 42)))
+        ttk.Label(brand, image=icon, style="Brand.TLabel").pack(side="left", padx=(0, 10))
+        root._brand_icon = icon
+    except (OSError, tk.TclError):
+        pass
+    brand_copy = ttk.Frame(brand)
+    brand_copy.pack(side="left")
+    ttk.Label(brand_copy, text="M4Speech", style="Brand.TLabel", font=("TkDefaultFont", 25, "bold")).pack(anchor="w")
+    ttk.Label(brand_copy, text="VOICE WORKSPACE", style="Eyebrow.TLabel").pack(anchor="w", pady=(1, 0))
+    ttk.Label(header, text="MAKE IT YOURS  ·  НАСТРОЙКИ", style="HeaderSubtitle.TLabel").grid(row=0, column=1, sticky="e")
     ttk.Label(frame, text=f"Версия {CURRENT_VERSION}   ·   {('macOS' if system == 'Darwin' else 'Ubuntu GNOME')}", style="Status.TLabel").grid(row=1, column=0, columnspan=2, sticky="w", pady=(10, 16))
-    voice_card = ttk.LabelFrame(frame, text="  ГОЛОС И ОФОРМЛЕНИЕ  ", style="Card.TLabelframe", padding=(16, 12))
+    voice_card = CardPanel(frame, height=190)
     voice_card.grid(row=2, column=0, sticky="nsew", padx=(0, 7), pady=(0, 12))
-    playback_card = ttk.LabelFrame(frame, text="  УПРАВЛЕНИЕ  ", style="Card.TLabelframe", padding=(16, 12))
+    playback_card = CardPanel(frame, height=160)
     playback_card.grid(row=2, column=1, sticky="nsew", padx=(7, 0), pady=(0, 12))
-    system_card = ttk.LabelFrame(frame, text="  СИСТЕМА И ОБНОВЛЕНИЯ  ", style="Card.TLabelframe", padding=(16, 12))
+    system_card = CardPanel(frame, height=110)
     system_card.grid(row=3, column=0, columnspan=2, sticky="ew")
     for card in (voice_card, playback_card, system_card):
         card.columnconfigure(1, weight=1)
+    panels = (voice_card, playback_card, system_card)
+    for card, title in ((voice_card, "ГОЛОС И ОФОРМЛЕНИЕ"), (playback_card, "УПРАВЛЕНИЕ"),
+                        (system_card, "СИСТЕМА И ОБНОВЛЕНИЯ")):
+        ttk.Label(card.content, text=title, style="CardEyebrow.TLabel").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 7))
 
     engine_codes = ("piper", "edge", "macos") if system == "Darwin" else ("piper", "edge")
     engine_labels = {
@@ -173,13 +229,13 @@ def main() -> None:
     engine_by_label = {engine_labels[code]: code for code in engine_codes}
     engine = tk.StringVar(value=engine_labels.get(values.get("TTS_ENGINE", "piper"), engine_labels["piper"]))
     hotkey = tk.StringVar(value=values.get("HOTKEY", "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape"))
-    ttk.Label(voice_card, text="Тема", style="Card.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 12), pady=5)
-    theme_box = ttk.Combobox(voice_card, textvariable=theme, values=tuple(theme_labels.values()), state="readonly", width=24)
-    theme_box.grid(row=0, column=1, sticky="ew", pady=5)
-    ttk.Label(voice_card, text="Движок озвучки", style="Card.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 12), pady=5)
+    ttk.Label(voice_card.content, text="Тема", style="Card.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 12), pady=4)
+    theme_box = ttk.Combobox(voice_card.content, textvariable=theme, values=tuple(theme_labels.values()), state="readonly", width=24)
+    theme_box.grid(row=1, column=1, sticky="ew", pady=4)
+    ttk.Label(voice_card.content, text="Движок озвучки", style="Card.TLabel").grid(row=2, column=0, sticky="w", padx=(0, 12), pady=4)
     engine_values = tuple(engine_by_label)
-    engine_box = ttk.Combobox(voice_card, textvariable=engine, values=engine_values, state="readonly", width=24)
-    engine_box.grid(row=1, column=1, sticky="ew", pady=5)
+    engine_box = ttk.Combobox(voice_card.content, textvariable=engine, values=engine_values, state="readonly", width=24)
+    engine_box.grid(row=2, column=1, sticky="ew", pady=4)
     voice = tk.StringVar()
     voice_map: dict[str, str] = {}
     voice_box = None
@@ -189,19 +245,19 @@ def main() -> None:
         voice_map = {"Системный голос": "", **macos_voices()}
         current_voice = values.get("MACOS_TTS_VOICE", "")
         voice.set(next((name for name, value in voice_map.items() if value == current_voice), "Системный голос"))
-        ttk.Label(voice_card, text="Голос macOS", style="Card.TLabel").grid(row=2, column=0, sticky="w", padx=(0, 12), pady=5)
-        voice_box = ttk.Combobox(voice_card, textvariable=voice, values=tuple(voice_map), state="readonly", width=24)
-        voice_box.grid(row=2, column=1, sticky="ew", pady=5)
-    ttk.Label(playback_card, text="Комбинация клавиш", style="Card.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 12), pady=5)
-    ttk.Entry(playback_card, textvariable=hotkey, width=27).grid(row=0, column=1, sticky="ew", pady=5)
+        ttk.Label(voice_card.content, text="Голос macOS", style="Card.TLabel").grid(row=3, column=0, sticky="w", padx=(0, 12), pady=4)
+        voice_box = ttk.Combobox(voice_card.content, textvariable=voice, values=tuple(voice_map), state="readonly", width=24)
+        voice_box.grid(row=3, column=1, sticky="ew", pady=4)
+    ttk.Label(playback_card.content, text="Комбинация клавиш", style="Card.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 12), pady=4)
+    ttk.Entry(playback_card.content, textvariable=hotkey, width=27).grid(row=1, column=1, sticky="ew", pady=4)
     speed = tk.StringVar(value=values.get("MPV_PLAYBACK_SPEED", "1.35"))
-    ttk.Label(playback_card, text="Скорость речи", style="Card.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 12), pady=5)
-    ttk.Entry(playback_card, textvariable=speed, width=27).grid(row=1, column=1, sticky="ew", pady=5)
+    ttk.Label(playback_card.content, text="Скорость речи", style="Card.TLabel").grid(row=2, column=0, sticky="w", padx=(0, 12), pady=4)
+    ttk.Entry(playback_card.content, textvariable=speed, width=27).grid(row=2, column=1, sticky="ew", pady=4)
     startup = tk.BooleanVar(value=enabled_at_startup())
     update_result: queue.Queue[tuple[dict[str, object] | None, str | None]] = queue.Queue()
     update_status = tk.StringVar(value=f"Версия {CURRENT_VERSION}")
-    ttk.Checkbutton(system_card, text="Запускать вместе с системой", variable=startup, style="Card.TCheckbutton").grid(row=0, column=0, sticky="w", pady=4)
-    ttk.Label(system_card, textvariable=update_status, style="Card.TLabel").grid(row=1, column=0, sticky="w", pady=(8, 0))
+    ttk.Checkbutton(system_card.content, text="Запускать вместе с системой", variable=startup, style="Card.TCheckbutton").grid(row=1, column=0, sticky="w", pady=4)
+    ttk.Label(system_card.content, textvariable=update_status, style="Card.TLabel").grid(row=2, column=0, sticky="w", pady=(4, 0))
 
     def apply_theme(_event=None) -> None:
         nonlocal theme_mode
@@ -220,28 +276,31 @@ def main() -> None:
             except (OSError, subprocess.SubprocessError):
                 effective = "light"
         if effective == "dark":
-            colors = {"bg": "#101014", "card": "#1c1c23", "field": "#2b2b34", "fg": "#f4f4f5", "muted": "#b5b5bf", "border": "#393941", "accent": "#ff8a00", "select": "#493018"}
+            colors = {"bg": "#101014", "card": "#1c1c23", "field": "#17171e", "fg": "#f4f4f5", "muted": "#b5b5bf", "border": "#303038", "control_border": "#45454e", "accent": "#ff8a00", "select": "#493018"}
         else:
-            colors = {"bg": "#eef0f4", "card": "#ffffff", "field": "#ffffff", "fg": "#191a22", "muted": "#4b4d59", "border": "#d7d9df", "accent": "#ff8a00", "select": "#ffe2c2"}
+            colors = {"bg": "#eef0f4", "card": "#ffffff", "field": "#ffffff", "fg": "#191a22", "muted": "#4b4d59", "border": "#d7d9df", "control_border": "#c6c8d0", "accent": "#ff8a00", "select": "#ffe2c2"}
         root.configure(background=colors["bg"])
         style.configure(".", background=colors["bg"], foreground=colors["fg"], fieldbackground=colors["field"], font=("TkDefaultFont", 11))
         style.configure("TFrame", background=colors["bg"])
+        style.configure("Card.TFrame", background=colors["card"], relief="flat", borderwidth=0)
         style.configure("TLabel", background=colors["bg"], foreground=colors["fg"])
         style.configure("Brand.TLabel", background=colors["bg"], foreground=colors["fg"])
         style.configure("Eyebrow.TLabel", background=colors["bg"], foreground=colors["accent"], font=("TkDefaultFont", 9, "bold"))
+        style.configure("HeaderSubtitle.TLabel", background=colors["bg"], foreground=colors["muted"], font=("TkDefaultFont", 9, "bold"))
         style.configure("Status.TLabel", background=colors["bg"], foreground=colors["accent"], font=("TkDefaultFont", 10, "bold"))
         style.configure("Card.TLabel", background=colors["card"], foreground=colors["fg"])
-        style.configure("Card.TLabelframe", background=colors["card"], bordercolor=colors["border"], relief="solid")
-        style.configure("Card.TLabelframe.Label", background=colors["card"], foreground=colors["accent"], font=("TkDefaultFont", 9, "bold"))
+        style.configure("CardEyebrow.TLabel", background=colors["card"], foreground=colors["accent"], font=("TkDefaultFont", 9, "bold"))
         style.configure("Card.TCheckbutton", background=colors["card"], foreground=colors["fg"], indicatorcolor=colors["field"], focuscolor=colors["accent"])
         style.map("Card.TCheckbutton", indicatorcolor=[("selected", colors["accent"])], background=[("active", colors["card"])])
-        style.configure("TEntry", fieldbackground=colors["field"], foreground=colors["fg"], insertcolor=colors["fg"], bordercolor=colors["border"], padding=(7, 6))
-        style.configure("TCombobox", fieldbackground=colors["field"], background=colors["field"], foreground=colors["fg"], arrowcolor=colors["fg"], bordercolor=colors["border"], padding=(7, 6))
+        style.configure("TEntry", fieldbackground=colors["field"], foreground=colors["fg"], insertcolor=colors["fg"], bordercolor=colors["control_border"], relief="flat", padding=(9, 7))
+        style.configure("TCombobox", fieldbackground=colors["field"], background=colors["field"], foreground=colors["fg"], arrowcolor=colors["accent"], bordercolor=colors["control_border"], relief="flat", padding=(9, 7))
         style.map("TCombobox", fieldbackground=[("readonly", colors["field"])], foreground=[("readonly", colors["fg"])], selectbackground=[("readonly", colors["select"])], selectforeground=[("readonly", colors["fg"])])
-        style.configure("TButton", background=colors["card"], foreground=colors["fg"], bordercolor=colors["border"], focuscolor=colors["accent"], padding=(11, 7))
+        style.configure("TButton", background=colors["card"], foreground=colors["fg"], bordercolor=colors["control_border"], focuscolor=colors["accent"], relief="flat", padding=(12, 7))
         style.map("TButton", background=[("active", colors["select"]), ("pressed", colors["select"])])
-        style.configure("Accent.TButton", background=colors["accent"], foreground="#191a22", bordercolor=colors["accent"], padding=(14, 7), font=("TkDefaultFont", 10, "bold"))
+        style.configure("Accent.TButton", background=colors["accent"], foreground="#191a22", bordercolor=colors["accent"], relief="flat", padding=(14, 8), font=("TkDefaultFont", 10, "bold"))
         style.map("Accent.TButton", background=[("active", "#ffb454"), ("pressed", "#e87900")])
+        for panel in panels:
+            panel.set_palette(colors["bg"], colors["card"], colors["border"])
         root.option_add("*TCombobox*Listbox.background", colors["field"])
         root.option_add("*TCombobox*Listbox.foreground", colors["fg"])
 
@@ -275,8 +334,8 @@ def main() -> None:
         threading.Thread(target=worker, name="m4speech-update-check", daemon=True).start()
         root.after(100, finish_update_check)
 
-    update_button = ttk.Button(system_card, text="Проверить обновления", command=check_updates)
-    update_button.grid(row=1, column=1, sticky="e", pady=(8, 0))
+    update_button = ttk.Button(system_card.content, text="Проверить обновления", command=check_updates)
+    update_button.grid(row=2, column=1, sticky="e", pady=(4, 0))
 
     def update_voice_state(_event=None) -> None:
         if voice_box is not None:

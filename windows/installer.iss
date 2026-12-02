@@ -1,5 +1,7 @@
 #define AppName "M4Speech"
-#define AppVersion "1.3.13"
+#ifndef AppVersion
+  #define AppVersion "1.3.15"
+#endif
 #define AppExe "M4SPEECH.exe"
 #define SourceExe "M4-TTS.exe"
 

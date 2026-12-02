@@ -88,7 +88,11 @@ jobs:
         shell: pwsh
         run: |
           $iscc = (Get-Command 'ISCC.exe' -ErrorAction Stop).Source
-          & $iscc 'windows/installer.iss'
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            $version = (Select-String -Path 'updates.py' -Pattern '^CURRENT_VERSION = "([0-9.]+)"').Matches.Groups[1].Value
+          }
+          & $iscc "/DAppVersion=$version" 'windows/installer.iss'
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
           if (-not (Test-Path 'dist/M4SPEECH-Setup.exe')) { throw 'Installer output is missing' }
       - name: Smoke-test installed Windows app
