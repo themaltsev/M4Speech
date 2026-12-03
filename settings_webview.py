@@ -143,6 +143,10 @@ class SettingsApi:
         if self.system != "Windows" or not self.pipe_name: return False
         return bool(self._parent({"action": "set_hotkey_capture", "enabled": bool(enabled)}).get("ok"))
 
+    def get_hotkey_capture(self) -> str:
+        if self.system != "Windows" or not self.pipe_name: return ""
+        return str(self._parent({"action": "get_hotkey_capture"}).get("hotkey") or "")
+
     def apply_settings(self, values: dict[str, Any]) -> dict[str, Any]:
         normalized = self._normalize(values, self.system)
         if self.system == "Windows":

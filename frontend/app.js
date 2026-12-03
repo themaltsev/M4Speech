@@ -122,8 +122,36 @@
   }
   function captureHotkey() {
     const button = $("#hotkey"); button.dataset.capturing = "true"; button.textContent = "Нажми сочетание…"; $("#capture-hint").textContent = "Нажми клавиши одновременно · Esc — отмена"; button.focus();
-    callApi("set_hotkey_capture", true).catch(error => showToast(error?.message || "Не удалось временно отключить текущий хоткей", true));
+    if (state.platform === "Windows") {
+      $("#capture-hint").textContent = "Подключаю системный захват клавиш…";
+      callApi("set_hotkey_capture", true).then(() => {
+        if (button.dataset.capturing !== "true") return;
+        $("#capture-hint").textContent = "Нажми сочетание одновременно · Esc — отмена";
+        void pollNativeHotkeyCapture();
+      }).catch(error => {
+        showToast(error?.message || "Не удалось подключить системный захват клавиш", true);
+        stopHotkeyCapture();
+      });
+    } else {
+      callApi("set_hotkey_capture", true).catch(error => showToast(error?.message || "Не удалось временно отключить текущий хоткей", true));
+    }
     clearTimeout(state.captureTimer); state.captureTimer = setTimeout(stopHotkeyCapture, 30000);
+  }
+  async function pollNativeHotkeyCapture() {
+    const button = $("#hotkey");
+    while (button.dataset.capturing === "true") {
+      try {
+        const hotkey = await callApi("get_hotkey_capture");
+        if (hotkey) {
+          button.dataset.value = hotkey; stopHotkeyCapture();
+          $("#capture-hint").textContent = "Новое сочетание"; markDirty(); return;
+        }
+      } catch (error) {
+        showToast(error?.message || "Не удалось получить сочетание клавиш", true);
+        stopHotkeyCapture(); return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 70));
+    }
   }
   function stopHotkeyCapture() {
     const button = $("#hotkey"); if (button.dataset.capturing !== "true") return;
@@ -136,6 +164,7 @@
     event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation();
     if (event.repeat) return;
     if (event.key === "Escape" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) { stopHotkeyCapture(); return; }
+    if (state.platform === "Windows") return;
     const parts = []; if (event.ctrlKey) parts.push("ctrl"); if (event.altKey) parts.push("alt"); if (event.shiftKey) parts.push("shift"); if (event.metaKey) parts.push(state.platform === "Darwin" ? "cmd" : "super");
     const key = event.key.toLowerCase(); if (["control","alt","shift","meta"].includes(key) || event.key === "Escape") return;
     const physical = event.code?.startsWith("Key") ? event.code.slice(3).toLowerCase() : event.code?.startsWith("Digit") ? event.code.slice(5) : "";

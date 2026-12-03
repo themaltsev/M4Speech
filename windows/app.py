@@ -196,10 +196,12 @@ class Runtime:
             return result
         if action == "set_hotkey_capture":
             if bool(request.get("enabled")):
-                self.pause_hotkey()
+                self.hotkey.begin_capture()
             else:
-                self.resume_hotkey()
+                self.hotkey.end_capture()
             return {"ok": True}
+        if action == "get_hotkey_capture":
+            return {"hotkey": self.hotkey.captured_spec()}
         if action == "set_native_theme":
             from settings_webview import SettingsApi
             return {"ok": SettingsApi().set_native_theme(str(request.get("theme", "dark")), str(request.get("accent", "#FF8A00")))}

@@ -78,6 +78,21 @@ def _virtual_key(key: str) -> int:
     raise ValueError(f"Не поддерживается клавиша: {key}")
 
 
+def _capture_key_name(vk: int) -> str | None:
+    for name, value in VK_NAMES.items():
+        if value == vk:
+            return name
+    if 0x41 <= vk <= 0x5A:
+        return chr(vk).lower()
+    if 0x30 <= vk <= 0x39:
+        return chr(vk)
+    if 0x70 <= vk <= 0x87:
+        return f"f{vk - 0x6F}"
+    if 0x60 <= vk <= 0x69:
+        return f"num {vk - 0x60}"
+    return None
+
+
 class HotkeyManager:
     """Use WH_KEYBOARD_LL to suppress only the configured terminal key."""
 
@@ -101,6 +116,8 @@ class HotkeyManager:
         self._required_mods: set[str] = set()
         self._suppress = True
         self._suspended = False
+        self._capture_active = False
+        self._captured_spec = ""
         self._pressed_vks: set[int] = set()
         self._pressed_mods: set[str] = set()
         self._active_vk = 0
@@ -200,6 +217,16 @@ class HotkeyManager:
                             self._pressed_mods = {VK_TO_MODIFIER[item] for item in self._pressed_vks}
                             return user32.CallNextHookEx(self._hook, code, message, data)
 
+                        if self._capture_active:
+                            if down and self._pressed_mods:
+                                key = _capture_key_name(vk)
+                                if key:
+                                    order = {"ctrl": 0, "alt": 1, "shift": 2, "windows": 3}
+                                    modifiers = sorted(self._pressed_mods, key=order.get)
+                                    self._captured_spec = "+".join([*modifiers, key])
+                                    self._capture_active = False
+                            return user32.CallNextHookEx(self._hook, code, message, data)
+
                         if vk != self._target_vk or not self._spec or self._suspended:
                             return user32.CallNextHookEx(self._hook, code, message, data)
                         if down:
@@ -277,12 +304,34 @@ class HotkeyManager:
     def suspend(self, suspended: bool) -> None:
         with self._lock:
             self._suspended = bool(suspended)
+            self._capture_active = False
+            self._captured_spec = ""
             self._pressed_vks.clear()
             self._pressed_mods.clear()
             self._active_vk = 0
             if self._release_event:
                 self._release_event.set()
                 self._release_event = None
+
+    def begin_capture(self) -> None:
+        self._ensure_hook()
+        with self._lock:
+            self._suspended = True
+            self._capture_active = True
+            self._captured_spec = ""
+            self._pressed_vks.clear()
+            self._pressed_mods.clear()
+            self._active_vk = 0
+            if self._release_event:
+                self._release_event.set()
+                self._release_event = None
+
+    def captured_spec(self) -> str:
+        with self._lock:
+            return self._captured_spec
+
+    def end_capture(self) -> None:
+        self.suspend(False)
 
     def close(self) -> None:
         with self._lock:
