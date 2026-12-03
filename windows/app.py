@@ -667,7 +667,8 @@ class Runtime:
         self.activity_overlay.set_indicator(
             indicator_icon(elapsed, (playing or finishing) and not cancelled, cancelled,
                            filament_level if (playing or finishing) and not cancelled else 0.0,
-                           self.activity_animation_time, scale_level), visible
+                           self.activity_animation_time, scale_level,
+                           accent=self.config.get("UI_ACCENT", "#FF8A00")), visible
         )
 
     def _refresh_tray(self) -> None:

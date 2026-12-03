@@ -22,16 +22,17 @@ def accent_color() -> str:
     return "#0078d7"
 
 
-def _indicator_color(playing: bool, cancelled: bool) -> str:
+def _indicator_color(playing: bool, cancelled: bool, accent: str | None = None) -> str:
     if playing:
-        return "#26d979"  # Green — voice is playing
+        return accent or "#26d979"  # Use the GUI accent while voice is playing.
     if cancelled:
         return "#ffd43b"  # Yellow — cancelled flash
     return "#ffd43b"      # Yellow — preparing (timer running)
 
 
-def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False, amplitude: float = 0.0) -> str:
-    color = _indicator_color(playing, cancelled)
+def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False,
+                  amplitude: float = 0.0, accent: str | None = None) -> str:
+    color = _indicator_color(playing, cancelled, accent)
     label = '' if cancelled else str(max(0, elapsed_seconds))
     size = 20 if len(label) <= 2 else 16 if len(label) == 3 else 12
     radius = 21.2 + max(0.0, min(1.0, amplitude)) * 4.0
@@ -43,7 +44,7 @@ def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bo
 
 def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False,
                    amplitude: float = 0.0, animation_time: float = 0.0,
-                   scale_level: float | None = None) -> Image.Image:
+                   scale_level: float | None = None, accent: str | None = None) -> Image.Image:
     """Render a compact cPush-derived orb; adapted from M4Desing/M4Proxy 974845d."""
     factor = 4
     size = 48 * factor
@@ -52,7 +53,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     drive = level ** 0.8
     scale_drive = level if scale_level is None else max(0.0, min(1.0, scale_level))
     phase = animation_time
-    color_hex = _indicator_color(playing, cancelled)
+    color_hex = _indicator_color(playing, cancelled, accent)
     color = tuple(int(color_hex[index:index + 2], 16) for index in (1, 3, 5))
 
     orb = Image.new('RGBA', (size, size))
