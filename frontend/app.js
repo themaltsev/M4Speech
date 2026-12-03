@@ -208,6 +208,25 @@
   document.addEventListener("click", event => { const button = event.target.closest("button"); if (!button || button.disabled || button.id === "sound-toggle") return; uiSounds.play(button.classList.contains("toggle") ? "toggle" : "tap"); }, true);
   function initializeWhenBridgeReady() {
     const bridge = api();
+    if (typeof bridge?.get_state !== "function" && typeof bridge?.getState !== "function") {
+      // WebView2 can expose the pywebview utility object before its Python
+      // method list arrives. Register the app's public API as a safe fallback.
+      const createApi = window.pywebview?._createApi;
+      if (typeof createApi === "function") createApi([
+        { func: "get_state", params: [] },
+        { func: "get_voices", params: ["engine"] },
+        { func: "set_native_theme", params: ["theme", "accent"] },
+        { func: "set_hotkey_capture", params: ["enabled"] },
+        { func: "get_hotkey_capture", params: [] },
+        { func: "apply_settings", params: ["values"] },
+        { func: "test_voice", params: [] },
+        { func: "check_updates", params: [] },
+        { func: "open_release", params: ["url"] },
+        { func: "start_update", params: [] },
+        { func: "update_status", params: [] },
+        { func: "close_for_update", params: [] },
+      ]);
+    }
     if (typeof bridge?.get_state !== "function" && typeof bridge?.getState !== "function") return false;
     if (!state.initializing) {
       state.initializing = true;
