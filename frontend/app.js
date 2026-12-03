@@ -176,6 +176,14 @@
   }
   function setToggle(id, value) { const node = $(id); node.setAttribute("aria-checked", String(Boolean(value))); }
   function markDirty() { state.dirty = true; $("#save-bar").hidden = false; }
+  const windowsVoiceLabels = {
+    "microsoft irina desktop - russian": "Ирина — русский",
+    "microsoft zira desktop - english (united states)": "Зира — английский (США)",
+  };
+  function voiceDisplayLabel(engine, label) {
+    if (engine !== "windows") return label;
+    return windowsVoiceLabels[label.trim().toLocaleLowerCase("en-US")] || label;
+  }
   function populateEngine(engine) {
     const choices = state.engineOptions || ["piper", "edge"];
     const select = $("#engine"); select.replaceChildren(...choices.map(value => new Option(engineLabels[value] || value, value)));
@@ -192,7 +200,7 @@
       const result = await callApi("get_voices", engine);
       state.voices[engine] = result || {};
       const select = $("#voice-select"); const options = Object.entries(result || {});
-      select.replaceChildren(...options.map(([label, value]) => new Option(label, value)));
+      select.replaceChildren(...options.map(([label, value]) => new Option(voiceDisplayLabel(engine, label), value)));
       const key = engine === "macos" ? "MACOS_TTS_VOICE" : engine === "edge" ? "EDGE_TTS_VOICE" : engine === "windows" ? "WINDOWS_TTS_VOICE" : "PIPER_MODEL";
       const current = state.values[key] || "";
       select.value = options.some(([, value]) => value === current) ? current : (options[0]?.[1] ?? "");
