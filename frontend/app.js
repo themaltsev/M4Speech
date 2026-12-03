@@ -18,6 +18,129 @@
     const node = $("#toast"); node.textContent = message; node.classList.toggle("error", error); node.classList.add("show");
     clearTimeout(state.toastTimer); state.toastTimer = setTimeout(() => node.classList.remove("show"), 3600);
   };
+  const customSelects = new WeakMap();
+  let customSelectId = 0;
+  function enhanceSelect(select) {
+    const wrapper = document.createElement("div"); wrapper.className = "m4-select-control";
+    select.before(wrapper); wrapper.append(select); select.classList.add("m4-select-native"); select.tabIndex = -1; select.setAttribute("aria-hidden", "true");
+    const button = document.createElement("button"); button.type = "button"; button.className = "m4-select";
+    button.setAttribute("role", "combobox"); button.setAttribute("aria-haspopup", "listbox"); button.setAttribute("aria-expanded", "false");
+    const label = document.createElement("span");
+    const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevron.setAttribute("width", "14"); chevron.setAttribute("height", "14"); chevron.setAttribute("viewBox", "0 0 16 16"); chevron.setAttribute("fill", "none"); chevron.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "m4 6 4 4 4-4"); path.setAttribute("stroke", "currentColor"); path.setAttribute("stroke-width", "1.6"); path.setAttribute("stroke-linecap", "round"); path.setAttribute("stroke-linejoin", "round");
+    chevron.append(path); button.append(label, chevron); wrapper.append(button);
+    const id = `m4-select-${++customSelectId}`;
+    let menu = null, active = -1, search = "", searchTime = 0;
+    const options = () => [...select.options];
+    const sync = () => {
+      const selected = select.selectedOptions[0]; label.textContent = selected?.textContent || "";
+      button.disabled = select.disabled; button.setAttribute("aria-label", `${select.getAttribute("aria-label") || "Выбор"}: ${label.textContent}`);
+      if (menu) renderOptions();
+      if (select.disabled || !options().length) close();
+    };
+    const scrollActive = () => {
+      if (!menu) return;
+      const item = menu.querySelector('[data-active="true"]');
+      if (!item) return;
+      const outer = menu.getBoundingClientRect(), inner = item.getBoundingClientRect();
+      if (inner.top < outer.top) menu.scrollTop += inner.top - outer.top - 4;
+      else if (inner.bottom > outer.bottom) menu.scrollTop += inner.bottom - outer.bottom + 4;
+    };
+    const updateActive = () => {
+      if (!menu) return;
+      [...menu.children].forEach((item, index) => {
+        item.dataset.active = String(index === active);
+        if (index === active) button.setAttribute("aria-activedescendant", `${id}-${index}`);
+      });
+      if (active < 0) button.removeAttribute("aria-activedescendant");
+      scrollActive();
+    };
+    const position = () => {
+      if (!menu) return;
+      const rect = button.getBoundingClientRect(), viewport = window.visualViewport;
+      const vw = viewport?.width ?? innerWidth, vh = viewport?.height ?? innerHeight;
+      const vx = viewport?.offsetLeft ?? 0, vy = viewport?.offsetTop ?? 0;
+      const width = Math.min(Math.max(rect.width, 192), Math.max(100, vw - 16));
+      const below = vy + vh - rect.bottom - 14, above = rect.top - vy - 14;
+      const up = below < Math.min(260, options().length * 38 + 12) && above > below;
+      const height = Math.max(48, Math.min(300, up ? above : below));
+      const style = getComputedStyle(button);
+      for (const name of ["--text", "--secondary", "--surface", "--control", "--border", "--accent", "--accent-rgb", "--accent-soft", "--accent-border", "--shadow", "--surface-edge"])
+        menu.style.setProperty(name, style.getPropertyValue(name));
+      menu.style.width = `${width}px`; menu.style.left = `${Math.max(vx + 8, Math.min(rect.left, vx + vw - width - 8))}px`;
+      menu.style.maxHeight = `${height}px`;
+      menu.style.top = up ? "auto" : `${rect.bottom + 6}px`; menu.style.bottom = up ? `${innerHeight - rect.top + 6}px` : "auto";
+    };
+    const outside = event => { if (!button.contains(event.target) && !menu?.contains(event.target)) close(); };
+    const onScroll = event => { if (!(event.target instanceof Node) || !menu?.contains(event.target)) close(); };
+    function renderOptions() {
+      if (!menu) return;
+      menu.replaceChildren(...options().map((option, index) => {
+        const item = document.createElement("div"); item.id = `${id}-${index}`; item.className = "m4-select-option";
+        item.setAttribute("role", "option"); item.setAttribute("aria-selected", String(option.value === select.value));
+        item.setAttribute("aria-disabled", String(option.disabled)); item.dataset.active = String(index === active);
+        const text = document.createElement("span"); text.textContent = option.textContent; item.append(text);
+        if (option.value === select.value) {
+          const check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          check.setAttribute("width", "15"); check.setAttribute("height", "15"); check.setAttribute("viewBox", "0 0 16 16"); check.setAttribute("fill", "none"); check.setAttribute("aria-hidden", "true");
+          const mark = document.createElementNS("http://www.w3.org/2000/svg", "path");
+          mark.setAttribute("d", "m3 8 3 3 7-7"); mark.setAttribute("stroke", "currentColor"); mark.setAttribute("stroke-width", "1.7"); mark.setAttribute("stroke-linecap", "round"); mark.setAttribute("stroke-linejoin", "round"); check.append(mark); item.append(check);
+        }
+        item.addEventListener("pointermove", () => { if (active !== index) { active = index; updateActive(); } });
+        item.addEventListener("pointerdown", event => event.preventDefault());
+        item.addEventListener("click", () => choose(index));
+        return item;
+      }));
+      position(); updateActive();
+    }
+    function close() {
+      if (!menu) return;
+      menu.remove(); menu = null; search = ""; button.classList.remove("m4-select--open");
+      button.setAttribute("aria-expanded", "false"); button.removeAttribute("aria-controls"); button.removeAttribute("aria-activedescendant");
+      document.removeEventListener("pointerdown", outside, true); document.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", close); window.visualViewport?.removeEventListener("resize", close);
+    }
+    function show() {
+      const list = options(); if (select.disabled || !list.length || menu) return;
+      active = Math.max(0, list.findIndex(option => option.value === select.value));
+      menu = document.createElement("div"); menu.id = id; menu.className = "m4-select-menu"; menu.setAttribute("role", "listbox");
+      menu.setAttribute("aria-label", select.getAttribute("aria-label") || "Выбор"); document.body.append(menu);
+      button.classList.add("m4-select--open"); button.setAttribute("aria-expanded", "true"); button.setAttribute("aria-controls", id);
+      renderOptions(); document.addEventListener("pointerdown", outside, true); document.addEventListener("scroll", onScroll, true);
+      window.addEventListener("resize", close); window.visualViewport?.addEventListener("resize", close);
+    }
+    function choose(index) {
+      const option = options()[index]; if (!option || option.disabled || select.disabled) { close(); return; }
+      select.value = option.value; sync(); close(); select.dispatchEvent(new Event("change", { bubbles: true }));
+      uiSounds.play("toggle"); button.focus({ preventScroll: true });
+    }
+    button.addEventListener("click", () => menu ? close() : show());
+    button.addEventListener("keydown", event => {
+      const list = options(); if (select.disabled || !list.length) return;
+      if (event.key === "Escape" && menu) { event.preventDefault(); event.stopPropagation(); close(); return; }
+      if (event.key === "Tab") { close(); return; }
+      if (["ArrowDown", "ArrowUp", "Home", "End", "Enter", " "].includes(event.key)) {
+        event.preventDefault();
+        if (!menu) { show(); if (event.key === "Home") active = 0; if (event.key === "End") active = list.length - 1; updateActive(); return; }
+        if (event.key === "Enter" || event.key === " ") { choose(active); return; }
+        active = event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : Math.max(0, Math.min(list.length - 1, active + (event.key === "ArrowDown" ? 1 : -1)));
+        updateActive(); return;
+      }
+      if (event.key.length === 1 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        if (!menu) show(); if (!menu) return; event.preventDefault();
+        const now = Date.now(); search = (now - searchTime > 650 ? "" : search) + event.key.toLocaleLowerCase(); searchTime = now;
+        const index = list.findIndex(option => option.textContent.toLocaleLowerCase().startsWith(search));
+        if (index >= 0) { active = index; updateActive(); }
+      }
+    });
+    select.addEventListener("change", sync); sync();
+    customSelects.set(select, { sync });
+  }
+  function syncCustomSelect(select) { customSelects.get(select)?.sync(); }
+  enhanceSelect($("#engine"));
+  enhanceSelect($("#voice-select"));
   const effectiveTheme = (mode) => mode === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode;
   function setTheme(mode) {
     const shell = $(".shell"); shell.dataset.theme = mode;
@@ -46,13 +169,14 @@
     const choices = state.engineOptions || ["piper", "edge"];
     const select = $("#engine"); select.replaceChildren(...choices.map(value => new Option(engineLabels[value] || value, value)));
     select.value = choices.includes(engine) ? engine : choices[0];
+    syncCustomSelect(select);
     $("#volume-row").hidden = state.platform !== "Windows";
     $("#controls").querySelector("#suppress").closest(".setting-row").hidden = state.platform !== "Windows";
     $("#voice-label").textContent = select.value === "macos" ? "Голос macOS" : "Голос";
     $("#cloud-note").hidden = select.value !== "edge";
   }
   async function loadVoices() {
-    const engine = $("#engine").value; $("#voice-select").disabled = true;
+    const engine = $("#engine").value; $("#voice-select").disabled = true; syncCustomSelect($("#voice-select"));
     try {
       const result = await callApi("get_voices", engine);
       state.voices[engine] = result || {};
@@ -62,9 +186,10 @@
       const current = state.values[key] || "";
       select.value = options.some(([, value]) => value === current) ? current : (options[0]?.[1] ?? "");
       if (!options.length) select.add(new Option(engine === "piper" ? "Модель пока не найдена" : "Нет доступных голосов", ""));
+      syncCustomSelect(select);
       $("#voice-help").textContent = engine === "piper" ? "Доступные локальные модели" : engine === "edge" ? "Русские голоса Edge TTS" : "Голоса, установленные в системе";
     } catch (error) { showToast(error?.message || "Не удалось загрузить список голосов", true); }
-    finally { $("#voice-select").disabled = false; }
+    finally { $("#voice-select").disabled = false; syncCustomSelect($("#voice-select")); }
   }
   function collect() {
     return {
@@ -205,7 +330,7 @@
     try { await callApi("start_update"); let done = false; while (!done) { await new Promise(resolve => setTimeout(resolve, 500)); const progress = await callApi("update_status"); $("#update-progress").style.width = `${progress.percent || 0}%`; $("#update-progress-number").textContent = `${progress.percent || 0}%`; $("#update-progress-label").textContent = progress.message || "Загрузка обновления…"; done = Boolean(progress.done); if (progress.error) throw new Error(progress.error); } $("#update-status").textContent = "Перезапуск M4Speech…"; await callApi("close_for_update"); }
     catch (error) { $("#update-status").textContent = "Обновление не установлено"; $("#check-updates").disabled = false; showToast(error?.message || "Не удалось установить обновление", true); }
   });
-  document.addEventListener("click", event => { const button = event.target.closest("button"); if (!button || button.disabled || button.id === "sound-toggle") return; uiSounds.play(button.classList.contains("toggle") ? "toggle" : "tap"); }, true);
+  document.addEventListener("click", event => { const button = event.target.closest("button"); if (!button || button.disabled || button.id === "sound-toggle" || button.classList.contains("m4-select")) return; uiSounds.play(button.classList.contains("toggle") ? "toggle" : "tap"); }, true);
   function initializeWhenBridgeReady() {
     const bridge = api();
     if (typeof bridge?.get_state !== "function" && typeof bridge?.getState !== "function") {
