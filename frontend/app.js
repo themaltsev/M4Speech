@@ -217,10 +217,18 @@
   }
   async function waitForBridge() {
     if (initializeWhenBridgeReady()) return;
-    await new Promise(resolve => window.addEventListener("pywebviewready", resolve, { once: true }));
-    for (let attempt = 0; attempt < 100; attempt += 1) {
+    // The event may have fired before this script starts. Keep polling as the
+    // source of truth, and use pywebviewready only to wake the loop promptly.
+    let bridgeEventSeen = false;
+    const readyEvent = new Promise(resolve => window.addEventListener("pywebviewready", () => {
+      bridgeEventSeen = true;
+      resolve();
+    }, { once: true }));
+    for (let attempt = 0; attempt < 300; attempt += 1) {
       if (initializeWhenBridgeReady()) return;
-      await new Promise(resolve => setTimeout(resolve, 50));
+      const poll = new Promise(resolve => setTimeout(resolve, 50));
+      if (bridgeEventSeen) await poll;
+      else await Promise.race([readyEvent, poll]);
     }
     $("#runtime-status").textContent = "Интерфейс приложения не подключился";
     showToast("Не удалось подключить интерфейс приложения", true);
