@@ -98,3 +98,4 @@ select,.hotkey{height:39px;padding:0 11px;border:1px solid var(--border);border-
 @media(max-width:900px){.header-appearance{margin-left:0}}
 @media(max-width:620px){.header-appearance{min-height:36px;padding:6px 8px}.header-appearance span{display:none}}
 @media(prefers-reduced-motion:reduce){.header-appearance,.morph-icon,.morph-icon *{transition:none!important;animation:none!important}}
+.atmosphere svg.atmos-original{inset:auto;top:-2%;left:-4%;width:108%;height:clamp(210px,42vh,520px);opacity:var(--atmos-ribbon)}
