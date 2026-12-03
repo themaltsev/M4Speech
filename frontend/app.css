@@ -69,3 +69,12 @@ select,.hotkey{height:39px;padding:0 11px;border:1px solid var(--border);border-
 @media(max-width:620px){.setting-row .m4-select-control{max-width:100%;width:100%;flex-basis:100%}}
 @media(pointer:coarse){.m4-select{min-height:42px}.m4-select-option{min-height:44px}}
 @media(prefers-reduced-motion:reduce){.m4-select,.m4-select>svg,.m4-select-menu{transition:none;animation:none}}
+
+/* M4Dash-style quick appearance controls in the workspace header. */
+.header-appearance{display:flex;align-items:center;gap:7px;min-height:40px;padding:7px 10px;border:1px solid var(--border);border-radius:11px;background:var(--inset);color:var(--secondary);font:inherit;font-size:12px;font-weight:600;cursor:pointer;transition:background .18s,border-color .18s,color .18s,transform .18s}
+.header-appearance:hover{color:var(--text);border-color:var(--accent-border)}.header-appearance:active{transform:scale(.94)}
+.header-appearance svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.header-appearance.accent-cycle{color:var(--accent);border-color:var(--accent-border);background:var(--accent-soft)}
+@media(max-width:900px){.header-appearance{margin-left:auto}}
+@media(max-width:620px){.header-appearance{min-height:36px;padding:6px 8px}.header-appearance span{display:none}}
+@media(prefers-reduced-motion:reduce){.header-appearance{transition:none}}
