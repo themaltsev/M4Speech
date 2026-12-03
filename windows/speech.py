@@ -230,13 +230,14 @@ def piper_audio_file(text: str, cfg: dict[str, str]) -> Path:
         raise
 
 
-def _monitor_wave_level(audio_path: Path, stopped: threading.Event) -> None:
+def _monitor_wave_level(audio_path: Path, stopped: threading.Event, volume: float | None = None) -> None:
     from windows.audio_level import clear_level, write_pcm_level
 
     try:
         with wave.open(str(audio_path), "rb") as source:
             sample_rate = source.getframerate()
-            volume = max(0, min(100, int(settings()["MPV_PLAYBACK_VOLUME"]))) / 100
+            if volume is None:
+                volume = max(0, min(100, int(settings()["MPV_PLAYBACK_VOLUME"]))) / 100
             frames = max(1, sample_rate // 20)
             while not stopped.is_set():
                 pcm = source.readframes(frames)
@@ -289,10 +290,15 @@ def windows_voices() -> dict[str, str]:
 
 
 def windows_speech(text: str, cfg: dict[str, str]) -> None:
-    """Speak with the Windows-installed SAPI voice without a console process."""
+    """Render the Windows SAPI voice to WAV, then play it with a live RMS meter."""
     import pythoncom
     import win32com.client
+    import winsound
 
+    fd, name = tempfile.mkstemp(prefix="tmp-m4speech-", suffix=".wav")
+    os.close(fd)
+    audio_path = Path(name)
+    output_stream = None
     pythoncom.CoInitialize()
     try:
         synthesizer = win32com.client.Dispatch("SAPI.SpVoice")
@@ -311,13 +317,36 @@ def windows_speech(text: str, cfg: dict[str, str]) -> None:
         speed = float(cfg.get("MPV_PLAYBACK_SPEED", "1.0"))
         synthesizer.Rate = max(-10, min(10, round((speed - 1.0) * 10)))
         synthesizer.Volume = max(0, min(100, int(cfg.get("MPV_PLAYBACK_VOLUME", "100"))))
-        PLAYING.write_text(str(time.time()), encoding="ascii")
-        # Use synchronous SAPI from this dedicated worker thread/process. With
-        # SPF_ASYNC, COM may report WaitingForSpeakComplete immediately; releasing
-        # the voice then can cancel playback before any sound reaches the device.
+        output_stream = win32com.client.Dispatch("SAPI.SpFileStream")
+        output_stream.Open(str(audio_path), 3, False)  # SSFMCreateForWrite
+        synthesizer.AudioOutputStream = output_stream
         synthesizer.Speak(text, 0)
+        output_stream.Close()
+        output_stream = None
+
+        AUDIO_PATH.write_text(str(audio_path), encoding="utf-8")
+        PLAYING.write_text(str(time.time()), encoding="ascii")
+        stopped = threading.Event()
+        monitor = threading.Thread(target=_monitor_wave_level, args=(audio_path, stopped),
+                                   kwargs={"volume": 1.0},
+                                   name="m4tts-sapi-wave-level", daemon=True)
+        monitor.start()
+        try:
+            winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
+        finally:
+            stopped.set()
+            monitor.join(timeout=0.5)
     finally:
+        if output_stream is not None:
+            try:
+                output_stream.Close()
+            except Exception:
+                pass
+        from windows.audio_level import clear_level
+        clear_level(AUDIO_LEVEL)
         PLAYING.unlink(missing_ok=True)
+        AUDIO_PATH.unlink(missing_ok=True)
+        audio_path.unlink(missing_ok=True)
         pythoncom.CoUninitialize()
 
 
