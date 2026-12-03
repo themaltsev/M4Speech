@@ -15,6 +15,10 @@ import uuid
 _POWERSHELL = r'''
 $ErrorActionPreference = 'Stop'
 $payload = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__PAYLOAD__')) | ConvertFrom-Json
+# Restart the replaced one-file executable as a fresh PyInstaller instance.
+# The old process's extraction environment may point to a _MEI directory that
+# has already been removed when the new application starts.
+$env:PYINSTALLER_RESET_ENVIRONMENT = '1'
 $target = [IO.Path]::GetFullPath([string]$payload.target)
 $download = [IO.Path]::GetFullPath([string]$payload.download)
 $suffix = [Guid]::NewGuid().ToString('N')
