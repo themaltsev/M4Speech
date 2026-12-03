@@ -1,6 +1,6 @@
 #define AppName "M4Speech"
 #ifndef AppVersion
-  #define AppVersion "1.3.27"
+  #define AppVersion "1.3.28"
 #endif
 #define AppExe "M4SPEECH.exe"
 #define SourceExe "M4-TTS.exe"
@@ -54,6 +54,16 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM {#AppExe}"; Flags: runhid
 [Code]
 var
   RemoveUserConfig: Boolean;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+begin
+  { Setup may run from SSH or another Windows session, where Restart Manager
+    cannot close the interactive app because of a session mismatch. }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM M4SPEECH.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := '';
+end;
 
 procedure InitializeWizard;
 begin
