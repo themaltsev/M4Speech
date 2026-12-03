@@ -243,13 +243,16 @@ class WindowsSettingsController:
         def collect(hwnd, _):
             window_pid = ctypes.c_ulong()
             user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
-            if window_pid.value == process_id and user32.IsWindowVisible(hwnd):
+            # Include hidden top-level windows so another shortcut launch can
+            # restore the existing WebView GUI instead of starting another.
+            if window_pid.value == process_id:
                 windows.append(hwnd)
             return True
 
         user32.EnumWindows(callback_type(collect), 0)
         for hwnd in windows:
-            user32.ShowWindow(hwnd, 9)  # SW_RESTORE also unminimizes the settings window.
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE also reveals hidden/minimized windows.
+            user32.BringWindowToTop(hwnd)
             if user32.SetForegroundWindow(hwnd):
                 break
 
