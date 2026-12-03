@@ -28,15 +28,10 @@
   <main class="shell" data-theme="dark">
     <header class="header glass">
       <div class="brand"><img src="../resources/m4-speech.png" alt=""><div><strong>M4Speech</strong><small>VOICE WORKSPACE</small></div></div>
-      <nav aria-label="Разделы настроек">
-        <button class="nav-link active" data-target="voice"><span class="nav-icon">◈</span>Голос</button>
-        <button class="nav-link" data-target="sound"><span class="nav-icon">⌁</span>Звучание</button>
-        <button class="nav-link" data-target="system"><span class="nav-icon">⚙</span>Система</button>
-      </nav>
       <div class="head-status"><i></i><span id="platform-label">Подключение…</span></div>
-      <button id="theme-toggle" class="header-appearance" type="button" aria-label="Переключить тему" title="Переключить тему"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z"/><path class="sun-mark" d="M18 3v3m-1.5-1.5h3M21 8v2m-1-1h2"/></svg><span>Тема</span></button>
-      <button id="accent-cycle" class="header-appearance accent-cycle" type="button" aria-label="Сменить цвет" title="Сменить цвет"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.2a2 2 0 0 0 1.4-3.4 1.8 1.8 0 0 1 1.3-3.1H18a3 3 0 0 0 3-3c0-4.7-4-8.5-9-8.5Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="15" cy="8" r="1"/></svg><span>Цвет</span></button>
-      <button id="sound-toggle" class="header-sound" type="button" role="switch" aria-checked="true" aria-label="Выключить звуковые эффекты" title="Звуковые эффекты"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="sound-wave" d="M11 5 6 9H3v6h3l5 4z"/><path class="sound-on" d="M15 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/><path class="sound-off" d="m16 9 5 6m0-6-5 6"/></svg><span>Звук</span></button>
+      <button id="theme-toggle" class="header-appearance" type="button" aria-label="Переключить тему" title="Переключить тему"><span class="morph-icon theme-morph" aria-hidden="true"><svg class="theme-sun" viewBox="0 0 24 24"><g><path d="M12 3v2.2M12 18.8V21M4.2 12H2M22 12h-2.2M5.4 5.4 4 4M20 20l-1.4-1.4M18.6 5.4 20 4M4 20l1.4-1.4"/></g><circle cx="12" cy="12" r="4.2"/></svg><svg class="theme-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 1 0 20 14.5Z"/></svg></span><span>Тема</span></button>
+      <button id="accent-cycle" class="header-appearance accent-cycle" type="button" aria-label="Сменить цвет" title="Сменить цвет"><span class="morph-icon accent-morph" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="palette-body" d="M12 3a9 9 0 1 0 0 18 2.7 2.7 0 0 0 2.7-2.7V17a2 2 0 0 1 2-2H18a2.7 2.7 0 0 0 0-5.4H17a2 2 0 0 1-2-2V5.7A2.7 2.7 0 0 0 12 3Z"/><circle class="palette-dot one" cx="8.2" cy="9" r="1.05"/><circle class="palette-dot two" cx="6.8" cy="13.4" r="1.05"/><circle class="palette-dot three" cx="10.2" cy="15.8" r="1.05"/></svg></span><span>Цвет</span></button>
+      <button id="sound-toggle" class="header-sound" type="button" role="switch" aria-checked="true" aria-label="Выключить звуковые эффекты" title="Звуковые эффекты"><span class="morph-icon sound-morph" aria-hidden="true"><svg viewBox="0 0 24 24"><path class="sound-speaker" d="M11 5 6.5 9H4v6h2.5L11 19V5Z"/><g class="sound-waves"><path d="M14.5 8.5a4.5 4.5 0 0 1 0 7"/><path d="M16.8 6.2a7.5 7.5 0 0 1 0 11.6"/></g><g class="sound-cross"><path d="m15.5 9.5 4.5 4.5m0-4.5-4.5 4.5"/></g></svg></span><span>Звук</span></button>
     </header>
 
     <section class="page-heading">

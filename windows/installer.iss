@@ -1,6 +1,6 @@
 #define AppName "M4Speech"
 #ifndef AppVersion
-  #define AppVersion "1.3.23"
+  #define AppVersion "1.3.25"
 #endif
 #define AppExe "M4SPEECH.exe"
 #define SourceExe "M4-TTS.exe"
@@ -11,6 +11,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=themaltsev
 DefaultDirName={localappdata}\M4SPEECH
+CloseApplications=yes
 UsePreviousAppDir=no
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
@@ -53,6 +54,21 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/F /T /IM {#AppExe}"; Flags: runhid
 [Code]
 var
   RemoveUserConfig: Boolean;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ExitCode: Integer;
+begin
+  Result := '';
+  if FileExists(ExpandConstant('{app}\{#AppExe}')) then
+  begin
+    if not Exec(ExpandConstant('{app}\{#AppExe}'), '--quit', '', SW_HIDE,
+      ewWaitUntilTerminated, ExitCode) then
+      Result := 'Не удалось закрыть запущенный M4Speech. Закрой приложение и повтори установку.'
+    else if ExitCode <> 0 then
+      Result := 'M4Speech не завершился корректно. Закрой приложение и повтори установку.';
+  end;
+end;
 
 procedure InitializeWizard;
 begin

@@ -147,8 +147,17 @@
     $(".atmosphere").dataset.theme = mode;
     document.documentElement.style.colorScheme = effectiveTheme(mode);
     document.querySelectorAll("#theme-options button").forEach(button => button.classList.toggle("selected", button.dataset.value === mode));
+    $("#theme-toggle .theme-morph").dataset.active = String(effectiveTheme(mode) === "dark");
     $("#theme-toggle").setAttribute("aria-label", mode === "light" ? "Включить тёмную тему" : "Включить светлую тему");
     callApi("set_native_theme", effectiveTheme(mode), getAccent());
+  }
+  function animateMorph(selector) {
+    const icon = $(selector + " .morph-icon");
+    icon.classList.remove("is-changing");
+    void icon.offsetWidth;
+    icon.classList.add("is-changing");
+    clearTimeout(icon._morphTimer);
+    icon._morphTimer = setTimeout(() => icon.classList.remove("is-changing"), 1000);
   }
   const getAccent = () => $("#custom-accent").value || "#FF8A00";
   function setAccent(hex, play = false) {
@@ -300,12 +309,12 @@
     if (parts.length < 2) { $("#capture-hint").textContent = "Добавь клавишу-модификатор"; return; }
     button.dataset.value = parts.join("+"); stopHotkeyCapture(); $("#capture-hint").textContent = "Новое сочетание"; markDirty();
   }, true);
-  $("#theme-options").addEventListener("click", event => { const button = event.target.closest("button[data-value]"); if (!button) return; $("#theme-options").querySelectorAll("button").forEach(node => node.classList.toggle("selected", node === button)); setTheme(button.dataset.value); markDirty(); });
-  $("#theme-toggle").addEventListener("click", () => { const next = effectiveTheme($(".shell").dataset.theme) === "light" ? "dark" : "light"; setTheme(next); markDirty(); });
-  $("#accent-cycle").addEventListener("click", () => { const colors = [...document.querySelectorAll("#accent-options button[data-color]")].map(button => button.dataset.color); const current = getAccent().toLowerCase(); const index = colors.findIndex(color => color.toLowerCase() === current); setAccent(colors[(index + 1) % colors.length]); markDirty(); });
-  $("#accent-options").addEventListener("click", event => { const button = event.target.closest("button[data-color]"); if (!button) return; setAccent(button.dataset.color, true); markDirty(); });
-  $("#custom-accent").addEventListener("input", event => { setAccent(event.target.value, true); markDirty(); });
-  $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); if (state.sounds) uiSounds.play("toggle"); markDirty(); });
+  $("#theme-options").addEventListener("click", event => { const button = event.target.closest("button[data-value]"); if (!button) return; $("#theme-options").querySelectorAll("button").forEach(node => node.classList.toggle("selected", node === button)); setTheme(button.dataset.value); animateMorph("#theme-toggle"); markDirty(); });
+  $("#theme-toggle").addEventListener("click", () => { const next = effectiveTheme($(".shell").dataset.theme) === "light" ? "dark" : "light"; setTheme(next); animateMorph("#theme-toggle"); markDirty(); });
+  $("#accent-cycle").addEventListener("click", () => { const colors = [...document.querySelectorAll("#accent-options button[data-color]")].map(button => button.dataset.color); const current = getAccent().toLowerCase(); const index = colors.findIndex(color => color.toLowerCase() === current); setAccent(colors[(index + 1) % colors.length]); animateMorph("#accent-cycle"); markDirty(); });
+  $("#accent-options").addEventListener("click", event => { const button = event.target.closest("button[data-color]"); if (!button) return; setAccent(button.dataset.color, true); animateMorph("#accent-cycle"); markDirty(); });
+  $("#custom-accent").addEventListener("input", event => { setAccent(event.target.value, true); animateMorph("#accent-cycle"); markDirty(); });
+  $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); animateMorph("#sound-toggle"); if (state.sounds) uiSounds.play("toggle"); markDirty(); });
   $("#sound-volume").addEventListener("input", event => { state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(); });
   $("#engine").addEventListener("change", async () => { populateEngine($("#engine").value); await loadVoices(); markDirty(); });
   $("#voice-select").addEventListener("change", markDirty);
@@ -317,7 +326,6 @@
   $("#apply").addEventListener("click", applySettings);
   $("#discard").addEventListener("click", initialize);
   $("#test-voice").addEventListener("click", async () => { await applySettings(); $("#runtime-status").textContent = "Проверяю выбранный голос…"; try { const result = await callApi("test_voice"); showToast(result.message, !result.ok); $("#runtime-status").textContent = result.message; } catch (error) { showToast(error?.message || "Ошибка теста голоса", true); } });
-  document.querySelectorAll(".nav-link").forEach(link => link.addEventListener("click", () => { document.querySelectorAll(".nav-link").forEach(item => item.classList.toggle("active", item === link)); document.getElementById(link.dataset.target)?.scrollIntoView({behavior:"smooth",block:"start"}); }));
   $("#check-updates").addEventListener("click", async () => {
     const button = $("#check-updates"); button.disabled = true; $("#update-status").textContent = "Проверяю GitHub Releases…";
     try {
