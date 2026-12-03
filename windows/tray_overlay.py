@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import tkinter as tk
+from ctypes import wintypes
 
 from PIL import ImageTk
 
@@ -29,13 +30,13 @@ class TrayActivityOverlay:
         self.window.overrideredirect(True)
         self.window.attributes("-topmost", True)
         self.window.configure(background=self.TRANSPARENT)
-        self.window.wm_attributes("-transparentcolor", self.TRANSPARENT)
         self.label = tk.Label(self.window, bd=0, highlightthickness=0,
                               background=self.TRANSPARENT)
         self.label.pack()
         self.photo = None
         self.visible = False
         self._timer = None
+        self._use_layered: bool | None = None
 
     @staticmethod
     def _chevron_rect():
@@ -71,10 +72,11 @@ class TrayActivityOverlay:
         hwnd = self.window.winfo_id()
         if self.window.state() == "withdrawn":
             styles = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+            # Add WS_EX_LAYERED for per-pixel alpha support
             win32gui.SetWindowLong(
                 hwnd,
                 win32con.GWL_EXSTYLE,
-                styles | win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_TRANSPARENT,
+                styles | win32con.WS_EX_NOACTIVATE | win32con.WS_EX_TOOLWINDOW | win32con.WS_EX_TRANSPARENT | win32con.WS_EX_LAYERED,
             )
             self.window.deiconify()
             self.window.update_idletasks()
@@ -99,6 +101,108 @@ class TrayActivityOverlay:
                 user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(previous_context))
         return True
 
+    def _update_layered_window(self, image) -> bool:
+        """Update window content using per-pixel alpha via UpdateLayeredWindow."""
+        try:
+            from PIL import Image, ImageChops
+
+            width, height = self.SIZE, self.SIZE
+            rgba = image.resize((width, height), Image.Resampling.LANCZOS).convert('RGBA')
+            red, green, blue, alpha = rgba.split()
+            # UpdateLayeredWindow requires premultiplied BGRA, not straight-alpha pixels.
+            premultiplied = Image.merge('RGBA', (
+                ImageChops.multiply(red, alpha), ImageChops.multiply(green, alpha),
+                ImageChops.multiply(blue, alpha), alpha,
+            ))
+            pixels = premultiplied.tobytes('raw', 'BGRA')
+
+            class Point(ctypes.Structure):
+                _fields_ = [('x', ctypes.c_long), ('y', ctypes.c_long)]
+
+            class Size(ctypes.Structure):
+                _fields_ = [('cx', ctypes.c_long), ('cy', ctypes.c_long)]
+
+            class BlendFunction(ctypes.Structure):
+                _fields_ = [('BlendOp', ctypes.c_ubyte), ('BlendFlags', ctypes.c_ubyte),
+                            ('SourceConstantAlpha', ctypes.c_ubyte), ('AlphaFormat', ctypes.c_ubyte)]
+
+            class BitmapInfoHeader(ctypes.Structure):
+                _fields_ = [('biSize', ctypes.c_uint32), ('biWidth', ctypes.c_long),
+                            ('biHeight', ctypes.c_long), ('biPlanes', ctypes.c_ushort),
+                            ('biBitCount', ctypes.c_ushort), ('biCompression', ctypes.c_uint32),
+                            ('biSizeImage', ctypes.c_uint32), ('biXPelsPerMeter', ctypes.c_long),
+                            ('biYPelsPerMeter', ctypes.c_long), ('biClrUsed', ctypes.c_uint32),
+                            ('biClrImportant', ctypes.c_uint32)]
+
+            class RgbQuad(ctypes.Structure):
+                _fields_ = [('rgbBlue', ctypes.c_ubyte), ('rgbGreen', ctypes.c_ubyte),
+                            ('rgbRed', ctypes.c_ubyte), ('rgbReserved', ctypes.c_ubyte)]
+
+            class BitmapInfo(ctypes.Structure):
+                _fields_ = [('bmiHeader', BitmapInfoHeader), ('bmiColors', RgbQuad * 1)]
+
+            user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
+            hwnd = self.window.winfo_id()
+            import win32con
+            import win32gui
+            styles = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+            if not styles & win32con.WS_EX_LAYERED:
+                win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, styles | win32con.WS_EX_LAYERED)
+            user32.GetDC.argtypes = [wintypes.HWND]
+            user32.GetDC.restype = wintypes.HDC
+            user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
+            user32.UpdateLayeredWindow.argtypes = [wintypes.HWND, wintypes.HDC,
+                ctypes.POINTER(Point), ctypes.POINTER(Size), wintypes.HDC,
+                ctypes.POINTER(Point), wintypes.COLORREF, ctypes.POINTER(BlendFunction), wintypes.DWORD]
+            user32.UpdateLayeredWindow.restype = wintypes.BOOL
+            gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+            gdi32.CreateCompatibleDC.restype = wintypes.HDC
+            gdi32.DeleteDC.argtypes = [wintypes.HDC]
+            gdi32.CreateDIBSection.argtypes = [wintypes.HDC, ctypes.POINTER(BitmapInfo),
+                wintypes.UINT, ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD]
+            gdi32.CreateDIBSection.restype = wintypes.HBITMAP
+            gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+            gdi32.SelectObject.restype = wintypes.HGDIOBJ
+            gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+
+            info = BitmapInfo()
+            info.bmiHeader = BitmapInfoHeader(
+                ctypes.sizeof(BitmapInfoHeader), width, -height, 1, 32, 0,
+                len(pixels), 0, 0, 0, 0,
+            )
+            info.bmiColors[0] = RgbQuad(0, 0, 0, 0)
+            screen_dc = user32.GetDC(None)
+            if not screen_dc:
+                return False
+            memory_dc = None
+            bitmap = None
+            previous = None
+            try:
+                memory_dc = gdi32.CreateCompatibleDC(screen_dc)
+                bits = ctypes.c_void_p()
+                bitmap = gdi32.CreateDIBSection(screen_dc, ctypes.byref(info), 0,
+                                                ctypes.byref(bits), None, 0)
+                if not memory_dc or not bitmap or not bits.value:
+                    return False
+                previous = gdi32.SelectObject(memory_dc, bitmap)
+                ctypes.memmove(bits.value, pixels, len(pixels))
+                source = Point(0, 0)
+                blend, size = BlendFunction(0, 0, 255, 1), Size(width, height)
+                return bool(user32.UpdateLayeredWindow(
+                    hwnd, screen_dc, None, ctypes.byref(size),
+                    memory_dc, ctypes.byref(source), 0, ctypes.byref(blend), 2,
+                ))
+            finally:
+                if previous and memory_dc:
+                    gdi32.SelectObject(memory_dc, previous)
+                if bitmap:
+                    gdi32.DeleteObject(bitmap)
+                if memory_dc:
+                    gdi32.DeleteDC(memory_dc)
+                user32.ReleaseDC(None, screen_dc)
+        except Exception:
+            return False
+
     def set_indicator(self, image, visible: bool) -> None:
         if not visible:
             self.visible = False
@@ -110,11 +214,31 @@ class TrayActivityOverlay:
                     pass
                 self._timer = None
             return
+
+        # Try layered window approach first (true per-pixel alpha)
+        if self._use_layered is not False and self._update_layered_window(image):
+            self._use_layered = True
+            needs_placement = not self.visible or self.window.state() == "withdrawn"
+            self.visible = True
+            if needs_placement and self._timer is None and not self._place():
+                self.window.withdraw()
+            self._schedule_tracking()
+            return
+
+        if self._use_layered is not False:
+            # UpdateLayeredWindow and the color-key API cannot be mixed without
+            # resetting WS_EX_LAYERED. Switch only after the alpha path fails.
+            import win32con
+            import win32gui
+            hwnd = self.window.winfo_id()
+            styles = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+            win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, styles & ~win32con.WS_EX_LAYERED)
+            self.window.wm_attributes("-transparentcolor", self.TRANSPARENT)
+            self._use_layered = False
+
+        # Fallback to color-key approach (may show dark edges)
         from PIL import Image
 
-        # Tk's transparentcolor window mode is a color-key, not per-pixel alpha.
-        # Passing RGBA directly can make Windows paint transparent pixels black.
-        # Flatten onto the exact key color so the surrounding square keys out.
         resized = image.resize((self.SIZE, self.SIZE), Image.Resampling.LANCZOS).convert("RGBA")
         key = tuple(int(self.TRANSPARENT[index:index + 2], 16) for index in (1, 3, 5))
         matte = Image.new("RGBA", resized.size, key + (255,))
@@ -123,9 +247,7 @@ class TrayActivityOverlay:
         self.label.configure(image=self.photo)
         needs_placement = not self.visible or self.window.state() == "withdrawn"
         self.visible = True
-        # Do not query Explorer's accessibility tree for every animation frame.
         if needs_placement and self._timer is None and not self._place():
-            # Explorer may still be rebuilding its UIA tree after a taskbar restart.
             self.window.withdraw()
         self._schedule_tracking()
 

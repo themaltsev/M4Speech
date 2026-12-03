@@ -99,6 +99,9 @@ class Runtime:
         self.activity_finished_elapsed = 0
         self.activity_amplitude = 0.0
         self.activity_amplitude_at = time.monotonic()
+        self.activity_filament_level = 0.0
+        self.activity_scale_level = 0.0
+        self.activity_animation_time = 0.0
         self.stop_lock = threading.Lock()
         self.current_selection_hash: str | None = None
         self.pending_hotkey_switch: dict[str, object] | None = None
@@ -604,6 +607,16 @@ class Runtime:
         )
         self.activity_amplitude_at = amplitude_at
         amplitude = self.activity_amplitude if playing else 0.0
+        filament_level = getattr(self, "activity_filament_level", 0.0)
+        filament_response = 0.065 if amplitude > filament_level else 0.7
+        filament_level += (amplitude - filament_level) * (1.0 - math.exp(-amplitude_delta / filament_response))
+        self.activity_filament_level = filament_level
+        scale_level = getattr(self, "activity_scale_level", 0.0)
+        scale_response = 0.12 if amplitude > scale_level else 0.22
+        scale_level += (amplitude - scale_level) * (1.0 - math.exp(-amplitude_delta / scale_response))
+        self.activity_scale_level = scale_level
+        drive = max(0.0, min(1.0, filament_level)) ** 0.8
+        self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * (1.0 + drive * 0.65)
         started = self.selection_started_at
         if not started and pid:
             try:
@@ -633,8 +646,8 @@ class Runtime:
             elapsed = 0
             self.activity_finished_elapsed = 0
         key = (visible, cancelled, playing if not cancelled else False,
-               round(amplitude, 2), elapsed if not cancelled else 0,
-               int(time.monotonic() * 18) if playing and not cancelled else 0)
+               round(filament_level, 2), elapsed if not cancelled else 0,
+               int(time.monotonic() * 18) if (playing or finishing) and not cancelled else 0)
         if key == self.activity_key:
             return
         self.activity_key = key
@@ -653,8 +666,8 @@ class Runtime:
         from windows.tray import indicator_icon
         self.activity_overlay.set_indicator(
             indicator_icon(elapsed, (playing or finishing) and not cancelled, cancelled,
-                           amplitude if playing and not cancelled else 0.0,
-                           amplitude_at), visible
+                           filament_level if (playing or finishing) and not cancelled else 0.0,
+                           self.activity_animation_time, scale_level), visible
         )
 
     def _refresh_tray(self) -> None:
