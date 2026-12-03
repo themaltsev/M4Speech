@@ -1,7 +1,7 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
   const api = () => window.pywebview?.api;
-  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, sounds: true, soundVolume: .5 };
+  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, sounds: true, soundVolume: .5, initializing: false };
   const camel = name => name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
   function callApi(name, ...args) {
     const bridge = api(); const method = bridge?.[name] || bridge?.[camel(name)];
@@ -177,5 +177,24 @@
     catch (error) { $("#update-status").textContent = "Обновление не установлено"; $("#check-updates").disabled = false; showToast(error?.message || "Не удалось установить обновление", true); }
   });
   document.addEventListener("click", event => { const button = event.target.closest("button"); if (!button || button.disabled || button.id === "sound-toggle") return; uiSounds.play(button.classList.contains("toggle") ? "toggle" : "tap"); }, true);
-  if (api()) initialize(); else window.addEventListener("pywebviewready", initialize, { once: true });
+  function initializeWhenBridgeReady() {
+    const bridge = api();
+    if (typeof bridge?.get_state !== "function" && typeof bridge?.getState !== "function") return false;
+    if (!state.initializing) {
+      state.initializing = true;
+      void initialize();
+    }
+    return true;
+  }
+  async function waitForBridge() {
+    if (initializeWhenBridgeReady()) return;
+    await new Promise(resolve => window.addEventListener("pywebviewready", resolve, { once: true }));
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if (initializeWhenBridgeReady()) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    $("#runtime-status").textContent = "Интерфейс приложения не подключился";
+    showToast("Не удалось подключить интерфейс приложения", true);
+  }
+  void waitForBridge();
 })();
