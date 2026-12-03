@@ -207,7 +207,7 @@ class Runtime:
             return {"hotkey": self.hotkey.captured_spec()}
         if action == "set_native_theme":
             from settings_webview import SettingsApi
-            return {"ok": SettingsApi().set_native_theme(str(request.get("theme", "dark")), str(request.get("accent", "#FF8A00")))}
+            return {"ok": SettingsApi().set_native_theme(str(request.get("theme", "dark")), str(request.get("accent", "#25C98A")))}
         if action == "begin_update":
             if not self.speech.PORTABLE:
                 return {"error": "Эта сборка не поддерживает автоматическую установку обновлений."}
@@ -668,7 +668,7 @@ class Runtime:
             indicator_icon(elapsed, (playing or finishing) and not cancelled, cancelled,
                            filament_level if (playing or finishing) and not cancelled else 0.0,
                            self.activity_animation_time, scale_level,
-                           accent=self.config.get("UI_ACCENT", "#FF8A00")), visible
+                           accent=self.config.get("UI_ACCENT", "#25C98A")), visible
         )
 
     def _refresh_tray(self) -> None:

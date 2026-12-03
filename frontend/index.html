@@ -8,6 +8,28 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+  <div id="m4-startup" role="status" aria-live="polite" aria-label="Загрузка M4Speech">
+    <div class="m4-startup-field" aria-hidden="true"></div>
+    <div class="m4-startup-stage">
+      <svg class="m4-startup-logo" viewBox="0 0 560 228" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="m4s-metal" x1="0" y1="0" x2="1" y2="1"><stop stop-color="var(--m4s-hot)"/><stop offset=".3" stop-color="var(--m4s-bright)"/><stop offset="1" stop-color="var(--m4s-accent)"/></linearGradient>
+          <linearGradient id="m4s-silver" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#f5f5f7"/><stop offset="1" stop-color="#a9a9b5"/></linearGradient>
+          <linearGradient id="m4s-shine"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="var(--m4s-hot)"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+          <clipPath id="m4s-word-clip"><text x="280" y="137" text-anchor="middle" font-family="Inter, Segoe UI, system-ui, sans-serif" font-size="76" font-weight="800" letter-spacing="-3">M4Speech</text></clipPath>
+        </defs>
+        <g class="m4-startup-orbits" stroke="var(--m4s-accent)"><path d="M42 58H128 M432 58H518 M56 186H160 M400 186H504" stroke-opacity=".22"/><circle cx="280" cy="105" r="104" stroke-opacity=".055"/><circle cx="280" cy="105" r="118" stroke-dasharray="1 9" stroke-opacity=".14"/></g>
+        <text class="m4-startup-draw" x="280" y="137" text-anchor="middle" fill="none" stroke="url(#m4s-metal)" stroke-width="1.5" font-family="Inter, Segoe UI, system-ui, sans-serif" font-size="76" font-weight="800" letter-spacing="-3">M4Speech</text>
+        <text class="m4-startup-solid" x="280" y="137" text-anchor="middle" fill="url(#m4s-silver)" font-family="Inter, Segoe UI, system-ui, sans-serif" font-size="76" font-weight="800" letter-spacing="-3"><tspan fill="url(#m4s-metal)">M4</tspan>Speech</text>
+        <g clip-path="url(#m4s-word-clip)"><rect class="m4-startup-shine" x="-145" y="34" width="145" height="125" fill="url(#m4s-shine)" transform="skewX(-17)"/></g>
+        <path class="m4-startup-pulse-base" d="M45 172H188L204 164L218 180L235 151L254 192L272 169H289L301 160L314 177L327 172H515" stroke="var(--m4s-accent)" stroke-opacity=".12" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <path class="m4-startup-pulse" pathLength="1" d="M45 172H188L204 164L218 180L235 151L254 192L272 169H289L301 160L314 177L327 172H515" stroke="var(--m4s-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div class="m4-startup-caption">VOICE WORKSPACE <span></span> M4SPEECH</div>
+      <div class="m4-startup-track" aria-hidden="true"><span></span></div>
+      <div class="m4-startup-status">Подготовка приложения<span aria-hidden="true">…</span></div>
+    </div>
+  </div>
   <div class="atmosphere" aria-hidden="true">
     <div class="atmos-halo"></div>
     <div class="atmos-sphere sphere-north"></div><div class="atmos-sphere sphere-west"></div>
@@ -43,7 +65,7 @@
       <section class="glass card span-6" id="voice">
         <div class="card-head"><div class="icon-box">◈</div><div class="card-title"><h2>Голос и оформление</h2><p>Выбери голос и визуальный режим приложения</p></div></div>
         <div class="setting-row"><div class="setting-copy"><strong>Тема приложения</strong><small>Синхронизация с системой или свой режим</small></div><div class="segments" id="theme-options" role="group" aria-label="Тема приложения"><button data-value="system">Система</button><button data-value="dark">Тёмная</button><button data-value="light">Светлая</button></div></div>
-        <div class="setting-row appearance-row"><div class="setting-copy"><strong>Цветовая схема</strong><small>Акцент интерфейса — как в M4Dash</small></div><div class="palette" id="accent-options" role="group" aria-label="Цветовая схема"><button data-color="#FF8A00" style="--swatch:#FF8A00" aria-label="Amber" title="Amber"></button><button data-color="#438EFF" style="--swatch:#438EFF" aria-label="Blue" title="Blue"></button><button data-color="#956BFF" style="--swatch:#956BFF" aria-label="Violet" title="Violet"></button><button data-color="#25C98A" style="--swatch:#25C98A" aria-label="Emerald" title="Emerald"></button><button data-color="#22B8CF" style="--swatch:#22B8CF" aria-label="Cyan" title="Cyan"></button><button data-color="#F45D85" style="--swatch:#F45D85" aria-label="Rose" title="Rose"></button><label class="custom-accent" title="Свой цвет"><input id="custom-accent" type="color" aria-label="Свой цвет акцента"><span>＋</span></label></div></div>
+        <div class="setting-row appearance-row"><div class="setting-copy"><strong>Цветовая схема</strong><small>Акцент интерфейса — как в M4Dash</small></div><div class="palette" id="accent-options" role="group" aria-label="Цветовая схема"><button data-color="#25C98A" style="--swatch:#25C98A" aria-label="Emerald" title="Emerald"></button><button data-color="#FF8A00" style="--swatch:#FF8A00" aria-label="Amber" title="Amber"></button><button data-color="#438EFF" style="--swatch:#438EFF" aria-label="Blue" title="Blue"></button><button data-color="#956BFF" style="--swatch:#956BFF" aria-label="Violet" title="Violet"></button><button data-color="#22B8CF" style="--swatch:#22B8CF" aria-label="Cyan" title="Cyan"></button><button data-color="#F45D85" style="--swatch:#F45D85" aria-label="Rose" title="Rose"></button><label class="custom-accent" title="Свой цвет"><input id="custom-accent" type="color" aria-label="Свой цвет акцента"><span>＋</span></label></div></div>
         <div class="setting-row"><div class="setting-copy"><strong>Движок озвучки</strong><small>Локально, облачно или голос системы</small></div><select id="engine" aria-label="Движок озвучки"></select></div>
         <div class="setting-row" id="voice-row"><div class="setting-copy"><strong id="voice-label">Голос</strong><small id="voice-help">Выбери голос для озвучивания</small></div><select id="voice-select" aria-label="Голос"></select></div>
         <p id="cloud-note" class="notice" hidden>Edge TTS отправляет текст во внешний сервис Microsoft.</p>

@@ -25,7 +25,7 @@ def frontend_path() -> Path:
 
 def defaults(system: str) -> dict[str, str]:
     return {"APP_THEME": "system", "TTS_ENGINE": "macos" if system == "Darwin" else "piper",
-            "UI_ACCENT": "#FF8A00", "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
+            "UI_ACCENT": "#25C98A", "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
             "MPV_PLAYBACK_SPEED": "1.35", "PIPER_VOLUME": "1.0", "MPV_PLAYBACK_VOLUME": "100",
             "HOTKEY": "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape",
             "HOTKEY_SUPPRESS": "true", "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "WINDOWS_TTS_VOICE": "",
@@ -92,8 +92,8 @@ class SettingsApi:
         engine, voice = str(values.get("engine", "piper")), str(values.get("voice", ""))
         speed = max(.5, min(2.5, float(values.get("speed", 1.35))))
         volume = max(0, min(100, int(float(values.get("volume", 100)))))
-        accent = str(values.get("accent", "#FF8A00"))
-        if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): accent = "#FF8A00"
+        accent = str(values.get("accent", "#25C98A"))
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): accent = "#25C98A"
         sound_volume = max(0, min(1, float(values.get("sound_volume", .5))))
         result = {"APP_THEME": str(values.get("theme", "system")), "UI_ACCENT": accent.upper(),
                   "UI_SOUNDS": str(values.get("sounds") is True).lower(),
@@ -119,7 +119,7 @@ class SettingsApi:
         elif engine == "macos": result["MACOS_TTS_VOICE"] = voice
         return result
 
-    def set_native_theme(self, theme: str, accent: str = "#FF8A00") -> bool:
+    def set_native_theme(self, theme: str, accent: str = "#25C98A") -> bool:
         """Synchronize Windows' native caption with the in-window appearance."""
         if self.system != "Windows": return False
         try:

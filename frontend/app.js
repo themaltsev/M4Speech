@@ -161,9 +161,9 @@
     clearTimeout(icon._morphTimer);
     icon._morphTimer = setTimeout(() => icon.classList.remove("is-changing"), 1000);
   }
-  const getAccent = () => $("#custom-accent").value || "#FF8A00";
+  const getAccent = () => $("#custom-accent").value || "#25C98A";
   function setAccent(hex, play = false) {
-    if (!/^#[\da-f]{6}$/i.test(hex)) hex = "#FF8A00";
+    if (!/^#[\da-f]{6}$/i.test(hex)) hex = "#25C98A";
     $("#custom-accent").value = hex;
     const [r,g,b] = hex.slice(1).match(/../g).map(value => parseInt(value,16));
     const root = document.documentElement;
@@ -225,7 +225,7 @@
   }
   async function initialize() {
     if ($("#hotkey").dataset.capturing === "true") stopHotkeyCapture();
-    if (!api()) { $("#runtime-status").textContent = "Не удалось подключить интерфейс приложения"; showToast("Открой настройки из приложения M4Speech", true); return; }
+    if (!api()) { $("#runtime-status").textContent = "Не удалось подключить интерфейс приложения"; showToast("Открой настройки из приложения M4Speech", true); hideStartup(); return; }
     try {
       const data = await callApi("get_state");
       state.platform = data.platform; state.values = data.settings || {}; state.engineOptions = data.engine_options || ["piper", "edge"];
@@ -237,7 +237,7 @@
       $("#platform-note").textContent = data.capabilities?.self_update ? "Windows: обновление безопасно заменит приложение после подтверждения." : "Для установки обновления откроется страница релиза.";
       populateEngine(values.TTS_ENGINE || (state.platform === "Darwin" ? "macos" : "piper"));
       setTheme((values.APP_THEME || "system").toLowerCase());
-      setAccent(values.UI_ACCENT || "#FF8A00");
+      setAccent(values.UI_ACCENT || "#25C98A");
       state.sounds = values.UI_SOUNDS !== "false"; state.soundVolume = Math.max(0,Math.min(1,Number(values.UI_SOUND_VOLUME ?? .5)));
       $("#sound-toggle").setAttribute("aria-checked", String(state.sounds)); $("#sound-toggle").setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты");
       $("#sound-volume").value = state.soundVolume; $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`;
@@ -252,7 +252,9 @@
       state.dirty = false;
       $("#runtime-status").textContent = data.startup_warning || data.status || "Настройки загружены";
     } catch (error) { $("#runtime-status").textContent = "Ошибка загрузки настроек"; showToast(error?.message || String(error), true); }
+    hideStartup();
   }
+  function hideStartup() { $("#m4-startup")?.classList.add("is-hidden"); }
   function formatHotkey(raw) { return String(raw || "alt+esc").split("+").map(part => ({alt:"Alt",ctrl:"Ctrl",shift:"Shift",super:"Win",cmd:"⌘",escape:"Esc",esc:"Esc"}[part.toLowerCase()] || part.toUpperCase())).join(" + "); }
   async function applySettings() {
     const values = collect(); $("#apply").disabled = true;
@@ -398,6 +400,7 @@
     }
     $("#runtime-status").textContent = "Интерфейс приложения не подключился";
     showToast("Не удалось подключить интерфейс приложения", true);
+    hideStartup();
   }
   void waitForBridge();
 })();
