@@ -225,10 +225,33 @@ class WindowsSettingsController:
         self.pipe_name, self.process, self.updating = pipe_name, None, False
 
     def show(self) -> None:
-        if self.process and self.process.poll() is None: return
+        if self.process and self.process.poll() is None:
+            self._activate_window(self.process.pid)
+            return
         if getattr(sys, "frozen", False): command = [sys.executable, "--settings-webview", self.pipe_name]
         else: command = [sys.executable, str(ROOT / "settings_webview.py"), "--windows", self.pipe_name]
         self.process = subprocess.Popen(command, cwd=str(ROOT), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    @staticmethod
+    def _activate_window(process_id: int) -> None:
+        if os.name != "nt":
+            return
+        user32 = ctypes.windll.user32
+        callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        windows: list[int] = []
+
+        def collect(hwnd, _):
+            window_pid = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
+            if window_pid.value == process_id and user32.IsWindowVisible(hwnd):
+                windows.append(hwnd)
+            return True
+
+        user32.EnumWindows(callback_type(collect), 0)
+        for hwnd in windows:
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE also unminimizes the settings window.
+            if user32.SetForegroundWindow(hwnd):
+                break
 
     def hide(self) -> None:
         if self.process and self.process.poll() is None: self.process.terminate()

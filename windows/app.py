@@ -742,8 +742,9 @@ def run_application(speech, background: bool = False, settings: bool = False) ->
         return 1
     if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
         kernel32.CloseHandle(handle)
-        if settings or not background:
-            request_existing("settings", pipe_name)
+        # A second launch (including a tray/background shortcut) should reuse
+        # the resident runtime and bring its settings GUI forward, never replace it.
+        request_existing("settings", pipe_name)
         return 0
     try:
         runtime = Runtime(speech, initially_hidden=background and not settings,
