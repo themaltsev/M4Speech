@@ -15,9 +15,11 @@
   const labels = { Windows: "Windows", Darwin: "macOS", Linux: "Ubuntu GNOME" };
   const engineLabels = { piper: "Локальная модель Piper", edge: "Облачный голос Edge TTS", windows: "Голос Windows", macos: "Встроенный голос macOS" };
   const showToast = (message, error = false) => {
-    const node = $("#toast"); node.textContent = message; node.classList.toggle("error", error); node.classList.add("show");
+    const node = $("#toast"); $("#toast-message").textContent = message;
+    node.classList.toggle("error", error); node.classList.toggle("success", !error); node.classList.add("show");
     clearTimeout(state.toastTimer); state.toastTimer = setTimeout(() => node.classList.remove("show"), 3600);
   };
+  $("#toast-close").addEventListener("click", () => { clearTimeout(state.toastTimer); $("#toast").classList.remove("show"); });
   const customSelects = new WeakMap();
   let customSelectId = 0;
   function enhanceSelect(select) {

@@ -75,7 +75,10 @@
     <div class="save-bar glass" id="save-bar" hidden><div><strong>Есть несохранённые изменения</strong><small>Применение настроек займёт секунду</small></div><div class="save-actions"><button id="test-voice" class="button secondary" hidden>Проверить голос</button><button id="discard" class="button ghost">Отменить</button><button id="apply" class="button primary">Применить изменения</button></div></div>
   </main>
 
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true">
+    <div class="toast__head"><div class="toast__brand"><img class="toast__logo" src="../resources/m4-speech.png" alt=""><strong>M4Speech</strong></div><button class="toast__close" id="toast-close" type="button" aria-label="Закрыть уведомление">×</button></div>
+    <div class="toast__body" id="toast-message"></div>
+  </div>
   <dialog id="update-dialog" class="glass-dialog"><form method="dialog"><div class="dialog-mark">↻</div><p class="eyebrow">НОВАЯ ВЕРСИЯ ДОСТУПНА</p><h2 id="dialog-title">Обновление M4Speech</h2><p id="dialog-copy">Подтверди загрузку и установку.</p><div class="dialog-actions"><button class="button ghost" value="cancel">Позже</button><button id="confirm-update" class="button primary" value="confirm">Загрузить и установить</button></div></form></dialog>
   <script src="app.js"></script>
 </body>
