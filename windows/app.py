@@ -23,8 +23,6 @@ ERROR_ALREADY_EXISTS = 183
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
 kernel32.CreateMutexW.restype = ctypes.c_void_p
-kernel32.OpenMutexW.argtypes = [ctypes.c_ulong, ctypes.c_bool, ctypes.c_wchar_p]
-kernel32.OpenMutexW.restype = ctypes.c_void_p
 kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
 kernel32.CloseHandle.restype = ctypes.c_bool
 
@@ -74,27 +72,6 @@ def request_existing(command: str, pipe_name: str) -> bool:
                 return connection.recv() == "ok"
         except (OSError, EOFError, TimeoutError):
             time.sleep(0.08)
-    return False
-
-
-def request_quit(timeout: float = 15.0) -> bool:
-    """Gracefully stop the running instance and wait until it releases its mutex."""
-    key = _profile_key()
-    mutex_name = f"Local\\M4-TTS-{key}"
-    pipe_name = rf"\\.\pipe\M4-TTS-{key}"
-    handle = kernel32.OpenMutexW(0x00100000, False, mutex_name)  # SYNCHRONIZE
-    if not handle:
-        return True
-    kernel32.CloseHandle(handle)
-    if not request_existing("quit", pipe_name):
-        return False
-    deadline = time.monotonic() + max(0.1, timeout)
-    while time.monotonic() < deadline:
-        handle = kernel32.OpenMutexW(0x00100000, False, mutex_name)
-        if not handle:
-            return True
-        kernel32.CloseHandle(handle)
-        time.sleep(0.1)
     return False
 
 

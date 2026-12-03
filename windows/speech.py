@@ -442,9 +442,6 @@ def tray() -> None:
 
 def main() -> int:
     args = sys.argv[1:]
-    if args == ["--quit"]:
-        from windows.app import request_quit
-        return 0 if request_quit() else 1
     if args and args[0] == "--settings-webview" and len(args) == 2:
         from settings_webview import run_settings_webview
         run_settings_webview(args[1])
