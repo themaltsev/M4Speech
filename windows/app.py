@@ -482,7 +482,7 @@ class Runtime:
                             not stopped or old_hash is None or digest != old_hash
                         )
                         if should_start and not self.cancel_pending and not self.closing:
-                            self.speech.start(text, play_start=False)
+                            self.speech.start(text)
                             self.current_selection_hash = digest
                             switched = True
                             self.log.info("Hotkey selection changed; speech restarted")
