@@ -130,7 +130,7 @@ class SettingsApi:
         return result
 
     def set_native_theme(self, theme: str, accent: str = "#25C98A") -> bool:
-        """Synchronize Windows' native caption with the in-window appearance."""
+        """Synchronize Windows' native caption with the theme, not the accent."""
         if self.system != "Windows": return False
         try:
             hwnd = ctypes.windll.user32.FindWindowW(None, "M4Speech — Настройки")
@@ -140,10 +140,12 @@ class SettingsApi:
             for attribute in (20, 19):
                 value = ctypes.c_int(dark)
                 if dwm(hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value)) == 0: break
-            if re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
-                rgb = bytes.fromhex(accent[1:])
-                color = ctypes.c_uint(rgb[0] | (rgb[1] << 8) | (rgb[2] << 16))
-                dwm(hwnd, 35, ctypes.byref(color), ctypes.sizeof(color))
+            caption_rgb = (16, 16, 20) if dark else (238, 240, 244)
+            text_rgb = (244, 244, 245) if dark else (25, 26, 34)
+            caption_color = ctypes.c_uint(caption_rgb[0] | (caption_rgb[1] << 8) | (caption_rgb[2] << 16))
+            text_color = ctypes.c_uint(text_rgb[0] | (text_rgb[1] << 8) | (text_rgb[2] << 16))
+            dwm(hwnd, 35, ctypes.byref(caption_color), ctypes.sizeof(caption_color))
+            dwm(hwnd, 36, ctypes.byref(text_color), ctypes.sizeof(text_color))
             ctypes.windll.user32.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100)
             return True
         except Exception:

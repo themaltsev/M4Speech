@@ -137,3 +137,11 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 /* Keep the centered save bar anchored while it eases up from the bottom. */
 .save-bar{animation:save-in-centered .38s cubic-bezier(.16,1,.3,1)}
 @keyframes save-in-centered{from{opacity:0;transform:translateX(-50%) translateY(16px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+
+/* Range inputs: accent fill on the left, outline-only remainder on the right. */
+.range-control input[type=range]{-webkit-appearance:none;appearance:none;height:18px;padding:0;background:transparent;accent-color:var(--accent)}
+.range-control input[type=range]::-webkit-slider-runnable-track{height:6px;border:1px solid transparent;border-radius:999px;background:linear-gradient(90deg,var(--accent) 0 var(--range-progress,0%),transparent var(--range-progress,0%) 100%) padding-box,linear-gradient(90deg,var(--accent) 0 var(--range-progress,0%),var(--border) var(--range-progress,0%) 100%) border-box}
+.range-control input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;margin-top:-5px;border:0;border-radius:50%;background:var(--accent);box-shadow:0 1px 5px rgba(var(--accent-rgb),.35)}
+.range-control input[type=range]::-moz-range-track{height:6px;box-sizing:border-box;border:1px solid var(--border);border-radius:999px;background:transparent}
+.range-control input[type=range]::-moz-range-progress{height:4px;border:0;border-radius:999px;background:var(--accent)}
+.range-control input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:var(--accent);box-shadow:0 1px 5px rgba(var(--accent-rgb),.35)}

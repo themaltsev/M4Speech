@@ -164,6 +164,14 @@
     icon._morphTimer = setTimeout(() => icon.classList.remove("is-changing"), 1000);
   }
   const getAccent = () => $("#custom-accent").value || "#25C98A";
+  function syncRangeFill(input) {
+    const min = Number(input.min) || 0;
+    const max = Number(input.max) || 100;
+    const value = Number(input.value) || 0;
+    const percent = max > min ? Math.max(0, Math.min(100, (value - min) / (max - min) * 100)) : 0;
+    input.style.setProperty("--range-progress", `${percent}%`);
+  }
+  document.querySelectorAll(".range-control input[type=range]").forEach(syncRangeFill);
   function setAccent(hex, play = false) {
     if (!/^#[\da-f]{6}$/i.test(hex)) hex = "#25C98A";
     $("#custom-accent").value = hex;
@@ -245,6 +253,7 @@
       $("#sound-volume").value = state.soundVolume; $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`;
       $("#speed").value = Math.max(.5, Math.min(2.5, Number(values.MPV_PLAYBACK_SPEED || 1.35)));
       $("#volume").value = Math.round(Number(values.PIPER_VOLUME || 1) * 100);
+      document.querySelectorAll(".range-control input[type=range]").forEach(syncRangeFill);
       $("#speed-value").value = `${Number($("#speed").value).toFixed(2).replace(".", ",")}×`;
       $("#volume-value").value = `${$("#volume").value}%`;
       const defaultHotkey = state.platform === "Windows" ? "alt+esc" : state.platform === "Darwin" ? "cmd+esc" : "super+escape";
@@ -346,11 +355,11 @@
   $("#accent-options").addEventListener("click", event => { const button = event.target.closest("button[data-color]"); if (!button) return; setAccent(button.dataset.color, true); animateMorph("#accent-cycle"); markDirty(); });
   $("#custom-accent").addEventListener("input", event => { setAccent(event.target.value, true); animateMorph("#accent-cycle"); markDirty(); });
   $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); animateMorph("#sound-toggle"); if (state.sounds) uiSounds.play("toggle"); markDirty(); });
-  $("#sound-volume").addEventListener("input", event => { state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(); });
+  $("#sound-volume").addEventListener("input", event => { syncRangeFill(event.target); state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(); });
   $("#engine").addEventListener("change", async () => { populateEngine($("#engine").value); await loadVoices(); markDirty(); });
   $("#voice-select").addEventListener("change", markDirty);
-  $("#speed").addEventListener("input", event => { $("#speed-value").value = `${Number(event.target.value).toFixed(2).replace(".", ",")}×`; markDirty(); });
-  $("#volume").addEventListener("input", event => { $("#volume-value").value = `${event.target.value}%`; markDirty(); });
+  $("#speed").addEventListener("input", event => { syncRangeFill(event.target); $("#speed-value").value = `${Number(event.target.value).toFixed(2).replace(".", ",")}×`; markDirty(); });
+  $("#volume").addEventListener("input", event => { syncRangeFill(event.target); $("#volume-value").value = `${event.target.value}%`; markDirty(); });
   ["#suppress", "#autostart"].forEach(selector => $(selector).addEventListener("click", event => { const node = event.currentTarget; setToggle(selector, node.getAttribute("aria-checked") !== "true"); markDirty(); }));
   $("#hotkey").addEventListener("click", captureHotkey);
   window.addEventListener("beforeunload", () => { if ($("#hotkey").dataset.capturing === "true") callApi("set_hotkey_capture", false); });
