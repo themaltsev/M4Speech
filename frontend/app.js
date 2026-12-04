@@ -148,6 +148,7 @@
   const effectiveTheme = (mode) => mode === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode;
   function setTheme(mode) {
     const shell = $(".shell"); shell.dataset.theme = mode;
+    document.documentElement.dataset.theme = mode;
     $(".atmosphere").dataset.theme = mode;
     document.documentElement.style.colorScheme = effectiveTheme(mode);
     document.querySelectorAll("#theme-options button").forEach(button => button.classList.toggle("selected", button.dataset.value === mode));
