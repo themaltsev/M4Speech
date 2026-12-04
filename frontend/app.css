@@ -133,6 +133,9 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 .voice-test-orb.is-playing{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft),0 0 20px rgba(var(--accent-rgb),.2)}
 .voice-test-orb.is-playing .voice-test-orb__core{opacity:1;transform:scale(var(--orb-scale,.8))}
 @media(prefers-reduced-motion:reduce){.voice-test-orb,.voice-test-orb__mark,.voice-test-orb__core{transition:none!important}}
+.tray-indicator-preview{display:flex;align-items:center;gap:7px;flex:none;margin-left:auto;color:var(--muted);font-size:10px;font-weight:600;white-space:nowrap}
+.tray-indicator-preview svg{display:block;width:34px;height:34px;overflow:visible;filter:drop-shadow(0 0 6px rgba(var(--accent-rgb),.35))}
+@media(max-width:620px){.tray-indicator-preview span{display:none}.tray-indicator-preview svg{width:30px;height:30px}}
 
 /* Keep the centered save bar anchored while it eases up from the bottom. */
 .save-bar{animation:save-in-centered .38s cubic-bezier(.16,1,.3,1)}
