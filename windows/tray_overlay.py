@@ -23,7 +23,7 @@ class TrayActivityOverlay:
     """A compact non-activating window, anchored beside the tray chevron/area."""
 
     GAP = 20
-    SIZE = 30
+    SIZE = 36
     TRANSPARENT = "#010203"
 
     def __init__(self, root: tk.Misc, context_menu_callback=None):
@@ -208,6 +208,7 @@ class TrayActivityOverlay:
 
     def _mouse_hook_loop(self) -> None:
         """Detect right-clicks over the click-through orb without blocking left-clicks."""
+        stage = "load Win32 libraries"
         try:
             user32 = ctypes.WinDLL("user32", use_last_error=True)
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -226,6 +227,9 @@ class TrayActivityOverlay:
             user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
             user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
             user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+            kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+            kernel32.GetCurrentThreadId.restype = wintypes.DWORD
             self._mouse_hook_thread_id = kernel32.GetCurrentThreadId()
 
             def callback(code, message, data):
@@ -247,16 +251,19 @@ class TrayActivityOverlay:
                 return user32.CallNextHookEx(self._mouse_hook, code, message, data)
 
             self._mouse_hook_proc = hook_type(callback)
+            stage = "install low-level mouse hook"
             self._mouse_hook = user32.SetWindowsHookExW(
                 14, self._mouse_hook_proc, kernel32.GetModuleHandleW(None), 0)
             if not self._mouse_hook:
-                raise ctypes.WinError(ctypes.get_last_error())
+                error = ctypes.get_last_error()
+                raise ctypes.WinError(error)
+            stage = "pump low-level mouse hook messages"
             message = wintypes.MSG()
             while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
                 user32.TranslateMessage(ctypes.byref(message))
                 user32.DispatchMessageW(ctypes.byref(message))
         except Exception:
-            self.log.exception("Orb right-click hook failed")
+            self.log.exception("Orb right-click hook failed at %s", stage)
         finally:
             if self._mouse_hook:
                 try:

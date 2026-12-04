@@ -756,7 +756,7 @@ class Runtime:
         filament_level += (amplitude - filament_level) * (1.0 - math.exp(-amplitude_delta / filament_response))
         self.activity_filament_level = filament_level
         scale_level = getattr(self, "activity_scale_level", 0.0)
-        scale_response = 0.12 if amplitude > scale_level else 0.22
+        scale_response = 0.065 if amplitude > scale_level else 0.16
         scale_level += (amplitude - scale_level) * (1.0 - math.exp(-amplitude_delta / scale_response))
         self.activity_scale_level = scale_level
         last_meter_log_at = getattr(self, "last_orb_meter_log_at", 0.0)

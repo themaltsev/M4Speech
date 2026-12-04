@@ -1,4 +1,4 @@
-"""48px notification-area speech indicator (Windows scales it for the taskbar)."""
+"""Audio-reactive notification-area speech indicator (Windows scales it for the taskbar)."""
 from __future__ import annotations
 
 import ctypes
@@ -56,6 +56,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     """Render a compact cPush-derived orb; adapted from M4Desing/M4Proxy 974845d."""
     factor = 4
     size = 48 * factor
+    canvas_size = 56 * factor
     center = size / 2
     level = max(0.0, min(1.0, amplitude))
     drive = level ** 0.8
@@ -132,15 +133,19 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                       fill=(236, 255, 246, 90 + int(level * 90)))
     orb.alpha_composite(core.filter(ImageFilter.GaussianBlur(2.0 * factor)))
 
-    # Scale the orb only. The timer is drawn afterwards and never pulses.
-    scale = 1.0 + scale_drive * 0.32 if playing else 1.0
+    # Keep transparent room around the orb so its audio-driven expansion is
+    # not clipped by the fixed tray image bounds. The tray window is 36px.
+    canvas = Image.new('RGBA', (canvas_size, canvas_size))
+    offset = (canvas_size - size) // 2
+    canvas.alpha_composite(orb, (offset, offset))
+    scale = min(1.55, 1.0 + scale_drive * 0.9) if playing else 1.0
     if scale > 1.001:
-        scaled = orb.resize((round(size * scale), round(size * scale)), Image.Resampling.LANCZOS)
-        scaled = scaled.crop(((scaled.width - size) // 2, (scaled.height - size) // 2,
-                              (scaled.width + size) // 2, (scaled.height + size) // 2))
-        orb = scaled
+        scaled_size = round(canvas_size * scale)
+        scaled = canvas.resize((scaled_size, scaled_size), Image.Resampling.LANCZOS)
+        canvas = scaled.crop(((scaled.width - canvas_size) // 2, (scaled.height - canvas_size) // 2,
+                              (scaled.width + canvas_size) // 2, (scaled.height + canvas_size) // 2))
 
-    result = orb.resize((48, 48), Image.Resampling.LANCZOS)
+    result = canvas.resize((56, 56), Image.Resampling.LANCZOS)
     # Drop sub-visible Lanczos residue so the overlay edges stay truly transparent.
     result.putalpha(result.getchannel('A').point(lambda value: 0 if value < 2 else value))
     # Timer only during preparation (yellow phase). When playing, hide it.
@@ -151,7 +156,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
             font = ImageFont.truetype('arialbd.ttf', font_size)
         except OSError:
             font = ImageFont.truetype('DejaVuSans-Bold.ttf', font_size)
-        ImageDraw.Draw(result).text((24, 24), label, font=font, anchor='mm', fill='#ffffff')
+        ImageDraw.Draw(result).text((28, 28), label, font=font, anchor='mm', fill='#ffffff')
     return result
 
 
