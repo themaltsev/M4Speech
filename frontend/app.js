@@ -232,6 +232,7 @@
       hotkey: $("#hotkey").dataset.value || $("#hotkey").textContent,
       suppress: $("#suppress").getAttribute("aria-checked") === "true",
       autostart: $("#autostart").getAttribute("aria-checked") === "true",
+      check_updates_on_startup: $("#check-updates-on-startup").getAttribute("aria-checked") === "true",
     };
   }
   async function initialize() {
@@ -260,6 +261,7 @@
       const defaultHotkey = state.platform === "Windows" ? "alt+esc" : state.platform === "Darwin" ? "cmd+esc" : "super+escape";
       $("#hotkey").dataset.value = values.HOTKEY || defaultHotkey; $("#hotkey").textContent = formatHotkey($("#hotkey").dataset.value);
       setToggle("#suppress", values.HOTKEY_SUPPRESS !== "false"); setToggle("#autostart", data.autostart);
+      setToggle("#check-updates-on-startup", values.CHECK_UPDATES_ON_STARTUP === "true");
       await loadVoices();
       state.dirty = false;
       $("#runtime-status").textContent = data.startup_warning || data.status || "Настройки загружены";
@@ -361,7 +363,7 @@
   $("#voice-select").addEventListener("change", markDirty);
   $("#speed").addEventListener("input", event => { syncRangeFill(event.target); $("#speed-value").value = `${Number(event.target.value).toFixed(2).replace(".", ",")}×`; markDirty(); });
   $("#volume").addEventListener("input", event => { syncRangeFill(event.target); $("#volume-value").value = `${event.target.value}%`; markDirty(); });
-  ["#suppress", "#autostart"].forEach(selector => $(selector).addEventListener("click", event => { const node = event.currentTarget; setToggle(selector, node.getAttribute("aria-checked") !== "true"); markDirty(); }));
+  ["#suppress", "#autostart", "#check-updates-on-startup"].forEach(selector => $(selector).addEventListener("click", event => { const node = event.currentTarget; setToggle(selector, node.getAttribute("aria-checked") !== "true"); markDirty(); }));
   $("#hotkey").addEventListener("click", captureHotkey);
   window.addEventListener("beforeunload", () => { if ($("#hotkey").dataset.capturing === "true") callApi("set_hotkey_capture", false); });
   $("#apply").addEventListener("click", applySettings);
@@ -386,15 +388,16 @@
       window.setTimeout(() => { if (!state.voiceTestPolling) orb.classList.remove("is-active", "is-playing"); }, 450);
     }
   });
-  $("#check-updates").addEventListener("click", async () => {
-    const button = $("#check-updates"); button.disabled = true; $("#update-status").textContent = "Проверяю GitHub Releases…";
+  async function checkUpdates() {
+    const button = $("#check-updates"); if (button.disabled) return; button.disabled = true; $("#update-status").textContent = "Проверяю GitHub Releases…";
     try {
       const result = await callApi("check_updates"); state.update = result;
       if (result.available) { $("#update-status").textContent = `Доступна версия ${result.latest}`; $("#dialog-title").textContent = `M4Speech ${result.latest}`; const size = result.size ? ` Файл около ${Math.max(1,Math.round(result.size/1048576))} МБ.` : ""; $("#dialog-copy").textContent = result.can_install ? `Сейчас установлена версия ${result.current}.${size} Приложение перезапустится после проверки файла.` : `Сейчас установлена версия ${result.current}.${size} Откроется страница выпуска.`; $("#confirm-update").textContent = result.can_install ? "Загрузить и установить" : "Открыть релиз"; $("#update-dialog").showModal(); }
       else { $("#update-status").textContent = `Установлена последняя версия (${result.current})`; showToast("Обновлений пока нет"); }
     } catch (error) { $("#update-status").textContent = "Проверка не удалась"; showToast(error?.message || "Не удалось проверить обновления", true); }
     finally { button.disabled = false; }
-  });
+  }
+  $("#check-updates").addEventListener("click", () => { void checkUpdates(); });
   $("#update-dialog").addEventListener("close", async () => {
     if ($("#update-dialog").returnValue !== "confirm" || !state.update) return;
     if (!state.update.can_install) { await callApi("open_release", state.update.url); return; }

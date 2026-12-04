@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import gi
@@ -79,10 +80,31 @@ def update() -> bool:
     return GLib.SOURCE_CONTINUE
 
 
+def check_startup_updates() -> None:
+    if os.environ.get("CHECK_UPDATES_ON_STARTUP", "false").strip().lower() not in {"1", "true", "yes"}:
+        return
+
+    def check() -> None:
+        try:
+            sys.path.insert(0, str(ROOT))
+            from updates import check_latest_release
+            release = check_latest_release()
+            if release.get("available"):
+                subprocess.run(
+                    ["notify-send", "M4Speech", f"Доступна версия {release.get('latest', '')}. Открой настройки для подробностей."],
+                    check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+                )
+        except Exception:
+            pass
+
+    threading.Thread(target=check, name="m4speech-update-check", daemon=True).start()
+
+
 def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
     signal.signal(signal.SIGINT, lambda *_: Gtk.main_quit())
     update()
+    check_startup_updates()
     GLib.timeout_add_seconds(1, update)
     Gtk.main()
     return 0

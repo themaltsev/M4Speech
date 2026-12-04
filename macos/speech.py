@@ -39,7 +39,7 @@ def settings() -> dict[str, str]:
         "MACOS_TTS_VOICE": "",
         "MPV_PLAYBACK_SPEED": "1.35", "MPV_PLAYBACK_VOLUME": "100",
         "API_MAX_ATTEMPTS": "3", "API_RETRY_BASE_SECONDS": "1.5",
-        "API_RETRY_MAX_SECONDS": "8", "HOTKEY": "cmd+esc",
+        "API_RETRY_MAX_SECONDS": "8", "HOTKEY": "cmd+esc", "CHECK_UPDATES_ON_STARTUP": "false",
     }
     try:
         for line in CONFIG.read_text(encoding="utf-8-sig").splitlines():
@@ -369,6 +369,30 @@ def notify_no_selection() -> None:
     )
 
 
+def _check_startup_updates(cfg: dict[str, str]) -> None:
+    if cfg.get("CHECK_UPDATES_ON_STARTUP", "false").strip().lower() not in {"1", "true", "yes"}:
+        return
+
+    def check() -> None:
+        try:
+            app_root = Path(__file__).resolve().parent
+            if not (app_root / "updates.py").is_file():
+                app_root = app_root.parent
+            sys.path.insert(0, str(app_root))
+            from updates import check_latest_release
+            release = check_latest_release()
+            if release.get("available"):
+                subprocess.run(
+                    ["osascript", "-e", 'display notification "Доступна новая версия. Открой настройки M4Speech." with title "M4Speech"'],
+                    check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+                )
+        except Exception as error:
+            with LOG.open("a", encoding="utf-8") as log:
+                log.write(f"STARTUP_UPDATE_CHECK_ERROR {type(error).__name__}: {error}\n")
+
+    threading.Thread(target=check, name="m4speech-update-check", daemon=True).start()
+
+
 def selection() -> None:
     active = active_pid()
     current_hash = selection_hash(active) if active is not None else None
@@ -419,6 +443,7 @@ def tray() -> None:
     import rumps
 
     cfg = settings()
+    _check_startup_updates(cfg)
     try:
         hotkey_listener(cfg["HOTKEY"])
     except Exception as error:

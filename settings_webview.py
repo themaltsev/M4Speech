@@ -29,7 +29,7 @@ def defaults(system: str) -> dict[str, str]:
             "MPV_PLAYBACK_SPEED": "1.35", "PIPER_VOLUME": "1.0", "MPV_PLAYBACK_VOLUME": "100",
             "HOTKEY": "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape",
             "HOTKEY_SUPPRESS": "true", "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "WINDOWS_TTS_VOICE": "",
-            "MACOS_TTS_VOICE": "", "PIPER_MODEL": ""}
+            "MACOS_TTS_VOICE": "", "PIPER_MODEL": "", "CHECK_UPDATES_ON_STARTUP": "false"}
 
 
 class SettingsApi:
@@ -110,6 +110,7 @@ class SettingsApi:
                   "UI_SOUND_VOLUME": f"{sound_volume:.2f}", "TTS_ENGINE": engine,
                   "MPV_PLAYBACK_SPEED": f"{speed:.2f}", "EDGE_TTS_RATE": f"{round((speed-1)*100):+d}%",
                   "AUTOSTART": str(values.get("autostart") is True).lower(),
+                  "CHECK_UPDATES_ON_STARTUP": str(values.get("check_updates_on_startup") is True).lower(),
                   "HOTKEY": str(values.get("hotkey", "alt+esc"))}
         if system == "Windows":
             result.update(MPV_PLAYBACK_VOLUME=str(volume), PIPER_VOLUME=f"{volume / 100:.2f}",

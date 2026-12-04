@@ -76,7 +76,7 @@ def settings() -> dict[str, str]:
         "HOTKEY_SUPPRESS": "true",
         "API_MAX_ATTEMPTS": "3", "API_RETRY_BASE_SECONDS": "1.5",
         "API_RETRY_MAX_SECONDS": "8", "MPV_PATH": "mpv",
-        "HOTKEY": "alt+esc",
+        "HOTKEY": "alt+esc", "CHECK_UPDATES_ON_STARTUP": "false",
     }
     try:
         config_path = CONFIG

@@ -148,6 +148,17 @@ class Runtime:
         except Exception as exc:
             self.log.exception("Initial hotkey registration failed (%s)", type(exc).__name__)
             self.startup_warning = "Не удалось включить хоткей. Проверь сочетание и журнал приложения."
+        if self.config.get("CHECK_UPDATES_ON_STARTUP", "false").strip().lower() in {"1", "true", "yes"}:
+            threading.Thread(target=self._check_startup_updates, name="m4speech-update-check", daemon=True).start()
+
+    def _check_startup_updates(self) -> None:
+        try:
+            from updates import check_latest_release
+            release = check_latest_release()
+            if release.get("available"):
+                self.commands.put(("startup_update_available", str(release.get("latest", ""))))
+        except Exception as exc:
+            self.log.info("Startup update check failed (%s)", type(exc).__name__)
 
     def _read_saved(self) -> dict[str, str]:
         saved: dict[str, str] = {}
@@ -196,7 +207,8 @@ class Runtime:
         action = str(request.get("action", ""))
         if action == "get_state":
             allowed = {"APP_THEME", "UI_ACCENT", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
-                       "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS"}
+                       "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
+                       "CHECK_UPDATES_ON_STARTUP"}
             from updates import CURRENT_VERSION
             from settings_gui import enabled_at_startup
             settings = {key: value for key, value in self.current_settings().items() if key in allowed}
@@ -212,7 +224,8 @@ class Runtime:
             if error:
                 return {"error": error}
             allowed = {"APP_THEME", "UI_ACCENT", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
-                       "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS"}
+                       "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
+                       "CHECK_UPDATES_ON_STARTUP"}
             return {"settings": {key: value for key, value in self.current_settings().items() if key in allowed}}
         if action == "test_voice":
             finished = threading.Event()
@@ -573,6 +586,9 @@ class Runtime:
                 elif command == "notify_error":
                     if self.icon:
                         self.icon.notify("Не удалось начать озвучивание. Проверь журнал.", "M4Speech")
+                elif command == "startup_update_available":
+                    if self.icon:
+                        self.icon.notify(f"Доступна версия {payload}. Открой настройки, чтобы посмотреть обновление.", "M4Speech")
                 elif command == "update_result":
                     window, result, error = payload
                     window.finish_update_check(result, error)
