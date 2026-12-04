@@ -19,17 +19,19 @@ with TemporaryDirectory() as d:
     state.speech = SimpleNamespace(active_pid=lambda: None, PLAYING=playing, STARTED=started)
     state.selection_pending = False
     state.selection_started_at = 0
+    state.hotkey_pressed_at = 0
     state.cancel_flash_until = 0
     state.frozen_elapsed = None
     state.activity_was_playing = False
     state.activity_finished_until = 0
     state.activity_finished_elapsed = 0
     state.activity_key = None
+    state.config = {"UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#ffd43b"}
     state.icon = SimpleNamespace()
     state.activity_overlay = SimpleNamespace(set_indicator=Mock())
     with patch('windows.tray.indicator_icon', return_value=object()):
         state._update_activity()
-        assert not state.activity_overlay.set_indicator.call_args.args[1]
+        assert state.activity_overlay.set_indicator.call_args.args[1]  # Idle orb stays visible.
         state.selection_pending = True
         state.selection_started_at = time.time() - 3
         state._update_activity()
@@ -49,10 +51,10 @@ with TemporaryDirectory() as d:
         state.activity_finished_until = time.monotonic() - 1
         state.speech.active_pid = lambda: None
         state._update_activity()
-        assert not state.activity_overlay.set_indicator.call_args.args[1]
+        assert state.activity_overlay.set_indicator.call_args.args[1]
         state._flash_cancel()
         assert state.activity_key[1] and state.activity_overlay.set_indicator.call_args.args[1]
         state.cancel_flash_until = time.monotonic() - 1
         state._update_activity()
-        assert not state.activity_overlay.set_indicator.call_args.args[1]
-print('Activity indicator: prepare, frozen playback, cancel flash, idle: OK')
+        assert state.activity_overlay.set_indicator.call_args.args[1]
+print('Activity indicator: prepare timer, frozen playback, cancel flash, persistent idle orb: OK')

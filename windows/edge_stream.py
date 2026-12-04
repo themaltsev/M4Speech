@@ -13,7 +13,7 @@ async def speak(text, cfg, playing_path, report):
     import av
     import edge_tts
     import pygame
-    from windows.audio_level import clear_level, write_pcm_level
+    from windows.audio_level import clear_level
 
     started = time.perf_counter()
     decoder = av.CodecContext.create('mp3', 'r')
@@ -32,7 +32,6 @@ async def speak(text, cfg, playing_path, report):
 
     async def submit(data):
         nonlocal played
-        write_pcm_level(audio_level_path, data, max(0, min(100, int(cfg['MPV_PLAYBACK_VOLUME']))) / 100)
         sound = pygame.mixer.Sound(buffer=data)
         while channel.get_queue() is not None:
             await asyncio.sleep(0.005)

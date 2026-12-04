@@ -58,6 +58,7 @@ jobs:
           --collect-all webview
           --collect-all av --collect-all pygame --collect-all pystray --collect-all PIL
           --collect-all pywinauto --collect-all comtypes
+          --collect-all soundcard
           --add-data "resources/m4-speech.png;resources" --add-data "resources/m4-speech-playing.png;resources"
           --add-data "frontend;frontend"
           --add-data "resources/speech-preparing.svg;resources"

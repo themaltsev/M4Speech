@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ctypes
 import tkinter as tk
+import time
 from ctypes import wintypes
 
 from PIL import ImageTk
@@ -37,10 +38,15 @@ class TrayActivityOverlay:
         self.visible = False
         self._timer = None
         self._use_layered: bool | None = None
+        self._last_rect = None
+        self._last_rect_at = 0.0
 
-    @staticmethod
-    def _chevron_rect():
+    def _chevron_rect(self):
         """Find the localized overflow button in the notification area's UIA tree."""
+        now = time.monotonic()
+        if now - self._last_rect_at < 5.0:
+            return self._last_rect
+        self._last_rect_at = now
         try:
             from pywinauto import Desktop
 
@@ -54,6 +60,8 @@ class TrayActivityOverlay:
                     if any(candidate in name for candidate in _ARROW_NAMES):
                         rect = control.rectangle()
                         if rect.width() > 0 and rect.height() > 0:
+                            self._last_rect = rect
+                            self._last_rect_at = now
                             return rect
         except Exception:
             return None
@@ -253,7 +261,7 @@ class TrayActivityOverlay:
 
     def _schedule_tracking(self) -> None:
         if self._timer is None:
-            self._timer = self.root.after(500, self._reposition_if_visible)
+            self._timer = self.root.after(1200, self._reposition_if_visible)
 
     def _reposition_if_visible(self) -> None:
         self._timer = None

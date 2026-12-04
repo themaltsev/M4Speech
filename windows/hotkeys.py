@@ -100,9 +100,11 @@ class HotkeyManager:
         self,
         callback: Callable[[], None],
         press_callback: Callable[[], bool] | None = None,
+        press_start_callback: Callable[[float], None] | None = None,
     ):
         self.callback = callback
         self.press_callback = press_callback
+        self.press_start_callback = press_start_callback
         self._lock = threading.RLock()
         self._ready = threading.Event()
         self._thread: threading.Thread | None = None
@@ -120,6 +122,7 @@ class HotkeyManager:
         self._captured_spec = ""
         self._pressed_vks: set[int] = set()
         self._pressed_mods: set[str] = set()
+        self._modifier_started_at = 0.0
         self._active_vk = 0
         self._release_event: threading.Event | None = None
         self._closing = False
@@ -211,10 +214,14 @@ class HotkeyManager:
                         modifier = VK_TO_MODIFIER.get(vk)
                         if modifier:
                             if down:
+                                if not self._pressed_vks:
+                                    self._modifier_started_at = time.time()
                                 self._pressed_vks.add(vk)
                             elif up:
                                 self._pressed_vks.discard(vk)
                             self._pressed_mods = {VK_TO_MODIFIER[item] for item in self._pressed_vks}
+                            if not self._pressed_mods:
+                                self._modifier_started_at = 0.0
                             return user32.CallNextHookEx(self._hook, code, message, data)
 
                         if self._capture_active:
@@ -235,9 +242,19 @@ class HotkeyManager:
                             if self._pressed_mods != self._required_mods:
                                 return user32.CallNextHookEx(self._hook, code, message, data)
                             self._active_vk = vk
+                            if self.press_start_callback:
+                                try:
+                                    self.press_start_callback(self._modifier_started_at or time.time())
+                                except Exception:
+                                    pass
                             if self.press_callback:
                                 try:
                                     if self.press_callback():
+                                        if self.press_start_callback:
+                                            try:
+                                                self.press_start_callback(0.0)
+                                            except Exception:
+                                                pass
                                         self._release_event = None
                                         return (1 if self._suppress else
                                                 user32.CallNextHookEx(self._hook, code, message, data))

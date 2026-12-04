@@ -64,7 +64,8 @@ def settings() -> dict[str, str]:
     bundle_dir = Path(sys._MEIPASS) if PORTABLE else APP_DIR
     values = {
         "APP_THEME": "system",
-        "UI_ACCENT": "#25C98A", "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
+        "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#ffd43b",
+        "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
         "TTS_ENGINE": "piper",
         "PIPER_MODEL": str(bundle_dir / "models" / "ru_RU-irina-medium.onnx"),
         "PIPER_LENGTH_SCALE": "",
@@ -232,28 +233,6 @@ def piper_audio_file(text: str, cfg: dict[str, str]) -> Path:
         raise
 
 
-def _monitor_wave_level(audio_path: Path, stopped: threading.Event, volume: float | None = None) -> None:
-    from windows.audio_level import clear_level, write_pcm_level
-
-    try:
-        with wave.open(str(audio_path), "rb") as source:
-            sample_rate = source.getframerate()
-            if volume is None:
-                volume = max(0, min(100, int(settings()["MPV_PLAYBACK_VOLUME"]))) / 100
-            frames = max(1, sample_rate // 20)
-            while not stopped.is_set():
-                pcm = source.readframes(frames)
-                if not pcm:
-                    break
-                write_pcm_level(AUDIO_LEVEL, pcm, volume)
-                if stopped.wait(0.05):
-                    break
-    except (OSError, wave.Error, ValueError):
-        pass
-    finally:
-        clear_level(AUDIO_LEVEL)
-
-
 def piper_models() -> dict[str, str]:
     """Return available Piper model display names mapped to model paths."""
     bundle_dir = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else APP_DIR
@@ -328,16 +307,7 @@ def windows_speech(text: str, cfg: dict[str, str]) -> None:
 
         AUDIO_PATH.write_text(str(audio_path), encoding="utf-8")
         PLAYING.write_text(str(time.time()), encoding="ascii")
-        stopped = threading.Event()
-        monitor = threading.Thread(target=_monitor_wave_level, args=(audio_path, stopped),
-                                   kwargs={"volume": 1.0},
-                                   name="m4speech-sapi-wave-level", daemon=True)
-        monitor.start()
-        try:
-            winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
-        finally:
-            stopped.set()
-            monitor.join(timeout=0.5)
+        winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
     finally:
         if output_stream is not None:
             try:
@@ -375,19 +345,8 @@ async def worker(text: str) -> int:
                 AUDIO_PATH.write_text(str(audio_path), encoding="utf-8")
                 if os.name == "nt":
                     import winsound
-                    from windows.audio_level import clear_level
-
                     PLAYING.write_text(str(time.time()), encoding="ascii")
-                    stopped = threading.Event()
-                    monitor = threading.Thread(target=_monitor_wave_level, args=(audio_path, stopped),
-                                               name="m4speech-wave-level", daemon=True)
-                    monitor.start()
-                    try:
-                        winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
-                    finally:
-                        stopped.set()
-                        monitor.join(timeout=0.5)
-                        clear_level(AUDIO_LEVEL)
+                    winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
                     return 0
             elif engine == "windows":
                 started = time.perf_counter()
@@ -488,8 +447,9 @@ def main() -> int:
         import winsound
         import av
         import pygame
+        import soundcard
         av.CodecContext.create("mp3", "r")
-        console_print(f"winsound ready; pygame {pygame.version.ver}")
+        console_print(f"winsound ready; pygame {pygame.version.ver}; WASAPI loopback module ready")
         return 0
     if args == ["--verify-ui-runtime"]:
         import tkinter

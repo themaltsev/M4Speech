@@ -204,6 +204,7 @@
     syncCustomSelect(select);
     $("#volume-row").hidden = state.platform !== "Windows";
     $("#controls").querySelector("#suppress").closest(".setting-row").hidden = state.platform !== "Windows";
+    $(".idle-orb-setting").hidden = state.platform !== "Windows";
     $("#voice-label").textContent = select.value === "macos" ? "Голос macOS" : "Голос";
     $("#cloud-note").hidden = select.value !== "edge";
   }
@@ -227,6 +228,7 @@
     return {
       theme: document.querySelector("#theme-options .selected")?.dataset.value || "system",
       accent: getAccent(), sounds: state.sounds, sound_volume: state.soundVolume,
+      idle_orb_color: $("#idle-orb-color").value || "#ffd43b",
       engine: $("#engine").value, voice: $("#voice-select").value,
       speed: Number($("#speed").value), volume: Number($("#volume").value),
       hotkey: $("#hotkey").dataset.value || $("#hotkey").textContent,
@@ -250,6 +252,7 @@
       populateEngine(values.TTS_ENGINE || (state.platform === "Darwin" ? "macos" : "piper"));
       setTheme((values.APP_THEME || "system").toLowerCase());
       setAccent(values.UI_ACCENT || "#25C98A");
+      $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#ffd43b";
       state.sounds = values.UI_SOUNDS !== "false"; state.soundVolume = Math.max(0,Math.min(1,Number(values.UI_SOUND_VOLUME ?? .5)));
       $("#sound-toggle").setAttribute("aria-checked", String(state.sounds)); $("#sound-toggle").setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты");
       $("#sound-volume").value = state.soundVolume; $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`;
@@ -357,6 +360,7 @@
   $("#accent-cycle").addEventListener("click", () => { const colors = [...document.querySelectorAll("#accent-options button[data-color]")].map(button => button.dataset.color); const current = getAccent().toLowerCase(); const index = colors.findIndex(color => color.toLowerCase() === current); setAccent(colors[(index + 1) % colors.length]); animateMorph("#accent-cycle"); markDirty(); });
   $("#accent-options").addEventListener("click", event => { const button = event.target.closest("button[data-color]"); if (!button) return; setAccent(button.dataset.color, true); animateMorph("#accent-cycle"); markDirty(); });
   $("#custom-accent").addEventListener("input", event => { setAccent(event.target.value, true); animateMorph("#accent-cycle"); markDirty(); });
+  $("#idle-orb-color").addEventListener("input", markDirty);
   $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); animateMorph("#sound-toggle"); if (state.sounds) uiSounds.play("toggle"); markDirty(); });
   $("#sound-volume").addEventListener("input", event => { syncRangeFill(event.target); state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(); });
   $("#engine").addEventListener("change", async () => { populateEngine($("#engine").value); await loadVoices(); markDirty(); });

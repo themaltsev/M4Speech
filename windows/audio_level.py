@@ -5,6 +5,7 @@ import array
 import math
 import os
 from pathlib import Path
+import threading
 
 
 def write_pcm_level(path: Path, pcm: bytes, volume: float = 1.0) -> float:
@@ -19,10 +20,17 @@ def write_pcm_level(path: Path, pcm: bytes, volume: float = 1.0) -> float:
         # Match the web analyser's gain: ordinary speech should drive the orb
         # visibly rather than changing its radius by a fraction of one pixel.
         level = max(0.0, min(1.0, audible * 10.0)) ** 0.8
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(f"{level:.4f}\n", encoding="ascii")
-    os.replace(temporary, path)
+    write_level(path, level)
     return level
+
+
+def write_level(path: Path, level: float) -> None:
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    temporary.write_text(f"{max(0.0, min(1.0, level)):.4f}\n", encoding="ascii")
+    try:
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def read_level(path: Path) -> float:
@@ -35,3 +43,47 @@ def read_level(path: Path) -> float:
 def clear_level(path: Path) -> None:
     path.unlink(missing_ok=True)
     path.with_suffix(".tmp").unlink(missing_ok=True)
+
+
+def monitor_system_output(path: Path, playing_path: Path, stop: threading.Event,
+                          on_error=None) -> None:
+    """Publish RMS from the default Windows render endpoint via WASAPI loopback.
+
+    This deliberately measures the audio Windows is actually sending to its
+    output device, rather than a source WAV or decoded TTS buffer.
+    """
+    while not stop.is_set():
+        if not playing_path.exists():
+            clear_level(path)
+            stop.wait(0.08)
+            continue
+        try:
+            import numpy as np
+            import soundcard as sc
+
+            speaker = sc.default_speaker()
+            loopback = sc.get_microphone(speaker.name, include_loopback=True)
+            if not getattr(loopback, "isloopback", False):
+                matches = [mic for mic in sc.all_microphones(include_loopback=True)
+                           if getattr(mic, "isloopback", False)
+                           and speaker.name.casefold() in mic.name.casefold()]
+                if not matches:
+                    raise RuntimeError("WASAPI loopback endpoint for the default speaker was not found")
+                loopback = matches[0]
+            channels = list(range(max(2, int(speaker.channels))))
+            # 200 ms endpoint buffer, read in 100 ms chunks for responsive motion.
+            with loopback.recorder(samplerate=48000, channels=channels, blocksize=9600) as recorder:
+                while not stop.is_set() and playing_path.exists():
+                    samples = recorder.record(numframes=4800)
+                    if samples is None or not samples.size:
+                        write_level(path, 0.0)
+                        continue
+                    rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float64))))
+                    level = max(0.0, min(1.0, rms * 10.0)) ** 0.8
+                    write_level(path, level)
+        except Exception as error:
+            clear_level(path)
+            if on_error is not None:
+                on_error(error)
+            stop.wait(0.5)
+    clear_level(path)

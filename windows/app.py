@@ -117,6 +117,9 @@ class Runtime:
         self.window = None
         self.icon = None
         self.activity_overlay = None
+        self.output_monitor_stop = threading.Event()
+        self.output_monitor_last_error = 0.0
+        self.hotkey_pressed_at = 0.0
         self.activity_ready = threading.Event()
         self.activity_key = None
         self.cancel_flash_until = 0.0
@@ -135,6 +138,7 @@ class Runtime:
         self.hotkey = HotkeyManager(
             lambda: self.commands.put(("toggle_speech", None)),
             press_callback=self._stop_on_hotkey_press,
+            press_start_callback=self._on_hotkey_press,
         )
         self.worker_lock = threading.Lock()
         self.selection_pending = False
@@ -206,7 +210,7 @@ class Runtime:
     def _handle_webview_request(self, request: dict[str, object]) -> dict[str, object]:
         action = str(request.get("action", ""))
         if action == "get_state":
-            allowed = {"APP_THEME", "UI_ACCENT", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+            allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
                        "CHECK_UPDATES_ON_STARTUP"}
             from updates import CURRENT_VERSION
@@ -223,7 +227,7 @@ class Runtime:
             error = self.apply_settings({str(key): str(value) for key, value in values.items()})
             if error:
                 return {"error": error}
-            allowed = {"APP_THEME", "UI_ACCENT", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+            allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
                        "CHECK_UPDATES_ON_STARTUP"}
             return {"settings": {key: value for key, value in self.current_settings().items() if key in allowed}}
@@ -437,6 +441,12 @@ class Runtime:
             self.log.exception("Could not start immediate speech stop")
             return False
 
+    def _on_hotkey_press(self, started_at: float) -> None:
+        """Start the preparation timer at the first key-down event."""
+        self.hotkey_pressed_at = started_at
+        self.selection_started_at = 0.0
+        self.frozen_elapsed = None
+
     def _stop_from_menu(self) -> bool:
         """Manual tray Stop never replaces speech from the current selection."""
         if not self.speech.active_pid() or not self.stop_lock.acquire(blocking=False):
@@ -467,7 +477,8 @@ class Runtime:
         if pending is not None:
             self.pending_hotkey_switch = None
             self.selection_pending = True
-            self.selection_started_at = time.time()
+            self.selection_started_at = self.hotkey_pressed_at or time.time()
+            self.hotkey_pressed_at = 0.0
             self.cancel_flash_until = 0.0
             self.frozen_elapsed = None
             self.cancel_pending = False
@@ -519,6 +530,7 @@ class Runtime:
             return
 
         if self.selection_pending:
+            self.hotkey_pressed_at = 0.0
             self.cancel_pending = True
             self._flash_cancel()
             if self.speech.active_pid():
@@ -528,7 +540,8 @@ class Runtime:
                 play("speech-cancel")
             return
         self.selection_pending = True
-        self.selection_started_at = time.time()
+        self.selection_started_at = self.hotkey_pressed_at or time.time()
+        self.hotkey_pressed_at = 0.0
         self.cancel_flash_until = 0.0
         self.frozen_elapsed = None
         self.cancel_pending = False
@@ -626,7 +639,7 @@ class Runtime:
 
         pid = self.speech.active_pid()
         playing = bool(pid and self.speech.PLAYING.exists())
-        preparing = self.selection_pending or pid is not None
+        preparing = self.selection_pending or pid is not None or bool(self.hotkey_pressed_at)
         monotonic_now = time.monotonic()
         cancelled = monotonic_now < self.cancel_flash_until
         if playing:
@@ -660,7 +673,7 @@ class Runtime:
         self.activity_scale_level = scale_level
         drive = max(0.0, min(1.0, filament_level)) ** 0.8
         self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * (1.0 + drive * 0.65)
-        started = self.selection_started_at
+        started = self.selection_started_at or self.hotkey_pressed_at
         if not started and pid:
             try:
                 started = float(self.speech.STARTED.read_text(encoding="ascii"))
@@ -684,13 +697,18 @@ class Runtime:
         # Do not show a second yellow preparation phase during that teardown.
         if self.frozen_elapsed is not None and not playing and not self.selection_pending:
             preparing = False
-        visible = cancelled or preparing or finishing
-        if not visible:
+        visible = True  # Keep the orb in the notification area while idle.
+        if not preparing and not playing and not finishing and not cancelled:
             elapsed = 0
             self.activity_finished_elapsed = 0
+            if pid is None:
+                self.selection_started_at = 0.0
+        accent_color = self.config.get("UI_ACCENT", "#25C98A")
+        idle_color = self.config.get("UI_IDLE_COLOR", "#ffd43b")
         key = (visible, cancelled, playing if not cancelled else False,
                round(filament_level, 2), elapsed if not cancelled else 0,
-               int(time.monotonic() * 18) if (playing or finishing) and not cancelled else 0)
+               int(time.monotonic() * 10) if (playing or finishing) and not cancelled else 0,
+               accent_color, idle_color)
         if key == self.activity_key:
             return
         self.activity_key = key
@@ -711,7 +729,8 @@ class Runtime:
             indicator_icon(elapsed, (playing or finishing) and not cancelled, cancelled,
                            filament_level if (playing or finishing) and not cancelled else 0.0,
                            self.activity_animation_time, scale_level,
-                           accent=self.config.get("UI_ACCENT", "#25C98A")), visible
+                           accent=accent_color, idle_color=idle_color,
+                           show_timer=preparing and not playing), visible
         )
 
     def _refresh_tray(self) -> None:
@@ -720,10 +739,11 @@ class Runtime:
         except Exception:
             self.log.exception("Tray status update failed")
         if not self.closing:
-            self.root.after(50, self._refresh_tray)
+            self.root.after(100, self._refresh_tray)
 
     def close(self) -> None:
         self.closing = True
+        self.output_monitor_stop.set()
         try:
             if self.window:
                 self.window.close()
@@ -758,9 +778,23 @@ class Runtime:
         self.window = WindowsSettingsController(self.pipe_name)
         self.root.withdraw()
         self._make_tray()
+        from windows.audio_level import monitor_system_output
+
+        def report_output_error(error):
+            now = time.monotonic()
+            if now - self.output_monitor_last_error >= 30.0:
+                self.output_monitor_last_error = now
+                self.log.info("WASAPI output meter unavailable (%s)", type(error).__name__)
+
+        threading.Thread(
+            target=monitor_system_output,
+            args=(self.speech.AUDIO_LEVEL, self.speech.PLAYING, self.output_monitor_stop,
+                  report_output_error),
+            name="m4speech-wasapi-output-meter", daemon=True,
+        ).start()
         threading.Thread(target=self._serve_ipc, name="m4speech-ipc", daemon=True).start()
         self.root.after(60, self._dispatch)
-        self.root.after(50, self._refresh_tray)
+        self.root.after(100, self._refresh_tray)
         if not self.hidden:
             self.show()
         try:

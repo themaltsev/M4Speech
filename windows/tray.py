@@ -22,18 +22,25 @@ def accent_color() -> str:
     return "#0078d7"
 
 
-def _indicator_color(playing: bool, cancelled: bool, accent: str | None = None) -> str:
+def _indicator_color(playing: bool, cancelled: bool, accent: str | None = None,
+                     idle_color: str | None = None) -> str:
     if playing:
-        return accent or "#26d979"  # Use the GUI accent while voice is playing.
-    if cancelled:
-        return "#ffd43b"  # Yellow — cancelled flash
-    return "#ffd43b"      # Yellow — preparing (timer running)
+        candidate, fallback = accent, "#26d979"
+    elif cancelled:
+        candidate, fallback = "#ffd43b", "#ffd43b"
+    else:
+        candidate, fallback = idle_color, "#ffd43b"
+    if (isinstance(candidate, str) and len(candidate) == 7 and candidate.startswith("#")
+            and all(char in "0123456789abcdefABCDEF" for char in candidate[1:])):
+        return candidate
+    return fallback
 
 
 def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False,
-                  amplitude: float = 0.0, accent: str | None = None) -> str:
-    color = _indicator_color(playing, cancelled, accent)
-    label = '' if cancelled else str(max(0, elapsed_seconds))
+                  amplitude: float = 0.0, accent: str | None = None,
+                  idle_color: str | None = None, show_timer: bool = True) -> str:
+    color = _indicator_color(playing, cancelled, accent, idle_color)
+    label = str(max(0, elapsed_seconds)) if show_timer and not cancelled else ''
     size = 20 if len(label) <= 2 else 16 if len(label) == 3 else 12
     radius = 21.2 + max(0.0, min(1.0, amplitude)) * 4.0
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
@@ -44,7 +51,8 @@ def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bo
 
 def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False,
                    amplitude: float = 0.0, animation_time: float = 0.0,
-                   scale_level: float | None = None, accent: str | None = None) -> Image.Image:
+                  scale_level: float | None = None, accent: str | None = None,
+                  idle_color: str | None = None, show_timer: bool = True) -> Image.Image:
     """Render a compact cPush-derived orb; adapted from M4Desing/M4Proxy 974845d."""
     factor = 4
     size = 48 * factor
@@ -53,7 +61,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     drive = level ** 0.8
     scale_drive = level if scale_level is None else max(0.0, min(1.0, scale_level))
     phase = animation_time
-    color_hex = _indicator_color(playing, cancelled, accent)
+    color_hex = _indicator_color(playing, cancelled, accent, idle_color)
     color = tuple(int(color_hex[index:index + 2], 16) for index in (1, 3, 5))
 
     orb = Image.new('RGBA', (size, size))
@@ -136,7 +144,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     # Drop sub-visible Lanczos residue so the overlay edges stay truly transparent.
     result.putalpha(result.getchannel('A').point(lambda value: 0 if value < 2 else value))
     # Timer only during preparation (yellow phase). When playing, hide it.
-    if not cancelled and not playing:
+    if show_timer and not cancelled and not playing:
         label = str(max(0, elapsed_seconds))
         font_size = 20 if len(label) <= 2 else 16 if len(label) == 3 else 12
         try:

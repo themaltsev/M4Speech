@@ -25,7 +25,8 @@ def frontend_path() -> Path:
 
 def defaults(system: str) -> dict[str, str]:
     return {"APP_THEME": "system", "TTS_ENGINE": "macos" if system == "Darwin" else "piper",
-            "UI_ACCENT": "#25C98A", "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
+            "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#ffd43b",
+            "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
             "MPV_PLAYBACK_SPEED": "1.35", "PIPER_VOLUME": "1.0", "MPV_PLAYBACK_VOLUME": "100",
             "HOTKEY": "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape",
             "HOTKEY_SUPPRESS": "true", "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "WINDOWS_TTS_VOICE": "",
@@ -66,8 +67,8 @@ class SettingsApi:
     def get_audio_activity(self) -> dict[str, Any]:
         if self.system != "Windows":
             return {"playing": False, "level": 0.0}
-        # Read the worker's shared meter directly: the main IPC listener is
-        # occupied while its test_voice request waits for playback to finish.
+        # The tray runtime continuously samples the active WASAPI loopback
+        # endpoint and shares its output level with the settings WebView.
         from windows.speech import AUDIO_LEVEL, PLAYING
         from windows.audio_level import read_level
         playing = PLAYING.exists()
@@ -104,8 +105,11 @@ class SettingsApi:
         volume = max(0, min(100, int(float(values.get("volume", 100)))))
         accent = str(values.get("accent", "#25C98A"))
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): accent = "#25C98A"
+        idle_color = str(values.get("idle_orb_color", "#ffd43b"))
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", idle_color): idle_color = "#ffd43b"
         sound_volume = max(0, min(1, float(values.get("sound_volume", .5))))
         result = {"APP_THEME": str(values.get("theme", "system")), "UI_ACCENT": accent.upper(),
+                  "UI_IDLE_COLOR": idle_color.upper(),
                   "UI_SOUNDS": str(values.get("sounds") is True).lower(),
                   "UI_SOUND_VOLUME": f"{sound_volume:.2f}", "TTS_ENGINE": engine,
                   "MPV_PLAYBACK_SPEED": f"{speed:.2f}", "EDGE_TTS_RATE": f"{round((speed-1)*100):+d}%",
