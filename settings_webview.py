@@ -25,7 +25,7 @@ def frontend_path() -> Path:
 
 def defaults(system: str) -> dict[str, str]:
     return {"APP_THEME": "system", "TTS_ENGINE": "macos" if system == "Darwin" else "piper",
-            "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#ffd43b",
+            "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#32B8C7",
             "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
             "MPV_PLAYBACK_SPEED": "1.35", "PIPER_VOLUME": "1.0", "MPV_PLAYBACK_VOLUME": "100",
             "HOTKEY": "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape",
@@ -111,8 +111,8 @@ class SettingsApi:
         volume = max(0, min(100, int(float(values.get("volume", 100)))))
         accent = str(values.get("accent", "#25C98A"))
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent): accent = "#25C98A"
-        idle_color = str(values.get("idle_orb_color", "#ffd43b"))
-        if not re.fullmatch(r"#[0-9a-fA-F]{6}", idle_color): idle_color = "#ffd43b"
+        idle_color = str(values.get("idle_orb_color", "#32B8C7"))
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", idle_color): idle_color = "#32B8C7"
         sound_volume = max(0, min(1, float(values.get("sound_volume", .5))))
         result = {"APP_THEME": str(values.get("theme", "system")), "UI_ACCENT": accent.upper(),
                   "UI_IDLE_COLOR": idle_color.upper(),

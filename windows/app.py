@@ -152,6 +152,11 @@ class Runtime:
         self.startup_warning = ""
         self.config = self.current_settings()
         self.saved = self._read_saved()
+        # Older releases defaulted the idle orb to yellow. Migrate that
+        # default once; a later explicit user selection remains untouched.
+        if self.saved.get("UI_IDLE_COLOR", "").strip().casefold() == "#ffd43b":
+            self.log.info("Migrating legacy yellow idle orb color to cyan")
+            self._write_settings({"UI_IDLE_COLOR": "#32B8C7"})
         try:
             self.hotkey.apply(self.config.get("HOTKEY", "alt+esc"), self._suppression())
         except Exception as exc:
@@ -797,7 +802,7 @@ class Runtime:
             if pid is None:
                 self.selection_started_at = 0.0
         accent_color = self.config.get("UI_ACCENT", "#25C98A")
-        idle_color = self.config.get("UI_IDLE_COLOR", "#ffd43b")
+        idle_color = self.config.get("UI_IDLE_COLOR", "#32B8C7")
         key = (visible, cancelled, playing if not cancelled else False,
                round(filament_level, 2), elapsed if not cancelled else 0,
                int(time.monotonic() * 10) if (playing or finishing) and not cancelled else 0,

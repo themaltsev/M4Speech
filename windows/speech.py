@@ -64,7 +64,7 @@ def settings() -> dict[str, str]:
     bundle_dir = Path(sys._MEIPASS) if PORTABLE else APP_DIR
     values = {
         "APP_THEME": "system",
-        "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#ffd43b",
+        "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#32B8C7",
         "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
         "TTS_ENGINE": "piper",
         "PIPER_MODEL": str(bundle_dir / "models" / "ru_RU-irina-medium.onnx"),

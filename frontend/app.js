@@ -228,7 +228,7 @@
     return {
       theme: document.querySelector("#theme-options .selected")?.dataset.value || "system",
       accent: getAccent(), sounds: state.sounds, sound_volume: state.soundVolume,
-      idle_orb_color: $("#idle-orb-color").value || "#ffd43b",
+      idle_orb_color: $("#idle-orb-color").value || "#32B8C7",
       engine: $("#engine").value, voice: $("#voice-select").value,
       speed: Number($("#speed").value), volume: Number($("#volume").value),
       hotkey: $("#hotkey").dataset.value || $("#hotkey").textContent,
@@ -252,7 +252,7 @@
       populateEngine(values.TTS_ENGINE || (state.platform === "Darwin" ? "macos" : "piper"));
       setTheme((values.APP_THEME || "system").toLowerCase());
       setAccent(values.UI_ACCENT || "#25C98A");
-      $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#ffd43b";
+      $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#32B8C7";
       state.sounds = values.UI_SOUNDS !== "false"; state.soundVolume = Math.max(0,Math.min(1,Number(values.UI_SOUND_VOLUME ?? .5)));
       $("#sound-toggle").setAttribute("aria-checked", String(state.sounds)); $("#sound-toggle").setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты");
       $("#sound-volume").value = state.soundVolume; $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`;

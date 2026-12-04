@@ -26,10 +26,9 @@ def _indicator_color(playing: bool, cancelled: bool, accent: str | None = None,
                      idle_color: str | None = None) -> str:
     if playing:
         candidate, fallback = accent, "#26d979"
-    elif cancelled:
-        candidate, fallback = "#ffd43b", "#ffd43b"
     else:
-        candidate, fallback = idle_color, "#ffd43b"
+        # Stop/cancel is not a third visual mode: the orb returns to idle.
+        candidate, fallback = idle_color, "#32b8c7"
     if (isinstance(candidate, str) and len(candidate) == 7 and candidate.startswith("#")
             and all(char in "0123456789abcdefABCDEF" for char in candidate[1:])):
         return candidate
