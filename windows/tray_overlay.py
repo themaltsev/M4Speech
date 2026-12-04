@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import tkinter as tk
 import time
+import logging
 from ctypes import wintypes
 
 from PIL import ImageTk
@@ -40,6 +41,9 @@ class TrayActivityOverlay:
         self._use_layered: bool | None = None
         self._last_rect = None
         self._last_rect_at = 0.0
+        self._last_anchor_source = None
+        self._last_anchor_failure_at = 0.0
+        self.log = logging.getLogger("m4speech")
 
     def _chevron_rect(self):
         """Find the overflow button, falling back to the native tray area.
@@ -70,7 +74,7 @@ class TrayActivityOverlay:
                             rect = control.rectangle()
                             if rect.width() > 0 and rect.height() > 0:
                                 self._last_rect = (rect.left, rect.top, rect.right,
-                                                   rect.bottom, horizontal)
+                                                   rect.bottom, horizontal, "uia-chevron")
                                 self._last_rect_at = now
                                 return self._last_rect
         except Exception:
@@ -97,7 +101,7 @@ class TrayActivityOverlay:
                 if tray:
                     rect = win32gui.GetWindowRect(tray)
                     if rect[2] > rect[0] and rect[3] > rect[1]:
-                        self._last_rect = (*rect, horizontal)
+                        self._last_rect = (*rect, horizontal, "win32-tray-area")
                         self._last_rect_at = now
                         return self._last_rect
                 if taskbar_rect[2] > taskbar_rect[0] and taskbar_rect[3] > taskbar_rect[1]:
@@ -106,10 +110,12 @@ class TrayActivityOverlay:
                     # far-left/top corner if TrayNotifyWnd is unavailable too.
                     if horizontal:
                         fallback = (taskbar_rect[2] - 40, taskbar_rect[1],
-                                    taskbar_rect[2], taskbar_rect[3], horizontal)
+                                    taskbar_rect[2], taskbar_rect[3], horizontal,
+                                    "win32-taskbar-edge")
                     else:
                         fallback = (taskbar_rect[0], taskbar_rect[3] - 40,
-                                    taskbar_rect[2], taskbar_rect[3], horizontal)
+                                    taskbar_rect[2], taskbar_rect[3], horizontal,
+                                    "win32-taskbar-edge")
                     self._last_rect = fallback
                     self._last_rect_at = now
                     return self._last_rect
@@ -120,8 +126,15 @@ class TrayActivityOverlay:
     def _place(self) -> bool:
         anchor = self._chevron_rect()
         if anchor is None:
+            now = time.monotonic()
+            if now - self._last_anchor_failure_at >= 10.0:
+                self._last_anchor_failure_at = now
+                self.log.warning("Activity orb placement failed: no UIA chevron or Win32 taskbar anchor")
             return False
-        left, top, right, bottom, horizontal = anchor
+        left, top, right, bottom, horizontal, source = anchor
+        if source != self._last_anchor_source:
+            self._last_anchor_source = source
+            self.log.info("Activity orb positioned using %s", source)
         if horizontal:
             x = left - self.GAP - self.SIZE
             y = top + ((bottom - top) - self.SIZE) // 2

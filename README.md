@@ -52,7 +52,12 @@
 
 Основные параметры в `config.env`: `TTS_ENGINE`, `PIPER_MODEL`, `PIPER_VOLUME`, `WINDOWS_TTS_VOICE`, `MACOS_TTS_VOICE`, `EDGE_TTS_VOICE`, `EDGE_TTS_RATE`, `MPV_PLAYBACK_SPEED`, `MPV_PLAYBACK_VOLUME` и `HOTKEY`. Большинство параметров можно менять в окне приложения.
 
-На Windows журнал находится в `state\\logs\\m4speech.log` рядом с portable-файлом/в папке установки. На Linux и macOS журнал и служебное состояние создаются установщиками в каталоге приложения.
+На установленной Windows-копии журналы находятся здесь:
+
+- `%LOCALAPPDATA%\\M4SPEECH\\logs\\m4speech.log` — события приложения, хоткея, шарика и WASAPI-монитора.
+- `%LOCALAPPDATA%\\M4SPEECH\\state\\tts.log` — запуск/остановка и ошибки процесса озвучивания.
+
+В portable-сборке соответствующие файлы находятся в `logs\\m4speech.log` и `state\\tts.log` рядом с `M4SPEECH.exe`. На Linux и macOS журнал и служебное состояние создаются установщиками в каталоге приложения.
 
 ## Команды Ubuntu
 

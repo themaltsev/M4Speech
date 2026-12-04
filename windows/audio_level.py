@@ -6,6 +6,7 @@ import math
 import os
 from pathlib import Path
 import threading
+import time
 
 
 def write_pcm_level(path: Path, pcm: bytes, volume: float = 1.0) -> float:
@@ -28,7 +29,17 @@ def write_level(path: Path, level: float) -> None:
     temporary = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     temporary.write_text(f"{max(0.0, min(1.0, level)):.4f}\n", encoding="ascii")
     try:
-        os.replace(temporary, path)
+        # Windows can refuse an atomic replacement while the UI briefly has
+        # the previous sample open. Retry that transient sharing violation
+        # instead of tearing down the WASAPI reader after a single collision.
+        for attempt in range(8):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError:
+                if attempt == 7:
+                    raise
+                time.sleep(0.003)
     finally:
         temporary.unlink(missing_ok=True)
 

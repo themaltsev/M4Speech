@@ -132,6 +132,8 @@ class Runtime:
         self.activity_filament_level = 0.0
         self.activity_scale_level = 0.0
         self.activity_animation_time = 0.0
+        self.last_activity_mode = None
+        self.last_orb_meter_log_at = 0.0
         self.stop_lock = threading.Lock()
         self.current_selection_hash: str | None = None
         self.pending_hotkey_switch: dict[str, object] | None = None
@@ -406,10 +408,13 @@ class Runtime:
 
     def _stop_on_hotkey_press(self) -> bool:
         """Stop at key-down, then compare the selection after the hotkey is released."""
-        if not self.speech.active_pid():
+        active_pid = self.speech.active_pid()
+        if not active_pid:
             return False
         if not self.stop_lock.acquire(blocking=False):
+            self.log.info("Hotkey stop ignored: another stop is already in progress pid=%s", active_pid)
             return True
+        self.log.info("Hotkey stop requested pid=%s", active_pid)
         pending: dict[str, object] = {
             "selection_hash": self.current_selection_hash,
             "event": threading.Event(),
@@ -418,11 +423,14 @@ class Runtime:
         self.pending_hotkey_switch = pending
 
         def stop_worker():
+            stop_started = time.monotonic()
             try:
                 stopped = self.speech.stop_speech(play_cancel=False)
                 pending["stopped"] = stopped
                 if stopped:
                     self.current_selection_hash = None
+                self.log.info("Hotkey stop finished pid=%s stopped=%s elapsed_ms=%.0f",
+                              active_pid, stopped, (time.monotonic() - stop_started) * 1000)
             except Exception:
                 self.log.exception("Immediate speech stop failed")
             finally:
@@ -502,6 +510,8 @@ class Runtime:
                         text = selected_text(self.hotkey).strip()
                         old_hash = pending["selection_hash"]
                         digest = hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
+                        self.log.info("Post-stop selection: stopped=%s present=%s unchanged=%s",
+                                      stopped, bool(text), bool(text) and digest == old_hash)
                         should_start = bool(text) and (
                             not stopped or old_hash is None or digest != old_hash
                         )
@@ -671,6 +681,10 @@ class Runtime:
         scale_response = 0.12 if amplitude > scale_level else 0.22
         scale_level += (amplitude - scale_level) * (1.0 - math.exp(-amplitude_delta / scale_response))
         self.activity_scale_level = scale_level
+        if playing and monotonic_now - self.last_orb_meter_log_at >= 1.0:
+            self.last_orb_meter_log_at = monotonic_now
+            self.log.info("Activity orb meter: raw=%.3f filtered=%.3f",
+                          raw_amplitude, filament_level)
         drive = max(0.0, min(1.0, filament_level)) ** 0.8
         self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * (1.0 + drive * 0.65)
         started = self.selection_started_at or self.hotkey_pressed_at
@@ -723,6 +737,10 @@ class Runtime:
             if pid is None:
                 self.frozen_elapsed = None
         self.tray_status = state
+        mode = "cancelled" if cancelled else "playing" if playing else "preparing" if preparing else "idle"
+        if mode != self.last_activity_mode:
+            self.last_activity_mode = mode
+            self.log.info("Activity orb state changed: %s", mode)
         self.icon.title = f"M4Speech — {state.lower()}"
         from windows.tray import indicator_icon
         self.activity_overlay.set_indicator(

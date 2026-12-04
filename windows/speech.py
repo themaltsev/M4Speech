@@ -132,6 +132,7 @@ def active_pid() -> int | None:
 def stop_speech(*, play_cancel: bool = True) -> bool:
     if os.name != "nt":
         return False
+    stop_started = time.monotonic()
     from windows.processes import read_worker_state, terminate_worker
     worker = read_worker_state(PID)
     if not worker:
@@ -141,11 +142,13 @@ def stop_speech(*, play_cancel: bool = True) -> bool:
         return False
     if not terminate_worker(*worker):
         with LOG.open("a", encoding="utf-8") as log:
-            log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} STOP_FAILED pid={worker[0]}\n")
+            elapsed_ms = (time.monotonic() - stop_started) * 1000
+            log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} STOP_FAILED pid={worker[0]} elapsed_ms={elapsed_ms:.0f}\n")
         active_pid()  # Clear only stale or mismatched state.
         return False
     with LOG.open("a", encoding="utf-8") as log:
-        log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} STOPPED pid={worker[0]}\n")
+        elapsed_ms = (time.monotonic() - stop_started) * 1000
+        log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} STOPPED pid={worker[0]} elapsed_ms={elapsed_ms:.0f}\n")
     PID.unlink(missing_ok=True)
     _cleanup_audio_temp()
     PLAYING.unlink(missing_ok=True)
@@ -191,10 +194,11 @@ def start(text: str, *, outlives_parent: bool = False, play_start: bool = True) 
             env = frozen_child_environment(outlives_parent=outlives_parent) or os.environ.copy()
             env["M4SPEECH_WORKER_TEXT"] = text
             with LOG.open("a", encoding="utf-8") as log:
-                log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} WORKER_SPAWN engine={settings()['TTS_ENGINE']}\n")
+                log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} WORKER_SPAWN engine={settings()['TTS_ENGINE']} parent_pid={os.getpid()}\n")
                 proc = subprocess.Popen(worker_command, stdin=subprocess.DEVNULL, stdout=log,
                                         stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW,
                                         env=env)
+                log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} WORKER_PROCESS pid={proc.pid}\n")
             from windows.processes import write_worker_state
             write_worker_state(PID, proc.pid)
             if play_start:
@@ -350,6 +354,8 @@ async def worker(text: str) -> int:
                     return 0
             elif engine == "windows":
                 started = time.perf_counter()
+                with LOG.open("a", encoding="utf-8") as log:
+                    log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} SAPI_START pid={os.getpid()}\n")
                 windows_speech(text, cfg)
                 elapsed_ms = (time.perf_counter() - started) * 1000
                 with LOG.open("a", encoding="utf-8") as log:

@@ -10,6 +10,7 @@ def play(name: str) -> None:
     """Play one of the bundled WAV cues without blocking the UI or hotkey thread."""
     if name not in {"speech-start", "speech-cancel"}:
         return
+    logging.getLogger("m4speech").info("Playback cue requested: %s", name)
     bundle = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
     path = bundle / "resources" / "sounds" / f"{name}.wav"
     try:
