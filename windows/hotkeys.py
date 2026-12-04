@@ -163,7 +163,7 @@ class HotkeyManager:
         self._ready.clear()
         self._hook_error = None
         self._closing = False
-        self._thread = threading.Thread(target=self._hook_loop, name="m4tts-keyboard-hook", daemon=True)
+        self._thread = threading.Thread(target=self._hook_loop, name="m4speech-keyboard-hook", daemon=True)
         self._thread.start()
         if not self._ready.wait(3.0):
             raise RuntimeError("Таймаут установки Windows keyboard hook")
@@ -246,7 +246,7 @@ class HotkeyManager:
                             release_event = threading.Event()
                             self._release_event = release_event
                             threading.Thread(target=self._invoke_after_release, args=(release_event,),
-                                             name="m4tts-hotkey-release", daemon=True).start()
+                                             name="m4speech-hotkey-release", daemon=True).start()
                             return 1 if self._suppress else user32.CallNextHookEx(self._hook, code, message, data)
                         if up and self._active_vk == vk:
                             self._active_vk = 0

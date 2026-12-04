@@ -33,18 +33,18 @@ def _profile_key() -> str:
 
 
 def _logger(speech) -> logging.Logger:
-    log = logging.getLogger("m4tts")
+    log = logging.getLogger("m4speech")
     if log.handlers:
         return log
     log.setLevel(logging.INFO)
-    log_path = speech.ROOT / "logs" / "m4-tts.log"
+    log_path = speech.ROOT / "logs" / "m4speech.log"
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         handler = logging.FileHandler(log_path, encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         log.addHandler(handler)
     except OSError:
-        fallback = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "M4SPEECH" / "m4-tts.log"
+        fallback = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "M4SPEECH" / "m4speech.log"
         fallback.parent.mkdir(parents=True, exist_ok=True)
         log.addHandler(logging.FileHandler(fallback, encoding="utf-8"))
     return log
@@ -198,10 +198,10 @@ class Runtime:
             allowed = {"APP_THEME", "UI_ACCENT", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS"}
             from updates import CURRENT_VERSION
-            from settings_gui import autostart_path
+            from settings_gui import enabled_at_startup
             settings = {key: value for key, value in self.current_settings().items() if key in allowed}
             return {"platform": "Windows", "version": CURRENT_VERSION, "settings": settings,
-                    "engine_options": ["piper", "edge", "windows"], "autostart": autostart_path().exists(),
+                    "engine_options": ["piper", "edge", "windows"], "autostart": enabled_at_startup(),
                     "status": self.status_text(), "startup_warning": self.startup_warning,
                     "capabilities": {"self_update": bool(self.speech.PORTABLE), "test_voice": True}}
         if action == "apply_settings":
@@ -283,7 +283,7 @@ class Runtime:
         self.activity_ready.set()
         self.icon_waiting = image
         self.icon_playing = playing_image
-        threading.Thread(target=self._tray_loop, name="m4tts-tray", daemon=True).start()
+        threading.Thread(target=self._tray_loop, name="m4speech-tray", daemon=True).start()
 
     def _tray_loop(self) -> None:
         try:
@@ -307,8 +307,8 @@ class Runtime:
         return "Приложение работает в системном трее"
 
     def autostart_enabled(self) -> bool:
-        from settings_gui import autostart_path
-        return autostart_path().exists()
+        from settings_gui import enabled_at_startup
+        return enabled_at_startup()
 
     def _write_settings(self, values: dict[str, str], replace: bool = False) -> None:
         ordered = {} if replace else dict(self.saved)
@@ -356,7 +356,7 @@ class Runtime:
             except Exception as exc:
                 self.log.exception("Voice test failed (%s)", type(exc).__name__)
                 self.commands.put(("voice_result", (callback, False, "Ошибка теста голоса. Подробности в журнале.")))
-        threading.Thread(target=run, name="m4tts-voice-test", daemon=True).start()
+        threading.Thread(target=run, name="m4speech-voice-test", daemon=True).start()
 
     def fetch_voices(self, engine: str, callback) -> None:
         def run():
@@ -376,7 +376,7 @@ class Runtime:
             except Exception as exc:
                 self.log.info("Could not refresh %s voice list (%s)", engine, type(exc).__name__)
                 self.commands.put(("voices_result", (callback, {})))
-        threading.Thread(target=run, name="m4tts-edge-voices", daemon=True).start()
+        threading.Thread(target=run, name="m4speech-edge-voices", daemon=True).start()
 
     def pause_hotkey(self) -> None:
         self.hotkey.suspend(True)
@@ -413,7 +413,7 @@ class Runtime:
                 self.stop_lock.release()
 
         try:
-            threading.Thread(target=stop_worker, name="m4tts-stop-speech", daemon=True).start()
+            threading.Thread(target=stop_worker, name="m4speech-stop-speech", daemon=True).start()
             # Let HotkeyManager invoke us again after the key and modifiers are
             # released; reading a selection while Ctrl/Alt is still down can
             # interfere with clipboard-based selection capture.
@@ -442,7 +442,7 @@ class Runtime:
             self.commands.put(("speech_stopped", stopped))
 
         try:
-            threading.Thread(target=stop_worker, name="m4tts-tray-stop", daemon=True).start()
+            threading.Thread(target=stop_worker, name="m4speech-tray-stop", daemon=True).start()
         except Exception:
             self.stop_lock.release()
             self.log.exception("Could not start tray stop")
@@ -496,7 +496,7 @@ class Runtime:
                     play("speech-cancel")
                     self.commands.put(("speech_stopped", True))
 
-            threading.Thread(target=read_replacement, name="m4tts-selection-toggle", daemon=True).start()
+            threading.Thread(target=read_replacement, name="m4speech-selection-toggle", daemon=True).start()
             return
 
         active = self.speech.active_pid()
@@ -550,7 +550,7 @@ class Runtime:
                     self.log.exception("Selection/speech start failed (%s)", type(exc).__name__)
                     self.commands.put(("notify_error", None))
                     self.selection_pending = False
-        threading.Thread(target=read_and_speak, name="m4tts-selection", daemon=True).start()
+        threading.Thread(target=read_and_speak, name="m4speech-selection", daemon=True).start()
 
     def _dispatch(self) -> None:
         try:
@@ -742,7 +742,7 @@ class Runtime:
         self.window = WindowsSettingsController(self.pipe_name)
         self.root.withdraw()
         self._make_tray()
-        threading.Thread(target=self._serve_ipc, name="m4tts-ipc", daemon=True).start()
+        threading.Thread(target=self._serve_ipc, name="m4speech-ipc", daemon=True).start()
         self.root.after(60, self._dispatch)
         self.root.after(50, self._refresh_tray)
         if not self.hidden:
@@ -757,10 +757,12 @@ class Runtime:
 
 
 def run_application(speech, background: bool = False, settings: bool = False) -> int:
+    from settings_gui import migrate_autostart_shortcut
+    migrate_autostart_shortcut()
     log = _logger(speech)
     key = _profile_key()
-    mutex_name = f"Local\\M4-TTS-{key}"
-    pipe_name = rf"\\.\pipe\M4-TTS-{key}"
+    mutex_name = f"Local\\M4Speech-{key}"
+    pipe_name = rf"\\.\pipe\M4Speech-{key}"
     ctypes.set_last_error(0)
     handle = kernel32.CreateMutexW(None, False, mutex_name)
     if not handle:

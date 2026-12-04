@@ -6,7 +6,7 @@ import logging
 import time
 from ctypes import wintypes
 
-log = logging.getLogger("m4tts.clipboard")
+log = logging.getLogger("m4speech.clipboard")
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)

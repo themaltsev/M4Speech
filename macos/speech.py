@@ -245,7 +245,7 @@ def macos_voices() -> dict[str, str]:
 
 def macos_worker(text: str, cfg: dict[str, str]) -> int:
     """Synthesize with macOS `say`, then play through CoreAudio's `afplay`."""
-    fd, filename = tempfile.mkstemp(prefix="m4tts-speech-", suffix=".aiff", dir=STATE)
+    fd, filename = tempfile.mkstemp(prefix="m4speech-speech-", suffix=".aiff", dir=STATE)
     os.close(fd)
     audio_file = Path(filename)
     try:

@@ -16,7 +16,7 @@ APP_DIR = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False
            else Path(__file__).resolve().parents[1])
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
-PORTABLE = getattr(sys, "frozen", False) and Path(sys.executable).name.lower() in {"m4-tts.exe", "m4speech.exe"}
+PORTABLE = getattr(sys, "frozen", False) and Path(sys.executable).name.lower() == "m4speech.exe"
 ROOT = APP_DIR if PORTABLE else Path(os.environ.get("LOCALAPPDATA", Path.home())) / APP
 STATE = ROOT / "state"
 CONFIG = ROOT / "config.env" if PORTABLE else Path(os.environ.get("APPDATA", Path.home())) / APP / "config.env"
@@ -186,7 +186,7 @@ def start(text: str, *, outlives_parent: bool = False, play_start: bool = True) 
             worker_command = ([sys.executable, "--worker"] if getattr(sys, "frozen", False)
                               else [sys.executable, str(Path(__file__).resolve()), "--worker"])
             env = frozen_child_environment(outlives_parent=outlives_parent) or os.environ.copy()
-            env["M4TTS_WORKER_TEXT"] = text
+            env["M4SPEECH_WORKER_TEXT"] = text
             with LOG.open("a", encoding="utf-8") as log:
                 log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} WORKER_SPAWN engine={settings()['TTS_ENGINE']}\n")
                 proc = subprocess.Popen(worker_command, stdin=subprocess.DEVNULL, stdout=log,
@@ -329,7 +329,7 @@ def windows_speech(text: str, cfg: dict[str, str]) -> None:
         stopped = threading.Event()
         monitor = threading.Thread(target=_monitor_wave_level, args=(audio_path, stopped),
                                    kwargs={"volume": 1.0},
-                                   name="m4tts-sapi-wave-level", daemon=True)
+                                   name="m4speech-sapi-wave-level", daemon=True)
         monitor.start()
         try:
             winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
@@ -378,7 +378,7 @@ async def worker(text: str) -> int:
                     PLAYING.write_text(str(time.time()), encoding="ascii")
                     stopped = threading.Event()
                     monitor = threading.Thread(target=_monitor_wave_level, args=(audio_path, stopped),
-                                               name="m4tts-wave-level", daemon=True)
+                                               name="m4speech-wave-level", daemon=True)
                     monitor.start()
                     try:
                         winsound.PlaySound(str(audio_path), winsound.SND_FILENAME)
@@ -531,7 +531,7 @@ def main() -> int:
                          env=frozen_child_environment(outlives_parent=True))
         return 0
     if args == ["--worker"]:
-        text = os.environ.pop("M4TTS_WORKER_TEXT", "")
+        text = os.environ.pop("M4SPEECH_WORKER_TEXT", "")
         if not text and sys.stdin is not None:
             text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         try: return asyncio.run(worker(text))

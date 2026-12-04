@@ -53,14 +53,14 @@ class SettingsApi:
     def get_state(self) -> dict[str, Any]:
         if self.system == "Windows":
             return self._parent({"action": "get_state"})
-        from settings_gui import autostart_path, config_path, current_values
+        from settings_gui import enabled_at_startup, config_path, current_values
         config = defaults(self.system)
         config.update(current_values(config_path()))
         if not config.get("PIPER_MODEL"):
             config["PIPER_MODEL"] = str(ROOT / "models" / "ru_RU-irina-medium.onnx")
         return {"platform": self.system, "version": CURRENT_VERSION, "settings": config,
                 "engine_options": ["piper", "edge", "macos"] if self.system == "Darwin" else ["piper", "edge"],
-                "autostart": autostart_path().exists(), "status": "Приложение готово", "startup_warning": "",
+                "autostart": enabled_at_startup(), "status": "Приложение готово", "startup_warning": "",
                 "capabilities": {"self_update": False, "test_voice": False}}
 
     def get_audio_activity(self) -> dict[str, Any]:
@@ -163,7 +163,7 @@ class SettingsApi:
         normalized = self._normalize(values, self.system)
         if self.system == "Windows":
             return self._parent({"action": "apply_settings", "values": normalized})
-        from settings_gui import autostart_path, config_path, current_values, set_autostart
+        from settings_gui import config_path, current_values, enabled_at_startup, set_autostart
         path, merged = config_path(), current_values(config_path())
         old_hotkey = merged.get("HOTKEY", defaults(self.system)["HOTKEY"])
         merged.update({k:v for k,v in normalized.items() if k != "AUTOSTART"})
@@ -175,7 +175,7 @@ class SettingsApi:
         if self.system == "Linux" and values.get("hotkey"):
             from settings_gui import apply_linux_hotkey
             apply_linux_hotkey(str(values["hotkey"]))
-        return {"settings": merged, "autostart": autostart_path().exists(),
+        return {"settings": merged, "autostart": enabled_at_startup(),
                 "restart_required": self.system == "Darwin" and old_hotkey != values.get("hotkey", old_hotkey)}
 
     def test_voice(self) -> dict[str, Any]:

@@ -19,4 +19,4 @@ def play(name: str) -> None:
             str(path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
         )
     except (OSError, RuntimeError) as exc:
-        logging.getLogger("m4tts").warning("Could not play %s cue (%s)", name, type(exc).__name__)
+        logging.getLogger("m4speech").warning("Could not play %s cue (%s)", name, type(exc).__name__)

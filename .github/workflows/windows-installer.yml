@@ -51,7 +51,7 @@ jobs:
       - name: Build portable Windows executable
         run: >-
           pyinstaller --clean --noconfirm --onefile --windowed
-          --name M4-TTS
+          --name M4Speech
           --icon resources/m4-speech.ico
           --paths .
           --collect-all edge_tts --collect-all piper --collect-all onnxruntime
@@ -85,7 +85,7 @@ jobs:
           windows/speech.py
       - name: Stage branded portable executable
         shell: pwsh
-        run: Copy-Item 'dist/M4-TTS.exe' 'dist/M4SPEECH.exe'
+        run: Copy-Item 'dist/M4Speech.exe' 'dist/M4SPEECH.exe'
       - name: Compile per-user Windows installer
         shell: pwsh
         run: |
@@ -115,7 +115,7 @@ jobs:
       - name: Verify packaged Windows audio backend
         shell: pwsh
         run: |
-          $exe = (Resolve-Path 'dist/M4-TTS.exe').Path
+          $exe = (Resolve-Path 'dist/M4Speech.exe').Path
           foreach ($mode in @('--verify-ui-runtime', '--verify-audio-backend', '--verify-local-piper', '--verify-piper-voices', '--verify-windows-voices', '--verify-tray-icon')) {
             $result = Start-Process -FilePath $exe -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
             if ($result.ExitCode -ne 0) { throw "Packaged mode $mode failed with exit code $($result.ExitCode)" }

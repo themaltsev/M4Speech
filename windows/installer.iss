@@ -3,7 +3,7 @@
   #define AppVersion "1.3.43"
 #endif
 #define AppExe "M4SPEECH.exe"
-#define SourceExe "M4-TTS.exe"
+#define SourceExe "M4Speech.exe"
 
 [Setup]
 AppId={{90C85A27-B6BB-4FD1-BB7E-6D9A1B711FAB}

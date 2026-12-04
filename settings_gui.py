@@ -14,7 +14,7 @@ APP = "selected-text-speech"
 def config_path() -> Path:
     system = platform.system()
     if system == "Windows":
-        if getattr(sys, "frozen", False) and Path(sys.executable).name.lower() in {"m4-tts.exe", "m4speech.exe"}:
+        if getattr(sys, "frozen", False) and Path(sys.executable).name.lower() == "m4speech.exe":
             return Path(sys.executable).resolve().parent / "config.env"
         return Path(os.environ.get("APPDATA", Path.home())) / APP / "config.env"
     if system == "Darwin":
@@ -46,22 +46,50 @@ def current_values(path: Path) -> dict[str, str]:
 
 def autostart_path() -> Path:
     if platform.system() == "Windows":
-        return Path(os.environ.get("APPDATA", Path.home())) / "Microsoft/Windows/Start Menu/Programs/Startup/M4-TTS.lnk"
+        return Path(os.environ.get("APPDATA", Path.home())) / "Microsoft/Windows/Start Menu/Programs/Startup/M4Speech.lnk"
     if platform.system() == "Darwin":
         return Path.home() / "Library/LaunchAgents/com.themaltsev.selected-text-speech.plist"
     return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "autostart/selected-text-speech.desktop"
 
 
 def enabled_at_startup() -> bool:
-    return autostart_path().exists()
+    target = autostart_path()
+    if platform.system() == "Windows":
+        return target.exists() or legacy_autostart_path().exists()
+    return target.exists()
+
+
+def legacy_autostart_path() -> Path:
+    if platform.system() == "Windows":
+        return Path(os.environ.get("APPDATA", Path.home())) / "Microsoft/Windows/Start Menu/Programs/Startup/M4-TTS.lnk"
+    return autostart_path()
+
+
+def migrate_autostart_shortcut() -> None:
+    """Rename the previous Windows startup link without changing its target."""
+    if platform.system() != "Windows":
+        return
+    old, new = legacy_autostart_path(), autostart_path()
+    if not old.exists():
+        return
+    try:
+        if new.exists():
+            old.unlink(missing_ok=True)
+        else:
+            old.replace(new)
+    except OSError:
+        pass
 
 
 def set_autostart(enabled: bool) -> None:
+    migrate_autostart_shortcut()
     target = autostart_path()
     if not enabled:
         if platform.system() == "Darwin":
             subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}", str(target)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         target.unlink(missing_ok=True)
+        if platform.system() == "Windows":
+            legacy_autostart_path().unlink(missing_ok=True)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
     if platform.system() == "Windows":
@@ -76,12 +104,12 @@ def set_autostart(enabled: bool) -> None:
             working_dir = str(script.parent.parent)
         command = (
             "$w=New-Object -ComObject WScript.Shell; "
-            "$s=$w.CreateShortcut($env:M4TTS_SHORTCUT); "
-            "$s.TargetPath=$env:M4TTS_TARGET; $s.Arguments=$env:M4TTS_ARGS; "
-            "$s.WorkingDirectory=$env:M4TTS_WORKDIR; $s.Save()"
+            "$s=$w.CreateShortcut($env:M4SPEECH_SHORTCUT); "
+            "$s.TargetPath=$env:M4SPEECH_TARGET; $s.Arguments=$env:M4SPEECH_ARGS; "
+            "$s.WorkingDirectory=$env:M4SPEECH_WORKDIR; $s.Save()"
         )
-        env = dict(os.environ, M4TTS_SHORTCUT=str(target), M4TTS_TARGET=str(executable),
-                   M4TTS_ARGS=arguments, M4TTS_WORKDIR=working_dir)
+        env = dict(os.environ, M4SPEECH_SHORTCUT=str(target), M4SPEECH_TARGET=str(executable),
+                   M4SPEECH_ARGS=arguments, M4SPEECH_WORKDIR=working_dir)
         subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
                        check=True, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return
