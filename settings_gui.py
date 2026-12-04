@@ -14,7 +14,9 @@ APP = "selected-text-speech"
 def config_path() -> Path:
     system = platform.system()
     if system == "Windows":
-        if getattr(sys, "frozen", False) and Path(sys.executable).name.lower() == "m4speech.exe":
+        if getattr(sys, "frozen", False) and Path(sys.executable).name.lower() in {
+            "m4speech.exe", "m4speech-portable.exe"
+        }:
             return Path(sys.executable).resolve().parent / "config.env"
         return Path(os.environ.get("APPDATA", Path.home())) / APP / "config.env"
     if system == "Darwin":
