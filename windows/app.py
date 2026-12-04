@@ -681,10 +681,11 @@ class Runtime:
         scale_response = 0.12 if amplitude > scale_level else 0.22
         scale_level += (amplitude - scale_level) * (1.0 - math.exp(-amplitude_delta / scale_response))
         self.activity_scale_level = scale_level
-        if playing and monotonic_now - self.last_orb_meter_log_at >= 1.0:
+        last_meter_log_at = getattr(self, "last_orb_meter_log_at", 0.0)
+        if playing and monotonic_now - last_meter_log_at >= 1.0:
             self.last_orb_meter_log_at = monotonic_now
-            self.log.info("Activity orb meter: raw=%.3f filtered=%.3f",
-                          raw_amplitude, filament_level)
+            getattr(self, "log", logging.getLogger("m4speech")).info(
+                "Activity orb meter: raw=%.3f filtered=%.3f", raw_amplitude, filament_level)
         drive = max(0.0, min(1.0, filament_level)) ** 0.8
         self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * (1.0 + drive * 0.65)
         started = self.selection_started_at or self.hotkey_pressed_at
@@ -738,9 +739,10 @@ class Runtime:
                 self.frozen_elapsed = None
         self.tray_status = state
         mode = "cancelled" if cancelled else "playing" if playing else "preparing" if preparing else "idle"
-        if mode != self.last_activity_mode:
+        if mode != getattr(self, "last_activity_mode", None):
             self.last_activity_mode = mode
-            self.log.info("Activity orb state changed: %s", mode)
+            getattr(self, "log", logging.getLogger("m4speech")).info(
+                "Activity orb state changed: %s", mode)
         self.icon.title = f"M4Speech — {state.lower()}"
         from windows.tray import indicator_icon
         self.activity_overlay.set_indicator(
