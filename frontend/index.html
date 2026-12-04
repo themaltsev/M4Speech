@@ -63,7 +63,54 @@
 
     <div class="grid">
       <section class="glass card span-6" id="voice">
-        <div class="card-head"><div class="icon-box voice-test-orb" id="voice-test-orb" aria-hidden="true"><span class="voice-test-orb__mark">◈</span><span class="voice-test-orb__core"></span></div><div class="card-title"><h2>Голос и оформление</h2><p>Акцентный цвет также меняет шарик M4Speech в трее во время речи</p></div><div class="tray-indicator-preview" role="img" aria-label="Акцентный шарик M4Speech в трее"><span>В трее</span><svg viewBox="0 0 48 48" aria-hidden="true"><defs><radialGradient id="tray-orb-preview-fill" cx="30%" cy="24%" r="76%"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".2" stop-color="var(--accent)" stop-opacity=".9"/><stop offset=".72" stop-color="var(--accent)" stop-opacity=".58"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".12"/></radialGradient><filter id="tray-orb-preview-glow"><feGaussianBlur stdDeviation="2.5"/></filter></defs><circle cx="24" cy="24" r="19" fill="var(--accent)" opacity=".28" filter="url(#tray-orb-preview-glow)"/><circle cx="24" cy="24" r="17" fill="url(#tray-orb-preview-fill)" stroke="var(--accent)" stroke-opacity=".7"/><path d="M10 24c5-9 12-10 18-3s8 6 10-1M12 30c6-5 12-5 17 0s7 3 9-2" fill="none" stroke="#fff" stroke-opacity=".68" stroke-width="1.25" stroke-linecap="round"/></svg></div></div>
+        <div class="card-head">
+          <div class="icon-box voice-test-orb" id="voice-test-orb" aria-hidden="true"><span class="voice-test-orb__mark">◈</span><span class="voice-test-orb__core"></span></div>
+          <div class="card-title">
+            <h2>Голос и оформление</h2>
+            <p>Акцентный цвет меняет оттенок шарика в трее во время речи</p>
+          </div>
+          <div class="tray-indicator-preview" role="img" aria-label="Шарик-ассистент M4Speech в трее" title="Акцентный цвет меняет оттенок шарика во время речи">
+            <span>В трее</span>
+            <svg class="tray-orb" viewBox="-20 -20 40 40" aria-hidden="true">
+              <defs>
+                <radialGradient id="tray-orb-surface" cx="45%" cy="40%" r="74%">
+                  <stop offset="0" stop-color="color-mix(in srgb,var(--surface) 70%,var(--accent))"/>
+                  <stop offset=".74" stop-color="color-mix(in srgb,var(--accent) 4%,transparent)"/>
+                </radialGradient>
+                <radialGradient id="tray-orb-membrane-1" gradientUnits="userSpaceOnUse" cx="-5" cy="-6" r="25">
+                  <stop offset="0" class="tray-orb__membrane-highlight" stop-opacity=".65"/><stop offset=".34" stop-color="currentColor" stop-opacity=".9"/><stop offset=".75" stop-color="currentColor" stop-opacity=".45"/><stop offset="1" stop-color="currentColor" stop-opacity=".08"/>
+                </radialGradient>
+                <radialGradient id="tray-orb-membrane-2" gradientUnits="userSpaceOnUse" cx="-5" cy="-6" r="25">
+                  <stop offset="0" class="tray-orb__membrane-highlight" stop-opacity=".65"/><stop offset=".34" stop-color="currentColor" stop-opacity=".9"/><stop offset=".75" stop-color="currentColor" stop-opacity=".45"/><stop offset="1" stop-color="currentColor" stop-opacity=".08"/>
+                </radialGradient>
+                <radialGradient id="tray-orb-membrane-3" gradientUnits="userSpaceOnUse" cx="-5" cy="-6" r="25">
+                  <stop offset="0" class="tray-orb__membrane-highlight" stop-opacity=".65"/><stop offset=".34" stop-color="currentColor" stop-opacity=".9"/><stop offset=".75" stop-color="currentColor" stop-opacity=".45"/><stop offset="1" stop-color="currentColor" stop-opacity=".08"/>
+                </radialGradient>
+                <radialGradient id="tray-orb-membrane-4" gradientUnits="userSpaceOnUse" cx="-5" cy="-6" r="25">
+                  <stop offset="0" class="tray-orb__membrane-highlight" stop-opacity=".65"/><stop offset=".34" stop-color="currentColor" stop-opacity=".9"/><stop offset=".75" stop-color="currentColor" stop-opacity=".45"/><stop offset="1" stop-color="currentColor" stop-opacity=".08"/>
+                </radialGradient>
+                <radialGradient id="tray-orb-membrane-5" gradientUnits="userSpaceOnUse" cx="-5" cy="-6" r="25">
+                  <stop offset="0" class="tray-orb__membrane-highlight" stop-opacity=".65"/><stop offset=".34" stop-color="currentColor" stop-opacity=".9"/><stop offset=".75" stop-color="currentColor" stop-opacity=".45"/><stop offset="1" stop-color="currentColor" stop-opacity=".08"/>
+                </radialGradient>
+                <linearGradient id="tray-orb-filament" gradientUnits="userSpaceOnUse" x1="-18" y1="-10" x2="18" y2="10">
+                  <stop offset="0" stop-color="currentColor" stop-opacity=".12"/><stop offset=".38" stop-color="currentColor" stop-opacity=".32"/><stop offset=".55" class="tray-orb__filament-highlight" stop-opacity=".85"/><stop offset=".7" stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity=".08"/>
+                </linearGradient>
+                <clipPath id="tray-orb-clip"><circle r="17"/></clipPath>
+              </defs>
+              <circle class="tray-orb__body" r="17" fill="url(#tray-orb-surface)"/>
+              <g class="tray-orb__membranes" clip-path="url(#tray-orb-clip)">
+                <path class="tray-orb__membrane tray-orb__membrane--one" d="M-17-7C-11-15-4-15 0-7S9-2 17-11C12 0 7 5 0 1S-11 3-17 8C-19 2-19-3-17-7Z"/>
+                <path class="tray-orb__membrane tray-orb__membrane--two" d="M-16 8C-10-2-4-4 2 3S11 8 17-2C15 9 8 15 1 10S-10 15-16 8Z"/>
+                <path class="tray-orb__membrane tray-orb__membrane--three" d="M-15-2C-9-10-3-8 2-1S10 4 16-5C13 5 7 12 0 6S-9 5-15-2Z"/>
+                <path class="tray-orb__membrane tray-orb__membrane--four" d="M-12-13C-5-8-4-3-10 2S-7 12 1 16C-8 13-15 8-11 1S-17-8-12-13Z"/>
+                <path class="tray-orb__membrane tray-orb__membrane--five" d="M12-14C5-8 5-3 11 2S8 12 0 16C9 12 15 7 11 0S17-9 12-14Z"/>
+              </g>
+              <path class="tray-orb__filament tray-orb__filament--back" d="M-18 1C-11-8-5-9 0-3S10 4 18-5L18-3C10 6 5 4-1-1S-11-6-18 4Z"/>
+              <path class="tray-orb__filament tray-orb__filament--front" d="M-18 7C-11 0-5-1 0 5S10 10 18 2L18 4C10 12 5 9-1 7S-11 3-18 10Z"/>
+              <ellipse class="tray-orb__gloss" cx="-5" cy="-7" rx="6" ry="3"/>
+            </svg>
+          </div>
+        </div>
         <div class="setting-row"><div class="setting-copy"><strong>Тема приложения</strong><small>Синхронизация с системой или свой режим</small></div><div class="segments" id="theme-options" role="group" aria-label="Тема приложения"><button data-value="system">Система</button><button data-value="dark">Тёмная</button><button data-value="light">Светлая</button></div></div>
         <div class="setting-row appearance-row"><div class="setting-copy"><strong>Цветовая схема</strong><small>Акцент интерфейса — как в M4Dash</small></div><div class="palette" id="accent-options" role="group" aria-label="Цветовая схема"><button data-color="#25C98A" style="--swatch:#25C98A" aria-label="Emerald" title="Emerald"></button><button data-color="#FF8A00" style="--swatch:#FF8A00" aria-label="Amber" title="Amber"></button><button data-color="#438EFF" style="--swatch:#438EFF" aria-label="Blue" title="Blue"></button><button data-color="#956BFF" style="--swatch:#956BFF" aria-label="Violet" title="Violet"></button><button data-color="#22B8CF" style="--swatch:#22B8CF" aria-label="Cyan" title="Cyan"></button><button data-color="#F45D85" style="--swatch:#F45D85" aria-label="Rose" title="Rose"></button><label class="custom-accent" title="Свой цвет"><input id="custom-accent" type="color" aria-label="Свой цвет акцента"><span>＋</span></label></div></div>
         <div class="setting-row"><div class="setting-copy"><strong>Движок озвучки</strong><small>Локально, облачно или голос системы</small></div><select id="engine" aria-label="Движок озвучки"></select></div>
