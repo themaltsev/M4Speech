@@ -780,11 +780,12 @@ class Runtime:
         self._make_tray()
         from windows.audio_level import monitor_system_output
 
-        def report_output_error(error):
+        def report_output_error(error, stage):
             now = time.monotonic()
             if now - self.output_monitor_last_error >= 30.0:
                 self.output_monitor_last_error = now
-                self.log.info("WASAPI output meter unavailable (%s)", type(error).__name__)
+                self.log.info("WASAPI output meter unavailable at %s (%s: %s)",
+                              stage, type(error).__name__, error)
 
         threading.Thread(
             target=monitor_system_output,

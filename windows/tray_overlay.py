@@ -1,4 +1,4 @@
-"""Activity marker positioned immediately before the Windows tray overflow arrow."""
+"""Activity marker positioned beside the Windows notification area."""
 from __future__ import annotations
 
 import ctypes
@@ -18,7 +18,7 @@ _ARROW_NAMES = (
 
 
 class TrayActivityOverlay:
-    """A compact non-activating window, anchored 20px before the tray chevron."""
+    """A compact non-activating window, anchored beside the tray chevron/area."""
 
     GAP = 20
     SIZE = 30
@@ -42,37 +42,92 @@ class TrayActivityOverlay:
         self._last_rect_at = 0.0
 
     def _chevron_rect(self):
-        """Find the localized overflow button in the notification area's UIA tree."""
+        """Find the overflow button, falling back to the native tray area.
+
+        UI Automation names differ between Windows builds and languages; if the
+        arrow is hidden or UIA is unavailable, the orb must still stay visible.
+        """
         now = time.monotonic()
-        if now - self._last_rect_at < 5.0:
+        if self._last_rect is not None and now - self._last_rect_at < 5.0:
             return self._last_rect
-        self._last_rect_at = now
         try:
             from pywinauto import Desktop
 
             desktop = Desktop(backend="uia")
-            for taskbar in desktop.windows(class_name="Shell_TrayWnd"):
-                for control in taskbar.descendants():
+            for class_name in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+                for taskbar in desktop.windows(class_name=class_name):
                     try:
-                        name = (control.window_text() or "").strip().casefold()
+                        taskbar_rect = taskbar.rectangle()
+                        horizontal = taskbar_rect.width() >= taskbar_rect.height()
                     except Exception:
-                        continue
-                    if any(candidate in name for candidate in _ARROW_NAMES):
-                        rect = control.rectangle()
-                        if rect.width() > 0 and rect.height() > 0:
-                            self._last_rect = rect
-                            self._last_rect_at = now
-                            return rect
+                        horizontal = True
+                    for control in taskbar.descendants():
+                        try:
+                            name = (control.window_text() or "").strip().casefold()
+                        except Exception:
+                            continue
+                        if any(candidate in name for candidate in _ARROW_NAMES):
+                            rect = control.rectangle()
+                            if rect.width() > 0 and rect.height() > 0:
+                                self._last_rect = (rect.left, rect.top, rect.right,
+                                                   rect.bottom, horizontal)
+                                self._last_rect_at = now
+                                return self._last_rect
         except Exception:
-            return None
+            pass
+
+        # Use native screen coordinates when UIA cannot identify the localized
+        # chevron (common on recent Windows builds and when the arrow is hidden).
+        try:
+            import win32gui
+
+            taskbars = []
+
+            def collect(hwnd, _):
+                if win32gui.GetClassName(hwnd) in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+                    taskbars.append(hwnd)
+                return True
+
+            win32gui.EnumWindows(collect, None)
+            for taskbar in taskbars:
+                taskbar_rect = win32gui.GetWindowRect(taskbar)
+                horizontal = (taskbar_rect[2] - taskbar_rect[0]
+                              >= taskbar_rect[3] - taskbar_rect[1])
+                tray = win32gui.FindWindowEx(taskbar, 0, "TrayNotifyWnd", None)
+                if tray:
+                    rect = win32gui.GetWindowRect(tray)
+                    if rect[2] > rect[0] and rect[3] > rect[1]:
+                        self._last_rect = (*rect, horizontal)
+                        self._last_rect_at = now
+                        return self._last_rect
+                if taskbar_rect[2] > taskbar_rect[0] and taskbar_rect[3] > taskbar_rect[1]:
+                    # The notification area is at the trailing edge of the
+                    # taskbar. Anchor to that edge rather than the taskbar's
+                    # far-left/top corner if TrayNotifyWnd is unavailable too.
+                    if horizontal:
+                        fallback = (taskbar_rect[2] - 40, taskbar_rect[1],
+                                    taskbar_rect[2], taskbar_rect[3], horizontal)
+                    else:
+                        fallback = (taskbar_rect[0], taskbar_rect[3] - 40,
+                                    taskbar_rect[2], taskbar_rect[3], horizontal)
+                    self._last_rect = fallback
+                    self._last_rect_at = now
+                    return self._last_rect
+        except Exception:
+            pass
         return None
 
     def _place(self) -> bool:
-        rect = self._chevron_rect()
-        if rect is None:
+        anchor = self._chevron_rect()
+        if anchor is None:
             return False
-        x = rect.left - self.GAP - self.SIZE
-        y = rect.top + (rect.height() - self.SIZE) // 2
+        left, top, right, bottom, horizontal = anchor
+        if horizontal:
+            x = left - self.GAP - self.SIZE
+            y = top + ((bottom - top) - self.SIZE) // 2
+        else:
+            x = left + ((right - left) - self.SIZE) // 2
+            y = top - self.GAP - self.SIZE
         self.window.geometry(f"{self.SIZE}x{self.SIZE}+{x}+{y}")
         import win32con
         import win32gui

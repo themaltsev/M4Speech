@@ -57,11 +57,15 @@ def monitor_system_output(path: Path, playing_path: Path, stop: threading.Event,
             clear_level(path)
             stop.wait(0.08)
             continue
+        stage = "initialize"
         try:
+            stage = "import audio backend"
             import numpy as np
             import soundcard as sc
 
+            stage = "find default output"
             speaker = sc.default_speaker()
+            stage = "find WASAPI loopback endpoint"
             loopback = sc.get_microphone(speaker.name, include_loopback=True)
             if not getattr(loopback, "isloopback", False):
                 matches = [mic for mic in sc.all_microphones(include_loopback=True)
@@ -72,7 +76,9 @@ def monitor_system_output(path: Path, playing_path: Path, stop: threading.Event,
                 loopback = matches[0]
             channels = list(range(max(2, int(speaker.channels))))
             # 200 ms endpoint buffer, read in 100 ms chunks for responsive motion.
+            stage = "open WASAPI recorder"
             with loopback.recorder(samplerate=48000, channels=channels, blocksize=9600) as recorder:
+                stage = "read Windows output audio"
                 while not stop.is_set() and playing_path.exists():
                     samples = recorder.record(numframes=4800)
                     if samples is None or not samples.size:
@@ -84,6 +90,6 @@ def monitor_system_output(path: Path, playing_path: Path, stop: threading.Event,
         except Exception as error:
             clear_level(path)
             if on_error is not None:
-                on_error(error)
+                on_error(error, stage)
             stop.wait(0.5)
     clear_level(path)
