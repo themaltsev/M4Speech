@@ -228,6 +228,8 @@ class Runtime:
 
     def _handle_webview_request(self, request: dict[str, object]) -> dict[str, object]:
         action = str(request.get("action", ""))
+        if action == "get_logs":
+            return {"available": True, "lines": self._recent_logs()}
         if action == "get_state":
             allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
@@ -289,6 +291,49 @@ class Runtime:
             return {"ok": True}
         return {"error": "Неизвестный запрос интерфейса."}
 
+    def _recent_logs(self, limit: int = 400) -> list[str]:
+        """Return a bounded, timestamp-ordered view of the app and speech logs."""
+        app_logs = (self.speech.ROOT / "logs" / "m4speech.log",
+                    Path(os.environ.get("LOCALAPPDATA", Path.home())) / "M4SPEECH" / "m4speech.log")
+        sources = [("APP", path) for path in dict.fromkeys(app_logs)]
+        sources.append(("TTS", self.speech.LOG))
+        entries: list[tuple[str, str]] = []
+        for label, path in sources:
+            try:
+                with path.open("rb") as stream:
+                    stream.seek(0, os.SEEK_END)
+                    size = stream.tell()
+                    stream.seek(max(0, size - 256 * 1024))
+                    chunk = stream.read().decode("utf-8", errors="replace")
+                lines = chunk.splitlines()
+                if size > 256 * 1024 and lines:
+                    lines = lines[1:]
+                entries.extend((line[:19].replace("T", " "), f"[{label}] {line}")
+                               for line in lines[-limit:] if line.strip())
+            except OSError:
+                continue
+        entries.sort(key=lambda item: item[0])
+        return [line for _, line in entries[-limit:]]
+
+    def _show_orb_context_menu(self, x: int, y: int) -> None:
+        """Show the tray's command set when the taskbar orb is right-clicked."""
+        import tkinter as tk
+
+        self.log.info("Activity orb context menu opened")
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Настройки", command=lambda: self.commands.put(("settings", None)))
+        menu.add_command(label=self.tray_status, state="disabled")
+        menu.add_command(label=f"Хоткей: {self.hotkey.spec or 'не активен'}", state="disabled")
+        menu.add_command(label=f"Движок: {self.config.get('TTS_ENGINE', 'piper')}", state="disabled")
+        menu.add_separator()
+        menu.add_command(label="Остановить озвучивание",
+                         command=lambda: self.commands.put(("stop_speech", None)))
+        menu.add_command(label="Выход", command=lambda: self.commands.put(("quit", None)))
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+
     def _make_tray(self) -> None:
         import pystray
         from PIL import Image
@@ -315,7 +360,7 @@ class Runtime:
         )
         self.icon = pystray.Icon("m4-speech", image, "M4Speech", menu)
         from windows.tray_overlay import TrayActivityOverlay
-        self.activity_overlay = TrayActivityOverlay(self.root)
+        self.activity_overlay = TrayActivityOverlay(self.root, self._show_orb_context_menu)
         self.activity_ready.set()
         self.icon_waiting = image
         self.icon_playing = playing_image
@@ -444,6 +489,7 @@ class Runtime:
             try:
                 stopped = self.speech.stop_speech(play_cancel=False)
                 pending["stopped"] = stopped
+                self.log.info("Hotkey stop operation completed; pid=%s stopped=%s", active_pid, stopped)
                 if stopped:
                     self.current_selection_hash = None
                 self.log.info("Hotkey stop finished pid=%s stopped=%s elapsed_ms=%.0f",
@@ -471,15 +517,19 @@ class Runtime:
         self.hotkey_pressed_at = started_at
         self.selection_started_at = 0.0
         self.frozen_elapsed = None
+        self.log.info("Hotkey press detected; spec=%s; preparation timer started", self.hotkey.spec)
 
     def _stop_from_menu(self) -> bool:
         """Manual tray Stop never replaces speech from the current selection."""
         if not self.speech.active_pid() or not self.stop_lock.acquire(blocking=False):
+            self.log.info("Manual stop ignored; no active speech or stop already in progress")
             return False
+        self.log.info("Manual speech stop requested")
 
         def stop_worker():
             try:
                 stopped = self.speech.stop_speech()
+                self.log.info("Manual speech stop finished; stopped=%s", stopped)
                 if stopped:
                     self.current_selection_hash = None
             except Exception:
@@ -500,6 +550,7 @@ class Runtime:
     def _toggle_speech(self) -> None:
         pending = self.pending_hotkey_switch
         if pending is not None:
+            self.log.info("Hotkey released after stop; checking whether selection changed")
             self.pending_hotkey_switch = None
             self.selection_pending = True
             self.selection_started_at = self.hotkey_pressed_at or time.time()
@@ -525,6 +576,7 @@ class Runtime:
                             return
                         from windows.clipboard import selected_text
                         text = selected_text(self.hotkey).strip()
+                        self.log.info("Post-stop selection capture completed; characters=%s", len(text))
                         old_hash = pending["selection_hash"]
                         digest = hashlib.sha256(text.encode("utf-8")).hexdigest() if text else None
                         self.log.info("Post-stop selection: stopped=%s present=%s unchanged=%s",
@@ -533,10 +585,11 @@ class Runtime:
                             not stopped or old_hash is None or digest != old_hash
                         )
                         if should_start and not self.cancel_pending and not self.closing:
-                            self.speech.start(text)
+                            self.log.info("Replacement speech start requested")
+                            worker_pid = self.speech.start(text)
                             self.current_selection_hash = digest
                             switched = True
-                            self.log.info("Hotkey selection changed; speech restarted")
+                            self.log.info("Hotkey selection changed; speech restarted pid=%s", worker_pid)
                     except Exception as exc:
                         self.log.exception("Selection toggle failed (%s)", type(exc).__name__)
                         self.commands.put(("notify_error", None))
@@ -558,6 +611,8 @@ class Runtime:
 
         if self.selection_pending:
             already_cancelled = self.cancel_pending
+            self.log.info("Hotkey pressed while selection is pending; cancellation_already_requested=%s",
+                          already_cancelled)
             self.hotkey_pressed_at = 0.0
             self.cancel_pending = True
             if not already_cancelled:
@@ -570,6 +625,7 @@ class Runtime:
             return
         self.selection_pending = True
         self.selection_started_at = self.hotkey_pressed_at or time.time()
+        self.log.info("Selection capture started; timer_origin=%.3f", self.selection_started_at)
         self.hotkey_pressed_at = 0.0
         self.cancel_flash_until = 0.0
         self.frozen_elapsed = None
@@ -587,16 +643,19 @@ class Runtime:
                 try:
                     from windows.clipboard import selected_text
                     text = selected_text(self.hotkey)
+                    self.log.info("Selection capture completed; characters=%s", len(text.strip()))
                     if self.cancel_pending or self.closing:
                         self.selection_pending = False
                         return
                     if not text:
+                        self.log.info("Selection capture returned no text")
                         self.commands.put(("notify_empty", None))
                         self.selection_pending = False
                         return
-                    self.speech.start(text)
+                    self.log.info("Speech start requested; engine=%s", self.config.get("TTS_ENGINE", "piper"))
+                    worker_pid = self.speech.start(text)
                     self.current_selection_hash = hashlib.sha256(text.strip().encode("utf-8")).hexdigest()
-                    self.log.info("Selection accepted; speech worker started")
+                    self.log.info("Selection accepted; speech worker started pid=%s", worker_pid)
                     if self.cancel_pending:
                         stopped = self.speech.stop_speech()
                         self.log.info("Pending toggle stop completed; stopped=%s", stopped)

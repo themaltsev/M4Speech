@@ -3,7 +3,7 @@
   const startupShownAt = performance.now();
   let startupHideTimer = 0;
   const api = () => window.pywebview?.api;
-  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, sounds: true, soundVolume: .5, initializing: false, voiceTestPolling: false, voiceTestBusy: false };
+  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, logsTimer: 0, sounds: true, soundVolume: .5, initializing: false, voiceTestPolling: false, voiceTestBusy: false };
   const camel = name => name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
   function callApi(name, ...args) {
     const bridge = api(); const method = bridge?.[name] || bridge?.[camel(name)];
@@ -279,6 +279,33 @@
     startupHideTimer = window.setTimeout(() => loader.classList.add("is-hidden"), remaining);
   }
   function formatHotkey(raw) { return String(raw || "alt+esc").split("+").map(part => ({alt:"Alt",ctrl:"Ctrl",shift:"Shift",super:"Win",cmd:"⌘",escape:"Esc",esc:"Esc"}[part.toLowerCase()] || part.toUpperCase())).join(" + "); }
+  async function refreshLogs() {
+    const output = $("#log-output"), status = $("#log-status");
+    const stickToBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 28;
+    try {
+      const result = await callApi("get_logs");
+      if (!result?.available) {
+        status.textContent = "Диагностические журналы доступны в Windows";
+        output.textContent = "В этой версии приложения журналы runtime не подключены.";
+        return;
+      }
+      const lines = Array.isArray(result.lines) ? result.lines : [];
+      output.textContent = lines.length ? lines.join("\n") : "Пока нет записей в журнале.";
+      status.textContent = `Обновлено ${new Date().toLocaleTimeString()} · ${lines.length} строк`;
+      if (stickToBottom) output.scrollTop = output.scrollHeight;
+    } catch (error) {
+      status.textContent = "Не удалось прочитать журнал";
+      output.textContent = error?.message || String(error);
+    }
+  }
+  $("#diagnostic-logs").addEventListener("toggle", event => {
+    clearInterval(state.logsTimer); state.logsTimer = 0;
+    if (event.currentTarget.open) {
+      void refreshLogs();
+      state.logsTimer = window.setInterval(() => { void refreshLogs(); }, 1000);
+    } else $("#log-status").textContent = "Скрыт · открой для просмотра";
+  });
+  $("#refresh-logs").addEventListener("click", () => { void refreshLogs(); });
   async function applySettings() {
     const values = collect(); $("#apply").disabled = true;
     try {
@@ -419,6 +446,7 @@
       if (typeof createApi === "function") createApi([
         { func: "get_state", params: [] },
         { func: "get_audio_activity", params: [] },
+        { func: "get_logs", params: [] },
         { func: "get_voices", params: ["engine"] },
         { func: "set_native_theme", params: ["theme", "accent"] },
         { func: "set_hotkey_capture", params: ["enabled"] },

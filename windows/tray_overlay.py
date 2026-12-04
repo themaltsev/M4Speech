@@ -5,6 +5,7 @@ import ctypes
 import tkinter as tk
 import time
 import logging
+import threading
 from ctypes import wintypes
 
 from PIL import ImageTk
@@ -25,8 +26,9 @@ class TrayActivityOverlay:
     SIZE = 30
     TRANSPARENT = "#010203"
 
-    def __init__(self, root: tk.Misc):
+    def __init__(self, root: tk.Misc, context_menu_callback=None):
         self.root = root
+        self.context_menu_callback = context_menu_callback
         self.window = tk.Toplevel(root)
         self.window.withdraw()
         self.window.overrideredirect(True)
@@ -35,6 +37,9 @@ class TrayActivityOverlay:
         self.label = tk.Label(self.window, bd=0, highlightthickness=0,
                               background=self.TRANSPARENT)
         self.label.pack()
+        if self.context_menu_callback:
+            self.window.bind("<Button-3>", self._show_context_menu, add=True)
+            self.label.bind("<Button-3>", self._show_context_menu, add=True)
         self.photo = None
         self.visible = False
         self._timer = None
@@ -45,6 +50,21 @@ class TrayActivityOverlay:
         self._last_anchor_failure_at = 0.0
         self._last_window_warning_at = 0.0
         self.log = logging.getLogger("m4speech")
+        self._screen_rect = None
+        self._mouse_hook = None
+        self._mouse_hook_proc = None
+        self._mouse_hook_thread_id = 0
+        self._mouse_hook_thread = None
+        self._consume_right_button_up = False
+        if self.context_menu_callback:
+            self._mouse_hook_thread = threading.Thread(
+                target=self._mouse_hook_loop, name="m4speech-orb-mouse-hook", daemon=True)
+            self._mouse_hook_thread.start()
+
+    def _show_context_menu(self, event):
+        if self.context_menu_callback:
+            self.context_menu_callback(event.x_root, event.y_root)
+        return "break"
 
     def _chevron_rect(self):
         """Find the overflow button, falling back to the native tray area.
@@ -142,6 +162,7 @@ class TrayActivityOverlay:
         else:
             x = left + ((right - left) - self.SIZE) // 2
             y = top - self.GAP - self.SIZE
+        self._screen_rect = (x, y, x + self.SIZE, y + self.SIZE)
         self.window.geometry(f"{self.SIZE}x{self.SIZE}+{x}+{y}")
         import win32con
         import win32gui
@@ -184,6 +205,69 @@ class TrayActivityOverlay:
         if was_withdrawn:
             self.log.info("Activity orb window shown at %s,%s (anchor=%s)", x, y, source)
         return True
+
+    def _mouse_hook_loop(self) -> None:
+        """Detect right-clicks over the click-through orb without blocking left-clicks."""
+        try:
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            lresult = ctypes.c_ssize_t
+            hook_type = ctypes.WINFUNCTYPE(lresult, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+
+            class Point(ctypes.Structure):
+                _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+
+            user32.SetWindowsHookExW.argtypes = [ctypes.c_int, hook_type, wintypes.HINSTANCE, wintypes.DWORD]
+            user32.SetWindowsHookExW.restype = wintypes.HHOOK
+            user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
+            user32.CallNextHookEx.restype = lresult
+            user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+            user32.GetMessageW.restype = ctypes.c_int
+            user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+            user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            self._mouse_hook_thread_id = kernel32.GetCurrentThreadId()
+
+            def callback(code, message, data):
+                if code >= 0 and message == 0x0205 and self._consume_right_button_up:
+                    self._consume_right_button_up = False
+                    return 1
+                if code >= 0 and message == 0x0204 and self.visible and self._screen_rect:
+                    point = ctypes.cast(data, ctypes.POINTER(Point)).contents
+                    left, top, right, bottom = self._screen_rect
+                    if left <= point.x < right and top <= point.y < bottom:
+                        x, y = int(point.x), int(point.y)
+                        self.log.info("Activity orb context menu requested")
+                        self._consume_right_button_up = True
+                        try:
+                            self.root.after(0, lambda: self._show_context_menu_at(x, y))
+                        except tk.TclError:
+                            pass
+                        return 1
+                return user32.CallNextHookEx(self._mouse_hook, code, message, data)
+
+            self._mouse_hook_proc = hook_type(callback)
+            self._mouse_hook = user32.SetWindowsHookExW(
+                14, self._mouse_hook_proc, kernel32.GetModuleHandleW(None), 0)
+            if not self._mouse_hook:
+                raise ctypes.WinError(ctypes.get_last_error())
+            message = wintypes.MSG()
+            while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+                user32.TranslateMessage(ctypes.byref(message))
+                user32.DispatchMessageW(ctypes.byref(message))
+        except Exception:
+            self.log.exception("Orb right-click hook failed")
+        finally:
+            if self._mouse_hook:
+                try:
+                    user32.UnhookWindowsHookEx(self._mouse_hook)
+                except Exception:
+                    self.log.exception("Could not remove orb right-click hook")
+                self._mouse_hook = None
+
+    def _show_context_menu_at(self, x: int, y: int) -> None:
+        if self.visible and self.context_menu_callback:
+            self.context_menu_callback(x, y)
 
     def _update_layered_window(self, image) -> bool:
         """Update window content using per-pixel alpha via UpdateLayeredWindow."""
@@ -292,6 +376,7 @@ class TrayActivityOverlay:
             if self.visible:
                 self.log.warning("Activity orb hidden by caller")
             self.visible = False
+            self._screen_rect = None
             self.window.withdraw()
             if self._timer is not None:
                 try:
@@ -307,6 +392,7 @@ class TrayActivityOverlay:
             needs_placement = not self.visible or self.window.state() == "withdrawn"
             self.visible = True
             if needs_placement and self._timer is None and not self._place():
+                self._screen_rect = None
                 self.window.withdraw()
             self._schedule_tracking()
             return
@@ -334,6 +420,7 @@ class TrayActivityOverlay:
         needs_placement = not self.visible or self.window.state() == "withdrawn"
         self.visible = True
         if needs_placement and self._timer is None and not self._place():
+            self._screen_rect = None
             self.window.withdraw()
         self._schedule_tracking()
 
@@ -346,11 +433,19 @@ class TrayActivityOverlay:
         if not self.visible:
             return
         if not self._place():
+            self._screen_rect = None
             self.window.withdraw()
         self._schedule_tracking()
 
     def close(self) -> None:
         self.visible = False
+        if self._mouse_hook_thread_id:
+            try:
+                import win32con
+                import win32api
+                win32api.PostThreadMessage(self._mouse_hook_thread_id, win32con.WM_QUIT, 0, 0)
+            except Exception:
+                pass
         if self._timer is not None:
             try:
                 self.root.after_cancel(self._timer)

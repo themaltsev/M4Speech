@@ -74,6 +74,12 @@ class SettingsApi:
         playing = PLAYING.exists()
         return {"playing": playing, "level": read_level(AUDIO_LEVEL) if playing else 0.0}
 
+    def get_logs(self) -> dict[str, Any]:
+        """Fetch bounded runtime and speech logs for the diagnostics panel."""
+        if self.system != "Windows" or not self.pipe_name:
+            return {"available": False, "lines": []}
+        return self._parent({"action": "get_logs"})
+
     def get_voices(self, engine: str) -> dict[str, str]:
         if engine == "edge":
             import edge_tts

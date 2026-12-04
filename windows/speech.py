@@ -502,7 +502,11 @@ def main() -> int:
         text = os.environ.pop("M4SPEECH_WORKER_TEXT", "")
         if not text and sys.stdin is not None:
             text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
-        try: return asyncio.run(worker(text))
+        try:
+            exit_code = asyncio.run(worker(text))
+            with LOG.open("a", encoding="utf-8") as log:
+                log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} WORKER_EXIT code={exit_code}\n")
+            return exit_code
         finally:
             try:
                 from windows.processes import read_worker_state
