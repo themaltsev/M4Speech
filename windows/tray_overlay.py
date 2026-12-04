@@ -43,6 +43,7 @@ class TrayActivityOverlay:
         self._last_rect_at = 0.0
         self._last_anchor_source = None
         self._last_anchor_failure_at = 0.0
+        self._last_window_warning_at = 0.0
         self.log = logging.getLogger("m4speech")
 
     def _chevron_rect(self):
@@ -146,7 +147,8 @@ class TrayActivityOverlay:
         import win32gui
 
         hwnd = self.window.winfo_id()
-        if self.window.state() == "withdrawn":
+        was_withdrawn = self.window.state() == "withdrawn"
+        if was_withdrawn:
             styles = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
             # Add WS_EX_LAYERED for per-pixel alpha support
             win32gui.SetWindowLong(
@@ -157,6 +159,10 @@ class TrayActivityOverlay:
             self.window.deiconify()
             self.window.update_idletasks()
         if self.window.state() == "withdrawn":
+            now = time.monotonic()
+            if now - self._last_window_warning_at >= 10.0:
+                self._last_window_warning_at = now
+                self.log.warning("Activity orb stayed withdrawn after deiconify (anchor=%s)", source)
             return False
         user32 = ctypes.windll.user32
         set_dpi_context = getattr(user32, "SetThreadDpiAwarenessContext", None)
@@ -175,6 +181,8 @@ class TrayActivityOverlay:
         finally:
             if previous_context:
                 user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(previous_context))
+        if was_withdrawn:
+            self.log.info("Activity orb window shown at %s,%s (anchor=%s)", x, y, source)
         return True
 
     def _update_layered_window(self, image) -> bool:
@@ -281,6 +289,8 @@ class TrayActivityOverlay:
 
     def set_indicator(self, image, visible: bool) -> None:
         if not visible:
+            if self.visible:
+                self.log.warning("Activity orb hidden by caller")
             self.visible = False
             self.window.withdraw()
             if self._timer is not None:

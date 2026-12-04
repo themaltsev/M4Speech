@@ -137,8 +137,11 @@ class Runtime:
         self.stop_lock = threading.Lock()
         self.current_selection_hash: str | None = None
         self.pending_hotkey_switch: dict[str, object] | None = None
+        self.hotkey_queue_lock = threading.Lock()
+        self.last_hotkey_queued_at = 0.0
+        self.coalesced_hotkey_count = 0
         self.hotkey = HotkeyManager(
-            lambda: self.commands.put(("toggle_speech", None)),
+            self._enqueue_hotkey_toggle,
             press_callback=self._stop_on_hotkey_press,
             press_start_callback=self._on_hotkey_press,
         )
@@ -188,6 +191,20 @@ class Runtime:
 
     def current_settings(self) -> dict[str, str]:
         return self.speech.settings()
+
+    def _enqueue_hotkey_toggle(self) -> None:
+        """Coalesce callback bursts so one physical action cannot flood the UI queue."""
+        now = time.monotonic()
+        with self.hotkey_queue_lock:
+            if now - self.last_hotkey_queued_at < 0.075:
+                self.coalesced_hotkey_count += 1
+                return
+            coalesced = self.coalesced_hotkey_count
+            self.coalesced_hotkey_count = 0
+            self.last_hotkey_queued_at = now
+        if coalesced:
+            self.log.info("Coalesced repeated hotkey callbacks: %s", coalesced)
+        self.commands.put(("toggle_speech", None))
 
     def _serve_ipc(self) -> None:
         while not self.stop_server.is_set():
@@ -540,14 +557,16 @@ class Runtime:
             return
 
         if self.selection_pending:
+            already_cancelled = self.cancel_pending
             self.hotkey_pressed_at = 0.0
             self.cancel_pending = True
-            self._flash_cancel()
-            if self.speech.active_pid():
-                self._stop_on_hotkey_press()
-            else:
-                from windows.cues import play
-                play("speech-cancel")
+            if not already_cancelled:
+                self._flash_cancel()
+                if self.speech.active_pid():
+                    self._stop_on_hotkey_press()
+                else:
+                    from windows.cues import play
+                    play("speech-cancel")
             return
         self.selection_pending = True
         self.selection_started_at = self.hotkey_pressed_at or time.time()
