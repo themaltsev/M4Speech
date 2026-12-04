@@ -133,3 +133,7 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 .voice-test-orb.is-playing{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft),0 0 20px rgba(var(--accent-rgb),.2)}
 .voice-test-orb.is-playing .voice-test-orb__core{opacity:1;transform:scale(var(--orb-scale,.8))}
 @media(prefers-reduced-motion:reduce){.voice-test-orb,.voice-test-orb__mark,.voice-test-orb__core{transition:none!important}}
+
+/* Keep the centered save bar anchored while it eases up from the bottom. */
+.save-bar{animation:save-in-centered .38s cubic-bezier(.16,1,.3,1)}
+@keyframes save-in-centered{from{opacity:0;transform:translateX(-50%) translateY(16px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
