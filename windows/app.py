@@ -69,9 +69,36 @@ def request_existing(command: str, pipe_name: str) -> bool:
         try:
             with Client(pipe_name, family="AF_PIPE") as connection:
                 connection.send(command)
-                return connection.recv() == "ok"
+                accepted = connection.recv() == "ok"
+            if accepted and command == "settings":
+                # This shortcut-launched process has foreground activation
+                # rights; use them to focus the WebView, since the resident
+                # tray process may not be allowed to steal focus itself.
+                _activate_existing_settings_window()
+            return accepted
         except (OSError, EOFError, TimeoutError):
             time.sleep(0.08)
+    return False
+
+
+def _activate_existing_settings_window() -> bool:
+    if sys.platform != "win32":
+        return False
+    user32 = ctypes.windll.user32
+    user32.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+    user32.FindWindowW.restype = ctypes.c_void_p
+    user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    user32.BringWindowToTop.argtypes = [ctypes.c_void_p]
+    user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        hwnd = user32.FindWindowW(None, "M4Speech — Настройки")
+        if hwnd:
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.BringWindowToTop(hwnd)
+            user32.SetForegroundWindow(hwnd)
+            return True
+        time.sleep(0.05)
     return False
 
 

@@ -1,7 +1,9 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
+  const startupShownAt = performance.now();
+  let startupHideTimer = 0;
   const api = () => window.pywebview?.api;
-  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, sounds: true, soundVolume: .5, initializing: false };
+  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, sounds: true, soundVolume: .5, initializing: false, voiceTestPolling: false, voiceTestBusy: false };
   const camel = name => name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
   function callApi(name, ...args) {
     const bridge = api(); const method = bridge?.[name] || bridge?.[camel(name)];
@@ -254,7 +256,13 @@
     } catch (error) { $("#runtime-status").textContent = "Ошибка загрузки настроек"; showToast(error?.message || String(error), true); }
     hideStartup();
   }
-  function hideStartup() { $("#m4-startup")?.classList.add("is-hidden"); }
+  function hideStartup() {
+    const loader = $("#m4-startup");
+    if (!loader || loader.classList.contains("is-hidden")) return;
+    const remaining = Math.max(0, 3000 - (performance.now() - startupShownAt));
+    clearTimeout(startupHideTimer);
+    startupHideTimer = window.setTimeout(() => loader.classList.add("is-hidden"), remaining);
+  }
   function formatHotkey(raw) { return String(raw || "alt+esc").split("+").map(part => ({alt:"Alt",ctrl:"Ctrl",shift:"Shift",super:"Win",cmd:"⌘",escape:"Esc",esc:"Esc"}[part.toLowerCase()] || part.toUpperCase())).join(" + "); }
   async function applySettings() {
     const values = collect(); $("#apply").disabled = true;
@@ -267,6 +275,17 @@
       $("#runtime-status").textContent = restart ? "Сохранено; новый хоткей применится после перезапуска" : "Настройки сохранены";
     } catch (error) { showToast(error?.message || "Не удалось сохранить настройки", true); $("#runtime-status").textContent = "Не удалось применить настройки"; }
     finally { $("#apply").disabled = false; }
+  }
+  async function watchVoiceTestOrb(orb) {
+    while (state.voiceTestPolling) {
+      try {
+        const activity = await callApi("get_audio_activity");
+        orb.classList.toggle("is-playing", Boolean(activity.playing));
+        const level = Math.max(0, Math.min(1, Number(activity.level) || 0));
+        orb.style.setProperty("--orb-scale", String(.62 + level * .78));
+      } catch { orb.classList.remove("is-playing"); }
+      if (state.voiceTestPolling) await new Promise(resolve => setTimeout(resolve, 70));
+    }
   }
   function captureHotkey() {
     const button = $("#hotkey"); button.dataset.capturing = "true"; button.textContent = "Нажми сочетание…"; $("#capture-hint").textContent = "Нажми клавиши одновременно · Esc — отмена"; button.focus();
@@ -337,7 +356,26 @@
   window.addEventListener("beforeunload", () => { if ($("#hotkey").dataset.capturing === "true") callApi("set_hotkey_capture", false); });
   $("#apply").addEventListener("click", applySettings);
   $("#discard").addEventListener("click", initialize);
-  $("#test-voice").addEventListener("click", async () => { await applySettings(); $("#runtime-status").textContent = "Проверяю выбранный голос…"; try { const result = await callApi("test_voice"); showToast(result.message, !result.ok); $("#runtime-status").textContent = result.message; } catch (error) { showToast(error?.message || "Ошибка теста голоса", true); } });
+  $("#test-voice").addEventListener("click", async () => {
+    if (state.voiceTestBusy) return;
+    state.voiceTestBusy = true;
+    const testButton = $("#test-voice");
+    testButton.disabled = true;
+    const orb = $("#voice-test-orb");
+    orb.classList.add("is-active");
+    state.voiceTestPolling = true;
+    void watchVoiceTestOrb(orb);
+    $("#runtime-status").textContent = "Проверяю выбранный голос…";
+    try { await applySettings(); const result = await callApi("test_voice"); showToast(result.message, !result.ok); $("#runtime-status").textContent = result.message; }
+    catch (error) { showToast(error?.message || "Ошибка теста голоса", true); }
+    finally {
+      state.voiceTestPolling = false;
+      state.voiceTestBusy = false;
+      testButton.disabled = false;
+      orb.classList.remove("is-playing");
+      window.setTimeout(() => { if (!state.voiceTestPolling) orb.classList.remove("is-active", "is-playing"); }, 450);
+    }
+  });
   $("#check-updates").addEventListener("click", async () => {
     const button = $("#check-updates"); button.disabled = true; $("#update-status").textContent = "Проверяю GitHub Releases…";
     try {
@@ -363,6 +401,7 @@
       const createApi = window.pywebview?._createApi;
       if (typeof createApi === "function") createApi([
         { func: "get_state", params: [] },
+        { func: "get_audio_activity", params: [] },
         { func: "get_voices", params: ["engine"] },
         { func: "set_native_theme", params: ["theme", "accent"] },
         { func: "set_hotkey_capture", params: ["enabled"] },

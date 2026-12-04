@@ -63,6 +63,16 @@ class SettingsApi:
                 "autostart": autostart_path().exists(), "status": "Приложение готово", "startup_warning": "",
                 "capabilities": {"self_update": False, "test_voice": False}}
 
+    def get_audio_activity(self) -> dict[str, Any]:
+        if self.system != "Windows":
+            return {"playing": False, "level": 0.0}
+        # Read the worker's shared meter directly: the main IPC listener is
+        # occupied while its test_voice request waits for playback to finish.
+        from windows.speech import AUDIO_LEVEL, PLAYING
+        from windows.audio_level import read_level
+        playing = PLAYING.exists()
+        return {"playing": playing, "level": read_level(AUDIO_LEVEL) if playing else 0.0}
+
     def get_voices(self, engine: str) -> dict[str, str]:
         if engine == "edge":
             import edge_tts
