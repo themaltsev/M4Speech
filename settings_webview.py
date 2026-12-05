@@ -356,15 +356,16 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
         api.window = webview.create_window("M4Speech — Настройки", frontend_path().as_uri(), js_api=api,
                                            width=1060, height=850, min_size=(760, 620), resizable=True)
         if os.name == "nt":
-            def close_to_tray() -> bool:
+            def hide_to_tray(*_args) -> bool:
                 if api.allow_window_close:
                     return True
                 # The settings window is only a view onto the resident tray
-                # runtime. Closing it must not tear down the background app.
+                # runtime. Hiding/minimizing it must leave that runtime alive.
                 api.window.hide()
                 return False
 
-            api.window.events.closing += close_to_tray
+            api.window.events.closing += hide_to_tray
+            api.window.events.minimized += hide_to_tray
             webview.start(debug=False, gui="edgechromium")
         elif sys.platform.startswith("linux"):
             try:
