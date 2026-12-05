@@ -235,6 +235,8 @@ class Runtime:
         action = str(request.get("action", ""))
         if action == "get_logs":
             return {"available": True, "lines": self._recent_logs()}
+        if action == "clear_logs":
+            return self._clear_logs()
         if action == "get_state":
             allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
@@ -319,6 +321,56 @@ class Runtime:
                 continue
         entries.sort(key=lambda item: item[0])
         return [line for _, line in entries[-limit:]]
+
+    def _clear_logs(self) -> dict[str, object]:
+        """Truncate runtime and speech logs without closing active speech workers."""
+        app_logs = (self.speech.ROOT / "logs" / "m4speech.log",
+                    Path(os.environ.get("LOCALAPPDATA", Path.home())) / "M4SPEECH" / "m4speech.log")
+        paths = [path for path in dict.fromkeys(app_logs) if path.exists()]
+        if self.speech.LOG.exists():
+            paths.append(self.speech.LOG)
+        if not paths:
+            return {"ok": True, "cleared": 0, "warning": ""}
+        logger = logging.getLogger("m4speech")
+        cleared = 0
+        errors: list[str] = []
+        for path in paths:
+            handled = False
+            for handler in logger.handlers:
+                if not isinstance(handler, logging.FileHandler):
+                    continue
+                try:
+                    if Path(handler.baseFilename).resolve() != path.resolve():
+                        continue
+                except OSError:
+                    continue
+                handler.acquire()
+                try:
+                    handler.flush()
+                    if handler.stream is None:
+                        continue
+                    handler.stream.seek(0)
+                    handler.stream.truncate(0)
+                    handled = True
+                except OSError as exc:
+                    errors.append(f"{path.name}: {type(exc).__name__}")
+                finally:
+                    handler.release()
+                if handled:
+                    break
+            if handled:
+                cleared += 1
+                continue
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("", encoding="utf-8")
+                cleared += 1
+            except OSError as exc:
+                errors.append(f"{path.name}: {type(exc).__name__}")
+        if cleared == 0:
+            return {"error": "Не удалось очистить журналы."}
+        return {"ok": True, "cleared": cleared,
+                "warning": "; ".join(errors) if errors else ""}
 
     def _show_orb_context_menu(self, x: int, y: int) -> None:
         """Show the tray's command set when the taskbar orb is right-clicked."""

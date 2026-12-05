@@ -80,6 +80,12 @@ class SettingsApi:
             return {"available": False, "lines": []}
         return self._parent({"action": "get_logs"})
 
+    def clear_logs(self) -> dict[str, Any]:
+        """Clear the Windows runtime and speech logs shown in diagnostics."""
+        if self.system != "Windows" or not self.pipe_name:
+            return {"available": False}
+        return self._parent({"action": "clear_logs"})
+
     def get_voices(self, engine: str) -> dict[str, str]:
         if engine == "edge":
             import edge_tts

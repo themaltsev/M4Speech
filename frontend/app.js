@@ -305,7 +305,20 @@
       state.logsTimer = window.setInterval(() => { void refreshLogs(); }, 1000);
     } else $("#log-status").textContent = "Скрыт · открой для просмотра";
   });
-  $("#refresh-logs").addEventListener("click", () => { void refreshLogs(); });
+  $("#clear-logs").addEventListener("click", async event => {
+    const button = event.currentTarget, output = $("#log-output"), status = $("#log-status");
+    button.disabled = true;
+    try {
+      const result = await callApi("clear_logs");
+      if (result?.error) throw new Error(result.error);
+      output.textContent = "Журнал очищен.";
+      status.textContent = result?.warning ? "Очищена часть журналов" : "Очищен · новые события появятся автоматически";
+      if (result?.warning) showToast(`Некоторые журналы не удалось очистить: ${result.warning}`, true);
+    } catch (error) {
+      status.textContent = "Не удалось очистить журнал";
+      showToast(error?.message || String(error), true);
+    } finally { button.disabled = false; }
+  });
   async function applySettings() {
     const values = collect(); $("#apply").disabled = true;
     try {
