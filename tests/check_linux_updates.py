@@ -10,14 +10,19 @@ from settings_webview import SettingsApi
 
 digest_bytes = b"verified deb payload"
 digest = "sha256:" + hashlib.sha256(digest_bytes).hexdigest()
-asset_url = "https://github.com/themaltsev/M4Speech/releases/download/v1.3.58/M4Speech_1.3.58_all.deb"
+current_parts = [int(part) for part in updates.CURRENT_VERSION.split(".")]
+current_parts[-1] += 1
+latest_version = ".".join(str(part) for part in current_parts)
+latest_tag = f"v{latest_version}"
+asset_name = f"M4Speech_{latest_version}_all.deb"
+asset_url = f"https://github.com/themaltsev/M4Speech/releases/download/{latest_tag}/{asset_name}"
 metadata = {
-    "tag_name": "v1.3.58",
-    "html_url": "https://github.com/themaltsev/M4Speech/releases/tag/v1.3.58",
+    "tag_name": latest_tag,
+    "html_url": f"https://github.com/themaltsev/M4Speech/releases/tag/{latest_tag}",
     "assets": [
         {"name": "M4SPEECH.exe", "browser_download_url": "https://github.com/example.exe",
          "size": 500, "digest": digest},
-        {"name": "M4Speech_1.3.58_all.deb", "browser_download_url": asset_url,
+        {"name": asset_name, "browser_download_url": asset_url,
          "size": len(digest_bytes), "digest": digest},
     ],
 }
@@ -53,13 +58,13 @@ class DownloadResponse:
 with patch.object(updates, "urlopen", return_value=DownloadResponse()):
     package = updates.download_linux_update(release)
     try:
-        assert package.name == "M4Speech_1.3.58_all.deb"
+        assert package.name == asset_name
         assert package.read_bytes() == digest_bytes
     finally:
         import shutil
         shutil.rmtree(package.parent)
 
-bad_release = dict(release, linux_asset_url="https://evil.example/M4Speech_1.3.58_all.deb")
+bad_release = dict(release, linux_asset_url=f"https://evil.example/{asset_name}")
 try:
     updates.download_linux_update(bad_release)
 except RuntimeError as error:
@@ -78,7 +83,7 @@ assert result["size"] == len(digest_bytes)
 with tempfile.TemporaryDirectory() as root:
     package_dir = Path(root) / "download"
     package_dir.mkdir()
-    package = package_dir / "M4Speech_1.3.58_all.deb"
+    package = package_dir / asset_name
     package.write_bytes(digest_bytes)
     api.update_state = {"release": release}
     with patch("settings_webview.download_linux_update", return_value=package), \

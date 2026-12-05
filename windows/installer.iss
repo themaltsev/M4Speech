@@ -1,6 +1,6 @@
 #define AppName "M4Speech"
 #ifndef AppVersion
-  #define AppVersion "1.3.58"
+  #define AppVersion "1.3.59"
 #endif
 #define AppExe "M4SPEECH.exe"
 #define SourceExe "M4Speech-Portable.exe"
