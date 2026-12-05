@@ -237,6 +237,11 @@ class Runtime:
             return {"available": True, "lines": self._recent_logs()}
         if action == "clear_logs":
             return self._clear_logs()
+        if action == "settings_window_hidden":
+            reason = str(request.get("reason", "unknown"))[:32]
+            self.log.info("Settings WebView hidden (%s); resident runtime remains active=%s",
+                          reason, not self.closing)
+            return {"ok": True}
         if action == "get_state":
             allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
@@ -419,13 +424,16 @@ class Runtime:
         from windows.tray_overlay import TrayActivityOverlay
         self.activity_overlay = TrayActivityOverlay(self.root, self._show_orb_context_menu)
         self.activity_ready.set()
+        self.log.info("Activity orb runtime initialized; tray icon object created")
         self.icon_waiting = image
         self.icon_playing = playing_image
         threading.Thread(target=self._tray_loop, name="m4speech-tray", daemon=True).start()
 
     def _tray_loop(self) -> None:
+        self.log.info("System tray loop starting")
         try:
             self.icon.run()
+            self.log.info("System tray loop exited normally")
         except Exception:
             self.log.exception("System tray failed")
             self.commands.put(("tray_error", None))
@@ -880,13 +888,16 @@ class Runtime:
                 "Activity orb state changed: %s", mode)
         self.icon.title = f"M4Speech — {state.lower()}"
         from windows.tray import indicator_icon
-        self.activity_overlay.set_indicator(
-            indicator_icon(elapsed, (playing or finishing) and not cancelled, cancelled,
-                           filament_level if (playing or finishing) and not cancelled else 0.0,
-                           self.activity_animation_time, scale_level,
-                           accent=accent_color, idle_color=idle_color,
-                           show_timer=preparing and not playing), visible
-        )
+        try:
+            self.activity_overlay.set_indicator(
+                indicator_icon(elapsed, (playing or finishing) and not cancelled, cancelled,
+                               filament_level if (playing or finishing) and not cancelled else 0.0,
+                               self.activity_animation_time, scale_level,
+                               accent=accent_color, idle_color=idle_color,
+                               show_timer=preparing and not playing), visible
+            )
+        except Exception:
+            self.log.exception("Activity orb render request failed mode=%s", mode)
 
     def _refresh_tray(self) -> None:
         try:
@@ -897,6 +908,7 @@ class Runtime:
             self.root.after(100, self._refresh_tray)
 
     def close(self) -> None:
+        self.log.info("M4Speech runtime shutdown requested")
         self.closing = True
         self.output_monitor_stop.set()
         try:
@@ -923,9 +935,11 @@ class Runtime:
             if self.mutex_handle:
                 kernel32.CloseHandle(self.mutex_handle)
                 self.mutex_handle = None
+            self.log.info("M4Speech runtime shutdown finished")
 
     def run(self) -> int:
         import tkinter as tk
+        self.log.info("M4Speech runtime starting pid=%s initially_hidden=%s", os.getpid(), self.hidden)
         self.root = tk.Tk()
         self.root.report_callback_exception = lambda typ, value, tb: self.log.error(
             "GUI callback failed", exc_info=(typ, value, tb)

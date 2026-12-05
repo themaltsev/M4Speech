@@ -89,6 +89,17 @@ class SettingsApi:
             return {"available": False, "lines": []}
         return self._parent({"action": "get_logs"})
 
+    def report_settings_window_hidden(self, reason: str) -> None:
+        """Record when Windows settings are minimized or closed to tray."""
+        if self.system != "Windows" or not self.pipe_name:
+            return
+        try:
+            self._parent({"action": "settings_window_hidden", "reason": str(reason)[:32]})
+        except Exception:
+            # Hiding the GUI must still succeed if the resident runtime is
+            # already shutting down or its local IPC endpoint is unavailable.
+            pass
+
     def clear_logs(self) -> dict[str, Any]:
         """Clear the Windows runtime and speech logs shown in diagnostics."""
         if self.system != "Windows" or not self.pipe_name:
@@ -356,16 +367,17 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
         api.window = webview.create_window("M4Speech — Настройки", frontend_path().as_uri(), js_api=api,
                                            width=1060, height=850, min_size=(760, 620), resizable=True)
         if os.name == "nt":
-            def hide_to_tray(*_args) -> bool:
+            def hide_to_tray(reason: str) -> bool:
                 if api.allow_window_close:
                     return True
                 # The settings window is only a view onto the resident tray
                 # runtime. Hiding/minimizing it must leave that runtime alive.
+                api.report_settings_window_hidden(reason)
                 api.window.hide()
                 return False
 
-            api.window.events.closing += hide_to_tray
-            api.window.events.minimized += hide_to_tray
+            api.window.events.closing += lambda *_args: hide_to_tray("close button")
+            api.window.events.minimized += lambda *_args: hide_to_tray("minimize")
             webview.start(debug=False, gui="edgechromium")
         elif sys.platform.startswith("linux"):
             try:

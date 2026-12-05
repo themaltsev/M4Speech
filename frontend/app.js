@@ -309,6 +309,42 @@
       state.logsTimer = window.setInterval(() => { void refreshLogs(); }, 1000);
     } else $("#log-status").textContent = "Скрыт · открой для просмотра";
   });
+  $("#copy-logs").addEventListener("click", async event => {
+    const button = event.currentTarget, status = $("#log-status"), output = $("#log-output");
+    button.disabled = true;
+    try {
+      const result = await callApi("get_logs");
+      if (!result?.available) throw new Error("Журналы runtime недоступны в этой сборке.");
+      const lines = Array.isArray(result.lines) ? result.lines : [];
+      const text = lines.join("\n");
+      if (!text) throw new Error("Журнал пуст — копировать нечего.");
+      let copied = false;
+      if (navigator.clipboard?.writeText) {
+        try { await navigator.clipboard.writeText(text); copied = true; }
+        catch (_) { /* Try the WebView-compatible selection fallback below. */ }
+      }
+      if (!copied) {
+        const temporary = document.createElement("textarea");
+        temporary.value = text;
+        temporary.setAttribute("readonly", "");
+        temporary.style.position = "fixed";
+        temporary.style.opacity = "0";
+        document.body.appendChild(temporary);
+        try {
+          temporary.focus();
+          temporary.select();
+          copied = document.execCommand("copy");
+        } finally { temporary.remove(); }
+      }
+      if (!copied) throw new Error("WebView не разрешил доступ к буферу обмена.");
+      output.textContent = text;
+      status.textContent = `Скопировано · ${lines.length} строк`;
+      showToast(`Скопировано строк: ${lines.length}`);
+    } catch (error) {
+      status.textContent = "Не удалось скопировать журнал";
+      showToast(error?.message || String(error), true);
+    } finally { button.disabled = false; }
+  });
   $("#clear-logs").addEventListener("click", async event => {
     const button = event.currentTarget, output = $("#log-output"), status = $("#log-status");
     button.disabled = true;

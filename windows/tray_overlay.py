@@ -51,21 +51,66 @@ class TrayActivityOverlay:
         self._last_offscreen_warning_at = 0.0
         self._last_window_warning_at = 0.0
         self.log = logging.getLogger("m4speech")
+        self._last_diagnostic_at = {}
+        self._last_anchor_signature = None
+        self._last_placement_signature = None
+        self._tracking_started = False
         self._screen_rect = None
         self._mouse_hook = None
         self._mouse_hook_proc = None
         self._mouse_hook_thread_id = 0
         self._mouse_hook_thread = None
         self._consume_right_button_up = False
+        self.window.bind("<Map>", lambda _event: self._log_window_event("map"), add=True)
+        self.window.bind("<Unmap>", lambda _event: self._log_window_event("unmap"), add=True)
+        self.log.info("Activity orb overlay initialized hwnd=%s state=%s",
+                      self.window.winfo_id(), self.window.state())
         if self.context_menu_callback:
             self._mouse_hook_thread = threading.Thread(
                 target=self._mouse_hook_loop, name="m4speech-orb-mouse-hook", daemon=True)
             self._mouse_hook_thread.start()
+            self.log.info("Activity orb mouse-hook thread started")
 
     def _show_context_menu(self, event):
         if self.context_menu_callback:
             self.context_menu_callback(event.x_root, event.y_root)
         return "break"
+
+    def _log_exception_throttled(self, key: str, message: str, interval: float = 10.0) -> None:
+        now = time.monotonic()
+        if now - self._last_diagnostic_at.get(key, 0.0) >= interval:
+            self._last_diagnostic_at[key] = now
+            self.log.exception(message)
+
+    def _log_warning_throttled(self, key: str, message: str, *args,
+                               interval: float = 10.0) -> None:
+        now = time.monotonic()
+        if now - self._last_diagnostic_at.get(key, 0.0) >= interval:
+            self._last_diagnostic_at[key] = now
+            self.log.warning(message, *args)
+
+    def _log_window_event(self, event_name: str) -> None:
+        try:
+            import win32gui
+
+            hwnd = self.window.winfo_id()
+            visible = bool(win32gui.IsWindowVisible(hwnd))
+            rect = tuple(win32gui.GetWindowRect(hwnd)) if visible else None
+            self.log.info("Activity orb Tk window event=%s state=%s win32_visible=%s rect=%s",
+                          event_name, self.window.state(), visible, rect)
+        except Exception:
+            self._log_exception_throttled("window-event", "Activity orb Tk window event inspection failed")
+
+    def _remember_anchor(self, rect, now):
+        previous = self._last_anchor_signature
+        signature = (tuple(rect[:5]), rect[5])
+        self._last_rect = rect
+        self._last_rect_at = now
+        self._last_anchor_signature = signature
+        if signature != previous:
+            self.log.info("Activity orb anchor selected source=%s rect=%s horizontal=%s",
+                          rect[5], tuple(rect[:4]), bool(rect[4]))
+        return rect
 
     @staticmethod
     def _rect_visible_on_screen(rect, bounds) -> bool:
@@ -81,8 +126,7 @@ class TrayActivityOverlay:
         center_x, center_y = (left + right) // 2, (top + bottom) // 2
         return screen_left <= center_x < screen_right and screen_top <= center_y < screen_bottom
 
-    @staticmethod
-    def _virtual_screen_bounds():
+    def _virtual_screen_bounds(self):
         """Return the virtual desktop bounds, including monitors left/above primary."""
         user32 = ctypes.windll.user32
         set_dpi_context = getattr(user32, "SetThreadDpiAwarenessContext", None)
@@ -102,6 +146,7 @@ class TrayActivityOverlay:
             if width > 0 and height > 0:
                 return left, top, left + width, top + height
         except Exception:
+            self._log_exception_throttled("screen-bounds", "Activity orb virtual-screen bounds lookup failed")
             pass
         finally:
             if previous_context:
@@ -132,6 +177,9 @@ class TrayActivityOverlay:
         if self._last_rect is not None and not self._rect_visible_on_screen(self._last_rect, screen_bounds):
             self._warn_offscreen_anchor(self._last_rect, screen_bounds)
             self._last_rect = None
+        search_started = time.monotonic()
+        self.log.info("Activity orb anchor search started screen=%s", screen_bounds)
+        uia_result = "no named chevron"
         try:
             from pywinauto import Desktop
 
@@ -153,12 +201,14 @@ class TrayActivityOverlay:
                             candidate = (rect.left, rect.top, rect.right, rect.bottom,
                                          horizontal, "uia-chevron")
                             if self._rect_visible_on_screen(candidate, screen_bounds):
-                                self._last_rect = candidate
-                                self._last_rect_at = now
-                                return self._last_rect
+                                self.log.info("Activity orb UIA anchor search completed in %.0f ms",
+                                              (time.monotonic() - search_started) * 1000)
+                                return self._remember_anchor(candidate, now)
                             self._warn_offscreen_anchor(candidate, screen_bounds)
+                            uia_result = "named chevron outside screen"
         except Exception:
-            pass
+            uia_result = "UIA exception"
+            self._log_exception_throttled("uia-anchor", "Activity orb UIA anchor lookup failed")
 
         # Use native screen coordinates when UIA cannot identify the localized
         # chevron (common on recent Windows builds and when the arrow is hidden).
@@ -186,9 +236,9 @@ class TrayActivityOverlay:
                     rect = win32gui.GetWindowRect(tray)
                     candidate = (*rect, horizontal, "win32-tray-area")
                     if self._rect_visible_on_screen(candidate, screen_bounds):
-                        self._last_rect = candidate
-                        self._last_rect_at = now
-                        return self._last_rect
+                        self.log.info("Activity orb Win32 tray anchor found after UIA=%s in %.0f ms",
+                                      uia_result, (time.monotonic() - search_started) * 1000)
+                        return self._remember_anchor(candidate, now)
                     self._warn_offscreen_anchor(candidate, screen_bounds)
                 if taskbar_rect[2] > taskbar_rect[0] and taskbar_rect[3] > taskbar_rect[1]:
                     # The notification area is at the trailing edge of the
@@ -202,32 +252,42 @@ class TrayActivityOverlay:
                         fallback = (taskbar_rect[0], taskbar_rect[3] - 40,
                                     taskbar_rect[2], taskbar_rect[3], horizontal,
                                     "win32-taskbar-edge")
-                    self._last_rect = fallback
-                    self._last_rect_at = now
-                    return self._last_rect
+                    self.log.info("Activity orb Win32 taskbar-edge fallback selected after UIA=%s",
+                                  uia_result)
+                    return self._remember_anchor(fallback, now)
         except Exception:
-            pass
+            self._log_exception_throttled("win32-anchor", "Activity orb Win32 taskbar anchor lookup failed")
+        self._log_warning_throttled(
+            "no-anchor", "Activity orb anchor search found nothing (UIA=%s screen=%s)",
+            uia_result, screen_bounds,
+        )
         return None
 
     def _place(self) -> bool:
+        try:
+            return self._place_once()
+        except Exception:
+            self._log_exception_throttled("place", "Activity orb placement step raised")
+            return False
+
+    def _place_once(self) -> bool:
         anchor = self._chevron_rect()
         if anchor is None:
             now = time.monotonic()
             if now - self._last_anchor_failure_at >= 10.0:
                 self._last_anchor_failure_at = now
-                self.log.warning("Activity orb placement failed: no UIA chevron or Win32 taskbar anchor")
+                self.log.warning("Activity orb placement failed; previous_rect=%s", self._screen_rect)
             return False
         left, top, right, bottom, horizontal, source = anchor
         if source != self._last_anchor_source:
             self._last_anchor_source = source
-            self.log.info("Activity orb positioned using %s", source)
+            self.log.info("Activity orb placement source changed to %s", source)
         if horizontal:
             x = left - self.GAP - self.SIZE
             y = top + ((bottom - top) - self.SIZE) // 2
         else:
             x = left + ((right - left) - self.SIZE) // 2
             y = top - self.GAP - self.SIZE
-        self._screen_rect = (x, y, x + self.SIZE, y + self.SIZE)
         self.window.geometry(f"{self.SIZE}x{self.SIZE}+{x}+{y}")
         import win32con
         import win32gui
@@ -245,10 +305,7 @@ class TrayActivityOverlay:
             self.window.deiconify()
             self.window.update_idletasks()
         if self.window.state() == "withdrawn":
-            now = time.monotonic()
-            if now - self._last_window_warning_at >= 10.0:
-                self._last_window_warning_at = now
-                self.log.warning("Activity orb stayed withdrawn after deiconify (anchor=%s)", source)
+            self._log_warning_throttled("withdrawn", "Activity orb remained withdrawn after deiconify (anchor=%s)", source)
             return False
         user32 = ctypes.windll.user32
         set_dpi_context = getattr(user32, "SetThreadDpiAwarenessContext", None)
@@ -267,9 +324,48 @@ class TrayActivityOverlay:
         finally:
             if previous_context:
                 user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(previous_context))
+        self._screen_rect = (x, y, x + self.SIZE, y + self.SIZE)
+        try:
+            actual_rect = tuple(win32gui.GetWindowRect(hwnd))
+            native_visible = bool(win32gui.IsWindowVisible(hwnd))
+        except Exception:
+            actual_rect, native_visible = None, None
+        signature = (source, tuple(anchor[:4]), self._screen_rect,
+                     self.window.state(), actual_rect, native_visible)
+        if signature != self._last_placement_signature:
+            self._last_placement_signature = signature
+            self.log.info("Activity orb placement applied hwnd=%s anchor=%s requested=%s actual=%s state=%s win32_visible=%s",
+                          hwnd, source, self._screen_rect, actual_rect,
+                          self.window.state(), native_visible)
         if was_withdrawn:
-            self.log.info("Activity orb window shown at %s,%s (anchor=%s)", x, y, source)
+            self.log.info("Activity orb window restored from withdrawn state")
         return True
+
+    def _restore_last_position(self, reason: str) -> bool:
+        """Keep the orb visible at its last known location during anchor outages."""
+        if self._screen_rect is None:
+            return False
+        try:
+            import win32con
+            import win32gui
+
+            left, top, right, bottom = self._screen_rect
+            hwnd = self.window.winfo_id()
+            if self.window.state() != "normal":
+                self.window.geometry(f"{right - left}x{bottom - top}+{left}+{top}")
+                self.window.deiconify()
+                self.window.update_idletasks()
+            win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, left, top,
+                                  right - left, bottom - top,
+                                  win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW)
+            actual_rect = tuple(win32gui.GetWindowRect(hwnd))
+            self.log.info("Activity orb restored at last position reason=%s requested=%s actual=%s visible=%s",
+                          reason, self._screen_rect, actual_rect,
+                          bool(win32gui.IsWindowVisible(hwnd)))
+            return True
+        except Exception:
+            self._log_exception_throttled("restore-last-position", "Activity orb could not restore its last position")
+            return False
 
     def _mouse_hook_loop(self) -> None:
         """Detect right-clicks over the click-through orb without blocking left-clicks."""
@@ -413,6 +509,7 @@ class TrayActivityOverlay:
             info.bmiColors[0] = RgbQuad(0, 0, 0, 0)
             screen_dc = user32.GetDC(None)
             if not screen_dc:
+                self._log_warning_throttled("layered-no-screen-dc", "Activity orb renderer failed to acquire screen DC")
                 return False
             memory_dc = None
             bitmap = None
@@ -423,15 +520,27 @@ class TrayActivityOverlay:
                 bitmap = gdi32.CreateDIBSection(screen_dc, ctypes.byref(info), 0,
                                                 ctypes.byref(bits), None, 0)
                 if not memory_dc or not bitmap or not bits.value:
+                    self._log_warning_throttled(
+                        "layered-no-bitmap",
+                        "Activity orb renderer could not create backing bitmap (memory_dc=%s bitmap=%s bits=%s)",
+                        bool(memory_dc), bool(bitmap), bool(bits.value),
+                    )
                     return False
                 previous = gdi32.SelectObject(memory_dc, bitmap)
                 ctypes.memmove(bits.value, pixels, len(pixels))
                 source = Point(0, 0)
                 blend, size = BlendFunction(0, 0, 255, 1), Size(width, height)
-                return bool(user32.UpdateLayeredWindow(
+                updated = bool(user32.UpdateLayeredWindow(
                     hwnd, screen_dc, None, ctypes.byref(size),
                     memory_dc, ctypes.byref(source), 0, ctypes.byref(blend), 2,
                 ))
+                if not updated:
+                    self._log_warning_throttled(
+                        "layered-update-window",
+                        "Activity orb UpdateLayeredWindow returned false hwnd=%s",
+                        hwnd,
+                    )
+                return updated
             finally:
                 if previous and memory_dc:
                     gdi32.SelectObject(memory_dc, previous)
@@ -441,12 +550,16 @@ class TrayActivityOverlay:
                     gdi32.DeleteDC(memory_dc)
                 user32.ReleaseDC(None, screen_dc)
         except Exception:
+            self._log_exception_throttled("layered-render", "Activity orb layered-window rendering failed")
             return False
 
     def set_indicator(self, image, visible: bool) -> None:
+        if bool(visible) != self.visible:
+            self.log.info("Activity orb visibility request visible=%s previous=%s state=%s",
+                          bool(visible), self.visible, self.window.state())
         if not visible:
             if self.visible:
-                self.log.warning("Activity orb hidden by caller")
+                self.log.warning("Activity orb visibility request changed to hidden")
             self.visible = False
             self._screen_rect = None
             self.window.withdraw()
@@ -460,12 +573,15 @@ class TrayActivityOverlay:
 
         # Try layered window approach first (true per-pixel alpha)
         if self._use_layered is not False and self._update_layered_window(image):
+            if self._use_layered is not True:
+                self.log.info("Activity orb renderer selected: per-pixel layered window")
             self._use_layered = True
             needs_placement = not self.visible or self.window.state() == "withdrawn"
             self.visible = True
             if needs_placement and self._timer is None and not self._place():
-                self._screen_rect = None
-                self.window.withdraw()
+                self._log_warning_throttled("initial-place", "Activity orb initial placement failed; keeping visibility retry active")
+                if self._screen_rect is None:
+                    self.window.withdraw()
             self._schedule_tracking()
             return
 
@@ -479,6 +595,7 @@ class TrayActivityOverlay:
             win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, styles & ~win32con.WS_EX_LAYERED)
             self.window.wm_attributes("-transparentcolor", self.TRANSPARENT)
             self._use_layered = False
+            self.log.warning("Activity orb renderer switched to color-key fallback")
 
         # Fallback to color-key approach (may show dark edges)
         from PIL import Image
@@ -492,24 +609,49 @@ class TrayActivityOverlay:
         needs_placement = not self.visible or self.window.state() == "withdrawn"
         self.visible = True
         if needs_placement and self._timer is None and not self._place():
-            self._screen_rect = None
-            self.window.withdraw()
+            self._log_warning_throttled("initial-place-fallback", "Activity orb initial placement failed on color-key renderer")
+            if self._screen_rect is None:
+                self.window.withdraw()
         self._schedule_tracking()
 
     def _schedule_tracking(self) -> None:
         if self._timer is None:
-            self._timer = self.root.after(1200, self._reposition_if_visible)
+            try:
+                self._timer = self.root.after(1200, self._reposition_if_visible)
+                if not self._tracking_started:
+                    self._tracking_started = True
+                    self.log.info("Activity orb tracking started interval_ms=1200")
+            except Exception:
+                self._log_exception_throttled("tracking-schedule", "Activity orb tracking timer could not be scheduled")
 
     def _reposition_if_visible(self) -> None:
         self._timer = None
         if not self.visible:
             return
-        if not self._place():
-            self._screen_rect = None
-            self.window.withdraw()
-        self._schedule_tracking()
+        try:
+            if not self._place():
+                if self._screen_rect is None:
+                    self._log_warning_throttled(
+                        "no-prior-placement",
+                        "Activity orb has no prior placement; keeping window withdrawn for retry",
+                    )
+                    self.window.withdraw()
+                else:
+                    if self.window.state() != "normal":
+                        self._restore_last_position("anchor lookup failed")
+                    self._log_warning_throttled(
+                        "tracking-anchor-miss",
+                        "Activity orb anchor temporarily unavailable; keeping last visible position=%s",
+                        self._screen_rect,
+                    )
+        except Exception:
+            self._log_exception_throttled("tracking", "Activity orb tracking callback failed")
+        finally:
+            if self.visible:
+                self._schedule_tracking()
 
     def close(self) -> None:
+        self.log.info("Activity orb cleanup started visible=%s rect=%s", self.visible, self._screen_rect)
         self.visible = False
         if self._mouse_hook_thread_id:
             try:
@@ -528,3 +670,4 @@ class TrayActivityOverlay:
             self.window.destroy()
         except tk.TclError:
             pass
+        self.log.info("Activity orb cleanup finished")

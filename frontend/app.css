@@ -178,6 +178,7 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 .log-panel__meta{white-space:nowrap}
 .log-panel__body{padding:0 14px 14px;border-top:1px solid var(--border)}
 .log-panel__toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 2px}
+.log-panel__actions{display:flex;align-items:center;gap:8px;flex:none}
 .log-panel__toolbar .button{min-height:32px;padding:5px 10px}
 .log-panel pre{height:260px;max-height:42vh;overflow:auto;margin:0;padding:12px;border:1px solid var(--border);border-radius:11px;background:var(--inset);color:var(--secondary);font:11px/1.55 ui-monospace,"Cascadia Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 @media(max-width:620px){.log-panel{margin-top:14px}.log-panel summary{align-items:flex-start;flex-direction:column;gap:4px;padding:12px}.log-panel__meta{white-space:normal}.log-panel__body{padding:0 10px 10px}}
