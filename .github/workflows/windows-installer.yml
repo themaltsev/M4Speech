@@ -45,6 +45,8 @@ jobs:
           python tests/check_voice_labels.py
           python tests/check_settings_bridge.py
           python tests/check_download_voice.py
+          python tests/check_linux_orb.py
+          python tests/check_linux_updates.py
       - name: Download Russian local voices for Windows
         run: python scripts/download_voice.py --windows dist/models
       - name: Verify Piper can synthesize the local voice

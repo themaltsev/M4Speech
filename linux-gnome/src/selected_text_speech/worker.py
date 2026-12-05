@@ -54,7 +54,7 @@ def _notify(body: str) -> None:
         pass
 
 
-def _run_stream(text: str, config: Config, tick: subprocess.Popen[bytes], indicator: subprocess.Popen[bytes], attempt: int) -> tuple[int, int, bool]:
+def _run_stream(text: str, config: Config, tick: subprocess.Popen[bytes], attempt: int) -> tuple[int, int, bool]:
     paths = state_dir()
     marker = paths / "first-audio.marker"
     marker.unlink(missing_ok=True)
@@ -62,7 +62,6 @@ def _run_stream(text: str, config: Config, tick: subprocess.Popen[bytes], indica
     env.update(
         {
             "TTS_TICK_PID": str(tick.pid),
-            "TTS_INDICATOR_PID": str(indicator.pid),
             "TTS_FIRST_AUDIO_MARKER": str(marker),
             "TTS_ENGINE": config.engine,
             "PIPER_PYTHON": str(config.piper_python),
@@ -140,25 +139,11 @@ def run() -> int:
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
     log_path = state_dir() / "tts.log"
-    indicator: subprocess.Popen[bytes] | None = None
     tick: subprocess.Popen[bytes] | None = None
     try:
         config = Config.load()
         # Keep the prior punctuation timing adjustment while avoiding shell-based text munging.
         text = text.replace(",", " ").replace(".", ",").replace("\n", " ")
-        indicator_env = package_environment()
-        indicator_env["SELECTED_TEXT_STARTED_MONOTONIC"] = os.environ.get(
-            "SELECTED_TEXT_STARTED_MONOTONIC", str(time.monotonic())
-        )
-        with (state_dir() / "indicator.log").open("ab") as indicator_log:
-            indicator = subprocess.Popen(
-                [sys.executable, "-m", "selected_text_speech.indicator"],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=indicator_log,
-                start_new_session=True,
-                env=indicator_env,
-            )
         _log(log_path, f"WORKER_START engine={config.engine} speed={config.playback_speed}")
         _play(config, config.start_sound, log_path)
         with (state_dir() / "tick.log").open("ab") as tick_log:
@@ -170,8 +155,8 @@ def run() -> int:
                 env=package_environment(),
             )
         for attempt in range(1, config.max_attempts + 1):
-            assert tick is not None and indicator is not None
-            stream_code, player_code, first_audio = _run_stream(text, config, tick, indicator, attempt)
+            assert tick is not None
+            stream_code, player_code, first_audio = _run_stream(text, config, tick, attempt)
             if stream_code == 0 and player_code == 0:
                 _log(log_path, "WORKER_SUCCESS")
                 return 0
@@ -200,12 +185,6 @@ def run() -> int:
                 tick.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 tick.kill()
-        if indicator is not None and indicator.poll() is None:
-            indicator.terminate()
-            try:
-                indicator.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                indicator.kill()
         (state_dir() / "first-audio.marker").unlink(missing_ok=True)
         clear_worker_pid(os.getpid())
 

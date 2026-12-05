@@ -6,6 +6,7 @@ import ctypes
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -14,7 +15,8 @@ from multiprocessing.connection import Client
 from pathlib import Path
 from typing import Any
 
-from updates import CURRENT_VERSION, RELEASES_PAGE, check_latest_release, download_windows_update
+from updates import (CURRENT_VERSION, RELEASES_PAGE, check_latest_release,
+                     download_linux_update, download_windows_update)
 
 ROOT = Path(__file__).resolve().parent
 
@@ -62,7 +64,13 @@ class SettingsApi:
         return {"platform": self.system, "version": CURRENT_VERSION, "settings": config,
                 "engine_options": ["piper", "edge", "macos"] if self.system == "Darwin" else ["piper", "edge"],
                 "autostart": enabled_at_startup(), "status": "Приложение готово", "startup_warning": "",
-                "capabilities": {"self_update": False, "test_voice": False}}
+                "capabilities": {
+                    "self_update": self.system == "Windows" or (
+                        self.system == "Linux" and bool(shutil.which("pkexec") and shutil.which("apt-get"))
+                    ),
+                    "update_requires_auth": self.system == "Linux",
+                    "test_voice": False,
+                }}
 
     def get_audio_activity(self) -> dict[str, Any]:
         if self.system != "Windows":
@@ -201,10 +209,17 @@ class SettingsApi:
 
     def check_updates(self) -> dict[str, Any]:
         release = check_latest_release()
+        asset_prefix = {"Windows": "windows", "Linux": "linux"}.get(self.system, "windows")
+        asset_url = str(release.get(f"{asset_prefix}_asset_url", ""))
+        asset_digest = str(release.get(f"{asset_prefix}_asset_digest", ""))
+        size = int(release.get(f"{asset_prefix}_asset_size", 0) or 0)
+        can_install = bool(asset_url and asset_digest)
+        if self.system == "Linux":
+            can_install = can_install and bool(shutil.which("pkexec") and shutil.which("apt-get"))
         result = {"current": str(release["current"]), "latest": str(release["latest"]),
                   "available": bool(release["available"]), "url": str(release.get("url") or RELEASES_PAGE),
-                  "size": int(release.get("windows_asset_size", 0) or 0),
-                  "can_install": self.system == "Windows" and bool(release.get("windows_asset_url") and release.get("windows_asset_digest"))}
+                  "size": size,
+                  "can_install": self.system in {"Windows", "Linux"} and can_install}
         self.update_state["release"] = release
         return result
 
@@ -213,7 +228,8 @@ class SettingsApi:
 
     def start_update(self) -> dict[str, bool]:
         release = self.update_state.get("release")
-        if self.system != "Windows" or not self.pipe_name or not release:
+        supported = (self.system == "Windows" and bool(self.pipe_name)) or self.system == "Linux"
+        if not supported or not release:
             raise RuntimeError("Сначала проверь доступность обновления.")
         if self.update_state.get("running"): return {"started": True}
         with self.update_lock:
@@ -225,10 +241,47 @@ class SettingsApi:
     def _download_update(self) -> None:
         try:
             release = self.update_state["release"]
-            path = download_windows_update(release, self._progress)
-            digest = str(release["windows_asset_digest"]).partition(":")[2]
-            self.update_state.update(percent=100, message="Файл проверен. Перезапускаю приложение…")
-            self._parent({"action": "begin_update", "download": str(path), "sha256": digest, "child_pid": os.getpid()})
+            if self.system == "Linux":
+                if not shutil.which("pkexec") or not shutil.which("apt-get"):
+                    raise RuntimeError("Не найден системный установщик apt/pkexec.")
+                path = download_linux_update(release, lambda percent: self._progress(percent * 80 // 100))
+                self.update_state.update(percent=80, message="Пакет проверен. Ожидаю подтверждения системы…")
+                try:
+                    result = subprocess.run(
+                        [shutil.which("pkexec"), shutil.which("apt-get"), "install", "-y", "--reinstall", str(path)],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        check=False, timeout=900,
+                    )
+                finally:
+                    shutil.rmtree(path.parent, ignore_errors=True)
+                if result.returncode:
+                    if result.returncode in {126, 127}:
+                        raise RuntimeError("Установка отменена или не удалось получить системные права.")
+                    raise RuntimeError(f"Системный установщик завершился с кодом {result.returncode}.")
+                setup_user = Path("/usr/lib/m4speech/setup-user")
+                if setup_user.is_file():
+                    self.update_state.update(
+                        percent=85, message="Системный пакет обновлён. Обновляю файлы приложения и голоса…"
+                    )
+                    setup_result = subprocess.run(
+                        [str(setup_user), "--no-launch"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        check=False, timeout=1800,
+                    )
+                    if setup_result.returncode:
+                        raise RuntimeError(
+                            "Пакет установлен, но пользовательскую копию не удалось обновить. "
+                            "Открой M4Speech из меню для завершения настройки."
+                        )
+                self.update_state.update(
+                    percent=100,
+                    message="Обновление установлено. Заверши M4Speech через меню трея и открой его снова.",
+                )
+            else:
+                path = download_windows_update(release, self._progress)
+                digest = str(release["windows_asset_digest"]).partition(":")[2]
+                self.update_state.update(percent=100, message="Файл проверен. Перезапускаю приложение…")
+                self._parent({"action": "begin_update", "download": str(path), "sha256": digest, "child_pid": os.getpid()})
             self.update_state["done"] = True
         except Exception as error:
             self.update_state.update(error=str(error), message="Не удалось установить обновление", done=True)
@@ -244,7 +297,8 @@ class SettingsApi:
             return {k:v for k,v in self.update_state.items() if k not in {"release", "running"}}
 
     def close_for_update(self) -> bool:
-        if self.window: threading.Timer(.2, self.window.destroy).start()
+        if self.window and self.system != "Linux":
+            threading.Timer(.2, self.window.destroy).start()
         return True
 
 
@@ -300,7 +354,16 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
         api.window = webview.create_window("M4Speech — Настройки", frontend_path().as_uri(), js_api=api,
                                            width=1060, height=850, min_size=(760, 620), resizable=True)
         if os.name == "nt": webview.start(debug=False, gui="edgechromium")
-        elif sys.platform.startswith("linux"): webview.start(debug=False, gui="gtk", icon=str(assets / "m4-speech.png"))
+        elif sys.platform.startswith("linux"):
+            try:
+                import gi
+                gi.require_version("Gtk", "3.0")
+                from gi.repository import Gdk, Gtk
+                Gdk.set_program_class("M4Speech")
+                Gtk.Window.set_default_icon_from_file(str(assets / "m4-speech.png"))
+            except Exception:
+                pass
+            webview.start(debug=False, gui="gtk", icon=str(assets / "m4-speech.png"))
         else: webview.start(debug=False)
     except Exception as error:
         message = "Не удалось открыть окно настроек M4Speech."

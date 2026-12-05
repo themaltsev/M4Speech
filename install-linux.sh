@@ -112,7 +112,10 @@ if [[ -d "/usr/share/gnome-shell/extensions/$indicator_extension" ]] && command 
 fi
 
 applications_dir="$HOME/.local/share/applications"
+icons_dir="$HOME/.local/share/icons/hicolor/scalable/apps"
 mkdir -p "$applications_dir"
+mkdir -p "$icons_dir"
+install -m 0644 "$repo_dir/resources/m4-speech.svg" "$icons_dir/m4speech.svg"
 tray_command="${M4SPEECH_LAUNCH_COMMAND:-$repo_dir/linux-gnome/bin/speak-tray}"
 cat > "$applications_dir/selected-text-speech.desktop" <<EOF
 [Desktop Entry]
@@ -120,13 +123,17 @@ Type=Application
 Name=M4Speech
 Comment=Озвучивание выделенного текста
 Exec=$tray_command
-Icon=$repo_dir/resources/m4-speech.png
+Icon=$icons_dir/m4speech.svg
+StartupWMClass=M4Speech
 Terminal=false
 Categories=Utility;Accessibility;
 EOF
 # Settings are opened from the tray menu; remove the separate launcher created
 # by earlier installers so the app appears only once in the application grid.
 rm -f -- "$applications_dir/selected-text-speech-settings.desktop"
+if command -v gtk-update-icon-cache >/dev/null; then
+  gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+fi
 
 echo
 echo "Установка завершена. Хоткей: Super (⌘ на клавиатуре Mac) + Escape."

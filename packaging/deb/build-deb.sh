@@ -9,7 +9,9 @@ trap 'rm -rf "$work_dir"' EXIT
 package_root="$work_dir/package"
 install_root="$package_root/usr/lib/m4speech"
 
-mkdir -p "$install_root/source" "$package_root/DEBIAN" "$package_root/usr/bin" "$package_root/usr/share/applications"
+mkdir -p "$install_root/source" "$package_root/DEBIAN" "$package_root/usr/bin" \
+  "$package_root/usr/share/applications" \
+  "$package_root/usr/share/icons/hicolor/scalable/apps"
 tar --exclude=.git --exclude=.venv --exclude=.runtime --exclude=models \
   --exclude=config.local.env --exclude=install-windows.exe --exclude=__pycache__ \
   --exclude=dist --exclude=build -cf - -C "$repo_dir" . | tar -xf - -C "$install_root/source"
@@ -17,6 +19,8 @@ printf '%s\n' "$version" > "$install_root/VERSION"
 install -m 0755 "$repo_dir/packaging/deb/launch.sh" "$install_root/launch"
 install -m 0755 "$repo_dir/packaging/deb/open-setup.sh" "$install_root/open-setup"
 install -m 0755 "$repo_dir/packaging/deb/setup-user.sh" "$install_root/setup-user"
+install -m 0644 "$repo_dir/resources/m4-speech.svg" \
+  "$package_root/usr/share/icons/hicolor/scalable/apps/m4speech.svg"
 ln -s ../lib/m4speech/open-setup "$package_root/usr/bin/m4speech-open-setup"
 cat > "$package_root/usr/share/applications/selected-text-speech.desktop" <<'EOF'
 [Desktop Entry]
@@ -24,7 +28,8 @@ Type=Application
 Name=M4Speech
 Comment=Установить и запустить M4Speech
 Exec=m4speech-open-setup
-Icon=/usr/lib/m4speech/source/resources/m4-speech.png
+Icon=/usr/share/icons/hicolor/scalable/apps/m4speech.svg
+StartupWMClass=M4Speech
 Terminal=false
 Categories=Utility;Accessibility;
 EOF
@@ -46,6 +51,9 @@ cat > "$package_root/DEBIAN/postinst" <<'EOF'
 set -e
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
 fi
 exit 0
 EOF

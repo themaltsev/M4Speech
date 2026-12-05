@@ -22,5 +22,7 @@ M4SPEECH_LAUNCH_COMMAND="$package_root/launch" \
 printf '%s\n' "$(cat "$package_root/VERSION")" > "$user_root/VERSION"
 chmod 0600 "$user_root/VERSION"
 mkdir -p "$source_dir/.runtime"
-nohup "$package_root/launch" >> "$source_dir/.runtime/deb-launch.log" 2>&1 </dev/null &
+if [[ "${1:-}" != "--no-launch" ]]; then
+  nohup "$package_root/launch" >> "$source_dir/.runtime/deb-launch.log" 2>&1 </dev/null &
+fi
 echo "M4Speech настроен. Значок запускается в верхней панели; терминал можно закрыть."

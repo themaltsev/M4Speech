@@ -11,15 +11,10 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 
-def _first_audio(marker: str | None, tick_pid: int, indicator_pid: int) -> None:
+def _first_audio(marker: str | None, tick_pid: int) -> None:
     if marker:
         Path(marker).touch()
     print(f"TTS_FIRST_AUDIO {time.time():.3f}", file=sys.stderr, flush=True)
-    if indicator_pid > 0:
-        try:
-            os.kill(indicator_pid, signal.SIGUSR1)
-        except ProcessLookupError:
-            pass
     if tick_pid > 0:
         try:
             os.kill(tick_pid, signal.SIGTERM)
@@ -31,7 +26,6 @@ async def stream_edge(text: str) -> int:
     import edge_tts
 
     tick_pid = int(os.environ.get("TTS_TICK_PID", "0"))
-    indicator_pid = int(os.environ.get("TTS_INDICATOR_PID", "0"))
     marker = os.environ.get("TTS_FIRST_AUDIO_MARKER")
     communicate = edge_tts.Communicate(
         text,
@@ -50,7 +44,7 @@ async def stream_edge(text: str) -> int:
         sys.stdout.buffer.flush()
         if not first_audio:
             first_audio = True
-            _first_audio(marker, tick_pid, indicator_pid)
+            _first_audio(marker, tick_pid)
     return 0
 
 
@@ -79,7 +73,6 @@ def stream_piper(text: str) -> int:
         pass
 
     tick_pid = int(os.environ.get("TTS_TICK_PID", "0"))
-    indicator_pid = int(os.environ.get("TTS_INDICATOR_PID", "0"))
     marker = os.environ.get("TTS_FIRST_AUDIO_MARKER")
     first_audio = False
     while block := process.stdout.read(65536):
@@ -87,7 +80,7 @@ def stream_piper(text: str) -> int:
         sys.stdout.buffer.flush()
         if not first_audio:
             first_audio = True
-            _first_audio(marker, tick_pid, indicator_pid)
+            _first_audio(marker, tick_pid)
     return process.wait()
 
 
