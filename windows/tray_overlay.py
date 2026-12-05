@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import tkinter as tk
 import time
 import logging
@@ -61,14 +62,15 @@ class TrayActivityOverlay:
         self._mouse_hook_thread_id = 0
         self._mouse_hook_thread = None
         self._consume_right_button_up = False
-        self._window_hwnd = self.window.winfo_id()
+        self._tk_hwnd = self.window.winfo_id()
+        self._window_hwnd = self._resolve_native_hwnd()
         self._foreground_hook = None
         self._foreground_hook_proc = None
         self._last_foreground_log_at = 0.0
         self.window.bind("<Map>", lambda _event: self._log_window_event("map"), add=True)
         self.window.bind("<Unmap>", lambda _event: self._log_window_event("unmap"), add=True)
-        self.log.info("Activity orb overlay initialized hwnd=%s state=%s",
-                      self._window_hwnd, self.window.state())
+        self.log.info("Activity orb overlay initialized hwnd=%s tk_hwnd=%s state=%s",
+                      self._window_hwnd, self._tk_hwnd, self.window.state())
         self._install_foreground_hook()
         if self.context_menu_callback:
             self._mouse_hook_thread = threading.Thread(
@@ -98,13 +100,35 @@ class TrayActivityOverlay:
         try:
             import win32gui
 
-            hwnd = self.window.winfo_id()
+            hwnd = self._resolve_native_hwnd()
             visible = bool(win32gui.IsWindowVisible(hwnd))
             rect = tuple(win32gui.GetWindowRect(hwnd)) if visible else None
-            self.log.info("Activity orb Tk window event=%s state=%s win32_visible=%s rect=%s",
-                          event_name, self.window.state(), visible, rect)
+            self.log.info("Activity orb Tk window event=%s state=%s hwnd=%s tk_hwnd=%s win32_visible=%s rect=%s",
+                          event_name, self.window.state(), hwnd, self._tk_hwnd, visible, rect)
         except Exception:
             self._log_exception_throttled("window-event", "Activity orb Tk window event inspection failed")
+
+    def _resolve_native_hwnd(self) -> int:
+        """Return Tk's outer window-manager HWND, not its drawable child HWND."""
+        tk_hwnd = int(self.window.winfo_id())
+        self._tk_hwnd = tk_hwnd
+        try:
+            frame = str(self.window.wm_frame())
+            hwnd = int(frame, 0)
+        except (AttributeError, TypeError, ValueError, tk.TclError):
+            hwnd = tk_hwnd
+            if os.name == "nt":
+                self._log_warning_throttled(
+                    "native-hwnd-frame",
+                    "Activity orb could not resolve Tk outer frame HWND; falling back to tk_hwnd=%s",
+                    tk_hwnd,
+                )
+        previous = getattr(self, "_window_hwnd", None)
+        self._window_hwnd = hwnd
+        if previous is not None and previous != hwnd:
+            self.log.info("Activity orb native HWND changed hwnd=%s tk_hwnd=%s previous=%s",
+                          hwnd, tk_hwnd, previous)
+        return hwnd
 
     def _install_foreground_hook(self) -> None:
         """Reassert topmost placement whenever Windows switches foreground apps."""
@@ -125,7 +149,7 @@ class TrayActivityOverlay:
                     import win32con
                     import win32gui
 
-                    hwnd = self._window_hwnd
+                    hwnd = self._resolve_native_hwnd()
                     visible_before = bool(win32gui.IsWindowVisible(hwnd))
                     if not visible_before:
                         win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
@@ -362,7 +386,7 @@ class TrayActivityOverlay:
         import win32con
         import win32gui
 
-        hwnd = self.window.winfo_id()
+        hwnd = self._resolve_native_hwnd()
         was_withdrawn = self.window.state() == "withdrawn"
         if was_withdrawn:
             styles = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
@@ -420,7 +444,7 @@ class TrayActivityOverlay:
             import win32gui
 
             left, top, right, bottom = self._screen_rect
-            hwnd = self.window.winfo_id()
+            hwnd = self._resolve_native_hwnd()
             if self.window.state() != "normal":
                 self.window.geometry(f"{right - left}x{bottom - top}+{left}+{top}")
                 self.window.deiconify()
@@ -548,7 +572,7 @@ class TrayActivityOverlay:
                 _fields_ = [('bmiHeader', BitmapInfoHeader), ('bmiColors', RgbQuad * 1)]
 
             user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
-            hwnd = self.window.winfo_id()
+            hwnd = self._resolve_native_hwnd()
             import win32con
             import win32gui
             styles = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
@@ -660,7 +684,7 @@ class TrayActivityOverlay:
             # resetting WS_EX_LAYERED. Switch only after the alpha path fails.
             import win32con
             import win32gui
-            hwnd = self.window.winfo_id()
+            hwnd = self._resolve_native_hwnd()
             styles = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
             win32gui.SetWindowLong(hwnd, win32con.GWL_EXSTYLE, styles & ~win32con.WS_EX_LAYERED)
             self.window.wm_attributes("-transparentcolor", self.TRANSPARENT)
