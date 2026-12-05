@@ -12,7 +12,7 @@ from typing import Callable
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
-CURRENT_VERSION = "1.3.54"
+CURRENT_VERSION = "1.3.55"
 RELEASES_API = "https://api.github.com/repos/themaltsev/M4Speech/releases/latest"
 RELEASES_PAGE = "https://github.com/themaltsev/M4Speech/releases/latest"
 

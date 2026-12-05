@@ -48,6 +48,7 @@ class TrayActivityOverlay:
         self._last_rect_at = 0.0
         self._last_anchor_source = None
         self._last_anchor_failure_at = 0.0
+        self._last_offscreen_warning_at = 0.0
         self._last_window_warning_at = 0.0
         self.log = logging.getLogger("m4speech")
         self._screen_rect = None
@@ -66,6 +67,57 @@ class TrayActivityOverlay:
             self.context_menu_callback(event.x_root, event.y_root)
         return "break"
 
+    @staticmethod
+    def _rect_visible_on_screen(rect, bounds) -> bool:
+        """Reject stale taskbar rectangles whose center is outside all monitors."""
+        if not rect or len(rect) < 4:
+            return False
+        left, top, right, bottom = rect[:4]
+        if right <= left or bottom <= top:
+            return False
+        if bounds is None:
+            return True
+        screen_left, screen_top, screen_right, screen_bottom = bounds
+        center_x, center_y = (left + right) // 2, (top + bottom) // 2
+        return screen_left <= center_x < screen_right and screen_top <= center_y < screen_bottom
+
+    @staticmethod
+    def _virtual_screen_bounds():
+        """Return the virtual desktop bounds, including monitors left/above primary."""
+        user32 = ctypes.windll.user32
+        set_dpi_context = getattr(user32, "SetThreadDpiAwarenessContext", None)
+        previous_context = None
+        try:
+            if set_dpi_context is not None:
+                set_dpi_context.argtypes = [ctypes.c_void_p]
+                set_dpi_context.restype = ctypes.c_void_p
+                previous_context = set_dpi_context(ctypes.c_void_p(-4))  # Per-monitor aware v2.
+            import win32api
+            import win32con
+
+            left = win32api.GetSystemMetrics(win32con.SM_XVIRTUALSCREEN)
+            top = win32api.GetSystemMetrics(win32con.SM_YVIRTUALSCREEN)
+            width = win32api.GetSystemMetrics(win32con.SM_CXVIRTUALSCREEN)
+            height = win32api.GetSystemMetrics(win32con.SM_CYVIRTUALSCREEN)
+            if width > 0 and height > 0:
+                return left, top, left + width, top + height
+        except Exception:
+            pass
+        finally:
+            if previous_context:
+                try:
+                    set_dpi_context(ctypes.c_void_p(previous_context))
+                except OSError:
+                    pass
+        return None
+
+    def _warn_offscreen_anchor(self, rect, bounds) -> None:
+        now = time.monotonic()
+        if now - self._last_offscreen_warning_at >= 10.0:
+            self._last_offscreen_warning_at = now
+            self.log.warning("Activity orb ignored off-screen taskbar anchor rect=%s screen=%s",
+                             tuple(rect[:4]), bounds)
+
     def _chevron_rect(self):
         """Find the overflow button, falling back to the native tray area.
 
@@ -73,8 +125,13 @@ class TrayActivityOverlay:
         arrow is hidden or UIA is unavailable, the orb must still stay visible.
         """
         now = time.monotonic()
-        if self._last_rect is not None and now - self._last_rect_at < 5.0:
+        screen_bounds = self._virtual_screen_bounds()
+        if (self._last_rect is not None and now - self._last_rect_at < 5.0
+                and self._rect_visible_on_screen(self._last_rect, screen_bounds)):
             return self._last_rect
+        if self._last_rect is not None and not self._rect_visible_on_screen(self._last_rect, screen_bounds):
+            self._warn_offscreen_anchor(self._last_rect, screen_bounds)
+            self._last_rect = None
         try:
             from pywinauto import Desktop
 
@@ -93,11 +150,13 @@ class TrayActivityOverlay:
                             continue
                         if any(candidate in name for candidate in _ARROW_NAMES):
                             rect = control.rectangle()
-                            if rect.width() > 0 and rect.height() > 0:
-                                self._last_rect = (rect.left, rect.top, rect.right,
-                                                   rect.bottom, horizontal, "uia-chevron")
+                            candidate = (rect.left, rect.top, rect.right, rect.bottom,
+                                         horizontal, "uia-chevron")
+                            if self._rect_visible_on_screen(candidate, screen_bounds):
+                                self._last_rect = candidate
                                 self._last_rect_at = now
                                 return self._last_rect
+                            self._warn_offscreen_anchor(candidate, screen_bounds)
         except Exception:
             pass
 
@@ -118,13 +177,19 @@ class TrayActivityOverlay:
                 taskbar_rect = win32gui.GetWindowRect(taskbar)
                 horizontal = (taskbar_rect[2] - taskbar_rect[0]
                               >= taskbar_rect[3] - taskbar_rect[1])
+                taskbar_anchor = (*taskbar_rect, horizontal, "win32-taskbar")
+                if not self._rect_visible_on_screen(taskbar_anchor, screen_bounds):
+                    self._warn_offscreen_anchor(taskbar_anchor, screen_bounds)
+                    continue
                 tray = win32gui.FindWindowEx(taskbar, 0, "TrayNotifyWnd", None)
                 if tray:
                     rect = win32gui.GetWindowRect(tray)
-                    if rect[2] > rect[0] and rect[3] > rect[1]:
-                        self._last_rect = (*rect, horizontal, "win32-tray-area")
+                    candidate = (*rect, horizontal, "win32-tray-area")
+                    if self._rect_visible_on_screen(candidate, screen_bounds):
+                        self._last_rect = candidate
                         self._last_rect_at = now
                         return self._last_rect
+                    self._warn_offscreen_anchor(candidate, screen_bounds)
                 if taskbar_rect[2] > taskbar_rect[0] and taskbar_rect[3] > taskbar_rect[1]:
                     # The notification area is at the trailing edge of the
                     # taskbar. Anchor to that edge rather than the taskbar's

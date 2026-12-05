@@ -1,5 +1,6 @@
 """State transitions without requiring a real Windows taskbar."""
 import ast
+import logging
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,7 +10,7 @@ from unittest.mock import Mock, patch
 source = ast.parse(Path('windows/app.py').read_text(encoding='utf-8'))
 cls = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == 'Runtime')
 methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in {'_update_activity', '_flash_cancel'}]
-ns = {'time': time}
+ns = {'time': time, 'logging': logging}
 exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.ClassDef(name='Runtime', bases=[], keywords=[], body=methods, decorator_list=[])], type_ignores=[])), 'state', 'exec'), ns)
 with TemporaryDirectory() as d:
     playing = Path(d) / 'playing'
@@ -58,3 +59,19 @@ with TemporaryDirectory() as d:
         state._update_activity()
         assert state.activity_overlay.set_indicator.call_args.args[1]
 print('Activity indicator: prepare timer, frozen playback, cancel flash, persistent idle orb: OK')
+
+overlay_source = ast.parse(Path('windows/tray_overlay.py').read_text(encoding='utf-8'))
+overlay_cls = next(n for n in overlay_source.body if isinstance(n, ast.ClassDef)
+                   and n.name == 'TrayActivityOverlay')
+visible_method = next(n for n in overlay_cls.body if isinstance(n, ast.FunctionDef)
+                      and n.name == '_rect_visible_on_screen')
+overlay_module = ast.Module(body=[ast.ClassDef(
+    name='TrayActivityOverlay', bases=[], keywords=[], body=[visible_method], decorator_list=[]
+)], type_ignores=[])
+overlay_ns = {}
+exec(compile(ast.fix_missing_locations(overlay_module), 'tray-overlay-bounds', 'exec'), overlay_ns)
+rect_visible = overlay_ns['TrayActivityOverlay']._rect_visible_on_screen
+assert not rect_visible((1623, 1038, 1663, 1074), (0, 0, 1024, 768))
+assert rect_visible((960, 728, 1024, 768), (0, 0, 1024, 768))
+assert rect_visible((-1270, 10, -1230, 50), (-1280, 0, 1920, 1080))
+print('Activity indicator placement: rejects off-screen UIA anchors and accepts visible monitor bounds: OK')

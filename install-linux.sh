@@ -53,7 +53,7 @@ fi
 sed -i 's/^include-system-site-packages = .*/include-system-site-packages = true/' "$repo_dir/.venv/pyvenv.cfg"
 "$repo_dir/.venv/bin/python" -m pip install -r "$repo_dir/requirements-piper.txt" -r "$repo_dir/requirements-edge.txt"
 
-"$repo_dir/.venv/bin/python" "$repo_dir/scripts/download_voice.py" "$model_dir"
+"$repo_dir/.venv/bin/python" "$repo_dir/scripts/download_voice.py" --all "$model_dir"
 
 # Reuse the current GNOME binding but make it launch source directly from this checkout.
 custom_schema="org.gnome.settings-daemon.plugins.media-keys.custom-keybinding"

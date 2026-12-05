@@ -51,15 +51,22 @@ def fetch(name: str, expected: str, directory: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def files_for(mode: str | None) -> dict[str, str]:
+    if mode in {"--all", "--windows"}:
+        return FILES
+    if mode is None:
+        return {name: checksum for name, checksum in FILES.items() if "irina" in name}
+    raise ValueError(f"Unsupported voice selection mode: {mode}")
+
+
 def main() -> int:
-    if len(sys.argv) not in {2, 3} or (len(sys.argv) == 3 and sys.argv[1] != "--windows"):
-        print("Usage: download_voice.py [--windows] DESTINATION_DIR", file=sys.stderr)
+    if len(sys.argv) not in {2, 3} or (len(sys.argv) == 3 and sys.argv[1] not in {"--all", "--windows"}):
+        print("Usage: download_voice.py [--all|--windows] DESTINATION_DIR", file=sys.stderr)
         return 2
-    windows_bundle = len(sys.argv) == 3
+    mode = sys.argv[1] if len(sys.argv) == 3 else None
     destination = Path(sys.argv[-1]).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
-    names = FILES if windows_bundle else {name: hash for name, hash in FILES.items() if "irina" in name}
-    for name, expected in names.items():
+    for name, expected in files_for(mode).items():
         fetch(name, expected, destination)
     return 0
 

@@ -460,6 +460,7 @@
         { func: "get_state", params: [] },
         { func: "get_audio_activity", params: [] },
         { func: "get_logs", params: [] },
+        { func: "clear_logs", params: [] },
         { func: "get_voices", params: ["engine"] },
         { func: "set_native_theme", params: ["theme", "accent"] },
         { func: "set_hotkey_capture", params: ["enabled"] },
