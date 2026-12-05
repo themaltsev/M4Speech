@@ -40,6 +40,7 @@ class SettingsApi:
         self.system, self.pipe_name, self.window = platform.system(), pipe_name, None
         self.update_state: dict[str, Any] = {"percent": 0, "message": "", "done": False, "error": ""}
         self.update_lock = threading.Lock()
+        self.allow_window_close = False
 
     def _parent(self, request: dict[str, Any]) -> dict[str, Any]:
         if not self.pipe_name:
@@ -298,6 +299,7 @@ class SettingsApi:
 
     def close_for_update(self) -> bool:
         if self.window and self.system != "Linux":
+            self.allow_window_close = True
             threading.Timer(.2, self.window.destroy).start()
         return True
 
@@ -353,7 +355,17 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
         assets = Path(getattr(sys, "_MEIPASS", ROOT)) / "resources"
         api.window = webview.create_window("M4Speech — Настройки", frontend_path().as_uri(), js_api=api,
                                            width=1060, height=850, min_size=(760, 620), resizable=True)
-        if os.name == "nt": webview.start(debug=False, gui="edgechromium")
+        if os.name == "nt":
+            def close_to_tray() -> bool:
+                if api.allow_window_close:
+                    return True
+                # The settings window is only a view onto the resident tray
+                # runtime. Closing it must not tear down the background app.
+                api.window.hide()
+                return False
+
+            api.window.events.closing += close_to_tray
+            webview.start(debug=False, gui="edgechromium")
         elif sys.platform.startswith("linux"):
             try:
                 import gi
