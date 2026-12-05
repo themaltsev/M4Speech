@@ -26,6 +26,60 @@ def frontend_path() -> Path:
     return Path(getattr(sys, "_MEIPASS", ROOT)) / "frontend" / "index.html"
 
 
+def _exclude_framework_windows_from_task_switcher() -> int:
+    """Hide WebView/.NET helper windows from Alt+Tab without hiding them."""
+    if os.name != "nt":
+        return 0
+    user32 = ctypes.windll.user32
+    callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    enum_windows = user32.EnumWindows
+    enum_windows.argtypes = [callback_type, ctypes.c_void_p]
+    enum_windows.restype = ctypes.c_bool
+    get_window_pid = user32.GetWindowThreadProcessId
+    get_window_pid.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    get_window_pid.restype = ctypes.c_ulong
+    get_title = user32.GetWindowTextW
+    get_title.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+    get_title.restype = ctypes.c_int
+    get_long = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+    set_long = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+    get_long.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    get_long.restype = ctypes.c_ssize_t
+    set_long.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t]
+    set_long.restype = ctypes.c_ssize_t
+    set_pos = user32.SetWindowPos
+    set_pos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+                        ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+    set_pos.restype = ctypes.c_bool
+
+    owner_pid = os.getpid()
+    hidden = 0
+
+    def inspect(hwnd, _lparam):
+        nonlocal hidden
+        pid = ctypes.c_ulong()
+        get_window_pid(hwnd, ctypes.byref(pid))
+        if pid.value != owner_pid:
+            return True
+        title_buffer = ctypes.create_unicode_buffer(256)
+        get_title(hwnd, title_buffer, len(title_buffer))
+        title = title_buffer.value.casefold()
+        if not title.startswith(("gdi+ window", ".net-broadcasteventwindow")):
+            return True
+        exstyle = get_long(hwnd, -20)  # GWL_EXSTYLE
+        new_exstyle = (exstyle | 0x00000080) & ~0x00040000  # TOOLWINDOW, not APPWINDOW
+        if new_exstyle == exstyle:
+            return True
+        set_long(hwnd, -20, new_exstyle)
+        set_pos(hwnd, None, 0, 0, 0, 0,
+                0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)  # framechanged, no move/size/z-order/focus
+        hidden += 1
+        return True
+
+    enum_windows(callback_type(inspect), None)
+    return hidden
+
+
 def defaults(system: str) -> dict[str, str]:
     return {"APP_THEME": "system", "TTS_ENGINE": "macos" if system == "Darwin" else "piper",
             "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#32B8C7",
@@ -409,6 +463,18 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
 
             def on_restored(*_args) -> None:
                 api.report_settings_window_hidden("restored")
+                try:
+                    count = _exclude_framework_windows_from_task_switcher()
+                    api.report_settings_window_hidden(f"restored-alt-tab-helpers:{count}")
+                except Exception as error:
+                    api.report_settings_window_hidden(f"restored-alt-tab-error:{type(error).__name__}")
+
+            def on_shown(*_args) -> None:
+                try:
+                    count = _exclude_framework_windows_from_task_switcher()
+                    api.report_settings_window_hidden(f"shown-alt-tab-helpers:{count}")
+                except Exception as error:
+                    api.report_settings_window_hidden(f"shown-alt-tab-error:{type(error).__name__}")
 
             def on_closed(*_args) -> None:
                 api.report_settings_window_hidden("closed")
@@ -416,6 +482,7 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
             api.window.events.closing += hide_to_tray
             api.window.events.minimized += on_minimized
             api.window.events.restored += on_restored
+            api.window.events.shown += on_shown
             api.window.events.closed += on_closed
             webview.start(debug=False, gui="edgechromium")
         elif sys.platform.startswith("linux"):

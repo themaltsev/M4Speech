@@ -832,7 +832,9 @@ class Runtime:
             getattr(self, "log", logging.getLogger("m4speech")).info(
                 "Activity orb meter: raw=%.3f filtered=%.3f", raw_amplitude, filament_level)
         drive = max(0.0, min(1.0, filament_level)) ** 0.8
-        self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * (1.0 + drive * 0.65)
+        motion_active = playing or finishing
+        animation_rate = (1.0 + drive * 0.65) if motion_active else 0.24
+        self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * animation_rate
         started = self.selection_started_at or self.hotkey_pressed_at
         if not started and pid:
             try:
@@ -867,7 +869,7 @@ class Runtime:
         idle_color = self.config.get("UI_IDLE_COLOR", "#32B8C7")
         key = (visible, cancelled, playing if not cancelled else False,
                round(filament_level, 2), elapsed if not cancelled else 0,
-               int(time.monotonic() * 10) if (playing or finishing) and not cancelled else 0,
+               int(time.monotonic() * (8 if motion_active else 3)) if not cancelled else 0,
                accent_color, idle_color)
         if key == self.activity_key:
             return
