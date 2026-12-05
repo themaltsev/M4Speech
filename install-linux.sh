@@ -120,19 +120,13 @@ Type=Application
 Name=M4Speech
 Comment=Озвучивание выделенного текста
 Exec=$tray_command
-Icon=$repo_dir/resources/m4-speech.svg
+Icon=$repo_dir/resources/m4-speech.png
 Terminal=false
 Categories=Utility;Accessibility;
 EOF
-cat > "$applications_dir/selected-text-speech-settings.desktop" <<EOF
-[Desktop Entry]
-Type=Application
-Name=M4Speech — Настройки
-Exec=$repo_dir/.venv/bin/python $repo_dir/settings_gui.py
-Icon=preferences-system
-Terminal=false
-Categories=Utility;Accessibility;
-EOF
+# Settings are opened from the tray menu; remove the separate launcher created
+# by earlier installers so the app appears only once in the application grid.
+rm -f -- "$applications_dir/selected-text-speech-settings.desktop"
 
 echo
 echo "Установка завершена. Хоткей: Super (⌘ на клавиатуре Mac) + Escape."
