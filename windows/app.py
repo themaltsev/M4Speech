@@ -237,10 +237,10 @@ class Runtime:
             return {"available": True, "lines": self._recent_logs()}
         if action == "clear_logs":
             return self._clear_logs()
-        if action == "settings_window_hidden":
-            reason = str(request.get("reason", "unknown"))[:32]
-            self.log.info("Settings WebView hidden (%s); resident runtime remains active=%s",
-                          reason, not self.closing)
+        if action in {"settings_window_event", "settings_window_hidden"}:
+            event = str(request.get("event", request.get("reason", "unknown")))[:32]
+            self.log.info("Settings WebView event=%s; resident runtime active=%s",
+                          event, not self.closing)
             return {"ok": True}
         if action == "get_state":
             allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
@@ -390,7 +390,7 @@ class Runtime:
         menu.add_separator()
         menu.add_command(label="Остановить озвучивание",
                          command=lambda: self.commands.put(("stop_speech", None)))
-        menu.add_command(label="Выход", command=lambda: self.commands.put(("quit", None)))
+        menu.add_command(label="Выход", command=lambda: self.commands.put(("quit", "orb-menu")))
         try:
             menu.tk_popup(x, y)
         finally:
@@ -409,7 +409,7 @@ class Runtime:
             playing_image = source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
 
         def command(name):
-            return lambda _icon, _item: self.commands.put((name, None))
+            return lambda _icon, _item: self.commands.put((name, f"system-tray:{name}"))
 
         self.tray_status = "Готово"
         menu = pystray.Menu(
@@ -439,10 +439,12 @@ class Runtime:
             self.commands.put(("tray_error", None))
 
     def show(self) -> None:
+        self.log.info("Settings show requested source=tray-or-ipc")
         self.window.show()
         self.hidden = False
 
     def hide(self) -> None:
+        self.log.info("Settings hide requested source=runtime")
         self.window.hide()
         self.hidden = True
 
@@ -773,9 +775,9 @@ class Runtime:
                 elif command == "tray_error":
                     self.show()
                 elif command == "quit_after_update":
-                    self.root.after(500, lambda: self.commands.put(("quit", None)))
+                    self.root.after(500, lambda: self.commands.put(("quit", "update")))
                 elif command == "quit":
-                    self.close()
+                    self.close(reason=str(payload or "unknown"))
                     return
         except queue.Empty:
             pass
@@ -907,8 +909,8 @@ class Runtime:
         if not self.closing:
             self.root.after(100, self._refresh_tray)
 
-    def close(self) -> None:
-        self.log.info("M4Speech runtime shutdown requested")
+    def close(self, reason: str = "runtime request") -> None:
+        self.log.info("M4Speech runtime shutdown requested reason=%s", reason)
         self.closing = True
         self.output_monitor_stop.set()
         try:
@@ -971,7 +973,7 @@ class Runtime:
             self.root.mainloop()
         except Exception as exc:
             _show_error(self.log, exc)
-            self.close()
+            self.close(reason="runtime exception")
             return 1
         return 0
 

@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from multiprocessing.connection import Client
 from pathlib import Path
@@ -90,11 +91,11 @@ class SettingsApi:
         return self._parent({"action": "get_logs"})
 
     def report_settings_window_hidden(self, reason: str) -> None:
-        """Record when Windows settings are minimized or closed to tray."""
+        """Report settings-window lifecycle events to the resident runtime."""
         if self.system != "Windows" or not self.pipe_name:
             return
         try:
-            self._parent({"action": "settings_window_hidden", "reason": str(reason)[:32]})
+            self._parent({"action": "settings_window_event", "event": str(reason)[:32]})
         except Exception:
             # Hiding the GUI must still succeed if the resident runtime is
             # already shutting down or its local IPC endpoint is unavailable.
@@ -322,35 +323,61 @@ class WindowsSettingsController:
 
     def show(self) -> None:
         if self.process and self.process.poll() is None:
-            self._activate_window(self.process.pid)
-            return
+            if self._activate_window(self.process.pid):
+                return
+            # Recover a lost native WebView window without restarting the
+            # resident speech/tray runtime.
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=1.0)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=1.0)
+            self.process = None
         if getattr(sys, "frozen", False): command = [sys.executable, "--settings-webview", self.pipe_name]
         else: command = [sys.executable, str(ROOT / "settings_webview.py"), "--windows", self.pipe_name]
         self.process = subprocess.Popen(command, cwd=str(ROOT), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     @staticmethod
-    def _activate_window(process_id: int) -> None:
+    def _activate_window(process_id: int) -> bool:
         if os.name != "nt":
-            return
+            return False
         user32 = ctypes.windll.user32
         callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-        windows: list[int] = []
+        user32.EnumWindows.argtypes = [callback_type, ctypes.c_void_p]
+        user32.EnumWindows.restype = ctypes.c_bool
+        user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        user32.GetWindowThreadProcessId.restype = ctypes.c_ulong
+        user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        user32.ShowWindow.restype = ctypes.c_bool
+        user32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+        user32.SetForegroundWindow.restype = ctypes.c_bool
+        user32.BringWindowToTop.argtypes = [ctypes.c_void_p]
+        user32.BringWindowToTop.restype = ctypes.c_bool
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline:
+            windows: list[int] = []
 
-        def collect(hwnd, _):
-            window_pid = ctypes.c_ulong()
-            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
-            # Include hidden top-level windows so another shortcut launch can
-            # restore the existing WebView GUI instead of starting another.
-            if window_pid.value == process_id:
-                windows.append(hwnd)
-            return True
+            def collect(hwnd, _):
+                window_pid = ctypes.c_ulong()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
+                # Include hidden top-level windows so a shortcut or tray
+                # activation restores the existing WebView instead of creating
+                # another application instance.
+                if window_pid.value == process_id:
+                    windows.append(hwnd)
+                return True
 
-        user32.EnumWindows(callback_type(collect), 0)
-        for hwnd in windows:
-            user32.ShowWindow(hwnd, 9)  # SW_RESTORE also reveals hidden/minimized windows.
-            user32.BringWindowToTop(hwnd)
-            if user32.SetForegroundWindow(hwnd):
-                break
+            user32.EnumWindows(callback_type(collect), None)
+            if windows:
+                for hwnd in windows:
+                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE reveals minimized windows.
+                    user32.ShowWindow(hwnd, 5)  # SW_SHOW reveals close-to-tray windows.
+                    user32.BringWindowToTop(hwnd)
+                    user32.SetForegroundWindow(hwnd)
+                return True
+            time.sleep(0.05)
+        return False
 
     def hide(self) -> None:
         if self.process and self.process.poll() is None: self.process.terminate()
@@ -367,17 +394,29 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
         api.window = webview.create_window("M4Speech — Настройки", frontend_path().as_uri(), js_api=api,
                                            width=1060, height=850, min_size=(760, 620), resizable=True)
         if os.name == "nt":
-            def hide_to_tray(reason: str) -> bool:
+            def hide_to_tray(*_args) -> bool:
                 if api.allow_window_close:
                     return True
                 # The settings window is only a view onto the resident tray
-                # runtime. Hiding/minimizing it must leave that runtime alive.
-                api.report_settings_window_hidden(reason)
+                # runtime. Closing must hide the view, never quit the runtime.
+                api.report_settings_window_hidden("close-requested")
                 api.window.hide()
                 return False
 
-            api.window.events.closing += lambda *_args: hide_to_tray("close button")
-            api.window.events.minimized += lambda *_args: hide_to_tray("minimize")
+            def on_minimized(*_args) -> None:
+                # Match M4Dash: keep normal minimization and the taskbar button.
+                api.report_settings_window_hidden("minimized")
+
+            def on_restored(*_args) -> None:
+                api.report_settings_window_hidden("restored")
+
+            def on_closed(*_args) -> None:
+                api.report_settings_window_hidden("closed")
+
+            api.window.events.closing += hide_to_tray
+            api.window.events.minimized += on_minimized
+            api.window.events.restored += on_restored
+            api.window.events.closed += on_closed
             webview.start(debug=False, gui="edgechromium")
         elif sys.platform.startswith("linux"):
             try:
