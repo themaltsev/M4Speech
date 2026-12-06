@@ -29,6 +29,8 @@ class TrayActivityOverlay:
 
     def __init__(self, root: tk.Misc, context_menu_callback=None):
         self.root = root
+        self._ui_thread_id = threading.get_ident()
+        self._window_state_cache = "withdrawn"
         self.context_menu_callback = context_menu_callback
         self.window = tk.Toplevel(root)
         self.window.withdraw()
@@ -101,10 +103,12 @@ class TrayActivityOverlay:
             import win32gui
 
             hwnd = self._resolve_native_hwnd()
+            state = self.window.state()
+            self._window_state_cache = state
             visible = bool(win32gui.IsWindowVisible(hwnd))
             rect = tuple(win32gui.GetWindowRect(hwnd)) if visible else None
             self.log.info("Activity orb Tk window event=%s state=%s hwnd=%s tk_hwnd=%s win32_visible=%s rect=%s",
-                          event_name, self.window.state(), hwnd, self._tk_hwnd, visible, rect)
+                          event_name, state, hwnd, self._tk_hwnd, visible, rect)
             if os.environ.get("M4SPEECH_DEBUG") == "1":
                 self.log_debug_snapshot(f"tk-{event_name}")
         except Exception:
@@ -119,7 +123,11 @@ class TrayActivityOverlay:
             import win32con
             import win32gui
 
-            hwnd = self._resolve_native_hwnd()
+            # This diagnostic is also requested by the WebView IPC thread. Do
+            # not call Tk/Tcl from that thread: doing so can abort Python with
+            # PyEval_RestoreThread during shutdown.
+            hwnd = int(getattr(self, "_window_hwnd", 0) or self._tk_hwnd)
+            state = self._window_state_cache
             exstyle = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
             rect = tuple(win32gui.GetWindowRect(hwnd))
             previous = win32gui.GetWindow(hwnd, win32con.GW_HWNDPREV)
@@ -142,7 +150,7 @@ class TrayActivityOverlay:
                 "Activity orb native snapshot reason=%s hwnd=%s tk_hwnd=%s class=%s state=%s "
                 "visible=%s iconic=%s rect=%s exstyle=0x%08X topmost=%s layered=%s "
                 "transparent=%s noactivate=%s parent=%s owner=%s previous=%s previous_class=%s cloaked=%s",
-                reason, hwnd, self._tk_hwnd, win32gui.GetClassName(hwnd), self.window.state(),
+                reason, hwnd, self._tk_hwnd, win32gui.GetClassName(hwnd), state,
                 bool(win32gui.IsWindowVisible(hwnd)), bool(win32gui.IsIconic(hwnd)), rect,
                 exstyle, bool(exstyle & win32con.WS_EX_TOPMOST),
                 bool(exstyle & win32con.WS_EX_LAYERED), bool(exstyle & win32con.WS_EX_TRANSPARENT),
@@ -155,6 +163,11 @@ class TrayActivityOverlay:
 
     def _resolve_native_hwnd(self) -> int:
         """Return Tk's outer window-manager HWND, not its drawable child HWND."""
+        if threading.get_ident() != self._ui_thread_id:
+            # Tk calls from WinEventHook callbacks (or other worker threads)
+            # are unsafe. The HWND is initialized and refreshed on the Tk
+            # thread; native Win32 calls can use this cached handle safely.
+            return int(getattr(self, "_window_hwnd", 0) or self._tk_hwnd)
         tk_hwnd = int(self.window.winfo_id())
         self._tk_hwnd = tk_hwnd
         try:
