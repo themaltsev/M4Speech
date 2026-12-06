@@ -30,6 +30,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Embed source commit identity
+        shell: pwsh
+        run: Set-Content -Path build_identity.py -Value "COMMIT_SHA = '$env:GITHUB_SHA'" -Encoding ascii
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
 
@@ -26,6 +27,8 @@ kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar
 kernel32.CreateMutexW.restype = ctypes.c_void_p
 kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
 kernel32.CloseHandle.restype = ctypes.c_bool
+kernel32.ProcessIdToSessionId.argtypes = [ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)]
+kernel32.ProcessIdToSessionId.restype = ctypes.c_bool
 
 
 def _profile_key() -> str:
@@ -1072,20 +1075,36 @@ class Runtime:
 
 def run_application(speech, background: bool = False, settings: bool = False) -> int:
     from settings_gui import migrate_autostart_shortcut
+    from updates import CURRENT_VERSION
+    try:
+        from build_identity import COMMIT_SHA
+    except Exception:
+        COMMIT_SHA = "unknown"
     migrate_autostart_shortcut()
     log = _logger(speech)
+    run_id = uuid.uuid4().hex
     def thread_error(args):
         log.error("Unhandled thread exception", exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
     threading.excepthook = thread_error
     try:
-        crash_path = Path(next(h.baseFilename for h in log.handlers if isinstance(h, logging.FileHandler))).with_name("m4speech-crash.log")
+        crash_path = Path(next(h.baseFilename for h in log.handlers if isinstance(h, logging.FileHandler))).with_name(f"m4speech-crash-{run_id}.log")
         crash_stream = crash_path.open("a", encoding="utf-8")
         faulthandler.enable(file=crash_stream, all_threads=True)
         # Keep the stream alive for the lifetime of the interpreter.
         log._crash_stream = crash_stream
     except Exception:
         log.exception("Crash diagnostics initialization failed")
-    log.info("Application entry frozen=%s parent_pid=%s", getattr(sys, "frozen", False), os.getppid())
+    session_id = "unknown"
+    if os.name == "nt":
+        current_session = ctypes.c_ulong()
+        if kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(current_session)):
+            session_id = str(current_session.value)
+    log.info(
+        "Application entry version=%s commit=%s exe=%s pid=%s ppid=%s session_id=%s run_id=%s frozen=%s",
+        CURRENT_VERSION, COMMIT_SHA, Path(sys.executable).resolve(), os.getpid(),
+        os.getppid(), session_id, run_id, getattr(sys, "frozen", False),
+    )
+    log.info("Crash diagnostics file=%s", crash_path)
     key = _profile_key()
     mutex_name = f"Local\\M4Speech-{key}"
     pipe_name = rf"\\.\pipe\M4Speech-{key}"

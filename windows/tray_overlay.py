@@ -58,9 +58,6 @@ class TrayActivityOverlay:
         self._consume_right_button_up = False
         self._tk_hwnd = self.window.winfo_id()
         self._window_hwnd = self._resolve_native_hwnd()
-        self._foreground_hook = None
-        self._foreground_hook_proc = None
-        self._last_foreground_log_at = 0.0
         self.window.bind("<Map>", lambda _event: self._log_window_event("map"), add=True)
         self.window.bind("<Unmap>", lambda _event: self._log_window_event("unmap"), add=True)
         self.log.info("Activity orb overlay initialized hwnd=%s tk_hwnd=%s state=%s",
@@ -181,69 +178,10 @@ class TrayActivityOverlay:
         return hwnd
 
     def _install_foreground_hook(self) -> None:
-        """Reassert topmost placement whenever Windows switches foreground apps."""
-        if self._foreground_hook is not None:
-            return
-        try:
-            user32 = ctypes.windll.user32
-            callback_type = ctypes.WINFUNCTYPE(
-                None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
-                wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD,
-            )
-
-            def on_foreground(_hook, _event, foreground_hwnd, _object_id, _child_id,
-                              _event_thread, _event_time):
-                if not self.visible:
-                    return
-                try:
-                    import win32con
-                    import win32gui
-
-                    hwnd = self._resolve_native_hwnd()
-                    visible_before = bool(win32gui.IsWindowVisible(hwnd))
-                    if not visible_before:
-                        win32gui.ShowWindow(hwnd, win32con.SW_SHOWNOACTIVATE)
-                    win32gui.SetWindowPos(
-                        hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0,
-                        win32con.SWP_NOMOVE | win32con.SWP_NOSIZE |
-                        win32con.SWP_NOACTIVATE | win32con.SWP_SHOWWINDOW,
-                    )
-                    now = time.monotonic()
-                    if not visible_before or now - self._last_foreground_log_at >= 2.0:
-                        self._last_foreground_log_at = now
-                        self.log.info(
-                            "Activity orb foreground switch foreground_hwnd=%s visible_before=%s visible_after=%s topmost_reasserted=True",
-                            foreground_hwnd, visible_before,
-                            bool(win32gui.IsWindowVisible(hwnd)),
-                        )
-                except Exception:
-                    self._log_exception_throttled(
-                        "foreground-reassert",
-                        "Activity orb foreground switch could not reassert topmost window",
-                    )
-
-            self._foreground_hook_proc = callback_type(on_foreground)
-            user32.SetWinEventHook.argtypes = [
-                wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, callback_type,
-                wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
-            ]
-            user32.SetWinEventHook.restype = wintypes.HANDLE
-            user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
-            user32.UnhookWinEvent.restype = wintypes.BOOL
-            self._foreground_hook = user32.SetWinEventHook(
-                0x0003, 0x0003, None, self._foreground_hook_proc,
-                0, 0, 0x0002,  # EVENT_SYSTEM_FOREGROUND, WINEVENT_SKIPOWNPROCESS
-            )
-            if self._foreground_hook:
-                self.log.info("Activity orb foreground tracking started event=system-foreground")
-            else:
-                self._log_warning_throttled(
-                    "foreground-hook", "Activity orb foreground tracking unavailable; periodic topmost tracking remains active",
-                )
-        except Exception:
-            self._log_exception_throttled(
-                "foreground-hook", "Activity orb foreground tracking could not be installed",
-            )
+        """Use Tk's periodic placement timer; avoid native callbacks into Python."""
+        self.log.info(
+            "Activity orb foreground tracking mode=periodic interval_ms=1200; WinEvent hook disabled for diagnostics"
+        )
 
     def _remember_anchor(self, rect, now):
         previous = self._last_anchor_signature
@@ -792,18 +730,6 @@ class TrayActivityOverlay:
     def close(self) -> None:
         self.log.info("Activity orb cleanup started visible=%s rect=%s", self.visible, self._screen_rect)
         self.visible = False
-        if self._foreground_hook is not None:
-            try:
-                user32 = ctypes.windll.user32
-                user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
-                user32.UnhookWinEvent.restype = wintypes.BOOL
-                user32.UnhookWinEvent(self._foreground_hook)
-            except Exception:
-                self._log_exception_throttled(
-                    "foreground-unhook", "Activity orb foreground hook cleanup failed",
-                )
-            self._foreground_hook = None
-            self._foreground_hook_proc = None
         if self._mouse_hook_thread_id:
             try:
                 import win32con
