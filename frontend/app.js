@@ -3,7 +3,7 @@
   const startupShownAt = performance.now();
   let startupHideTimer = 0;
   const api = () => window.pywebview?.api;
-  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, logsTimer: 0, sounds: true, soundVolume: .5, initializing: false, voiceTestPolling: false, voiceTestBusy: false };
+  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, logsTimer: 0, sounds: true, soundVolume: .5, initializing: false, voiceTestPolling: false, voiceTestBusy: false, orbPreviewPolling: false };
   const camel = name => name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
   function callApi(name, ...args) {
     const bridge = api(); const method = bridge?.[name] || bridge?.[camel(name)];
@@ -270,6 +270,11 @@
       setToggle("#suppress", values.HOTKEY_SUPPRESS !== "false"); setToggle("#autostart", data.autostart);
       setToggle("#check-updates-on-startup", values.CHECK_UPDATES_ON_STARTUP === "true");
       await loadVoices();
+      if (state.platform === "Windows") {
+        $("#voice-test-orb").classList.add("native-orb-preview");
+        $(".tray-indicator-preview").classList.add("native-orb-preview");
+        if (!state.orbPreviewPolling) { state.orbPreviewPolling = true; void watchOrbPreview(); }
+      }
       state.dirty = false;
       $("#runtime-status").textContent = data.startup_warning || data.status || "Настройки загружены";
     } catch (error) { $("#runtime-status").textContent = "Ошибка загрузки настроек"; showToast(error?.message || String(error), true); }
@@ -281,6 +286,20 @@
     const remaining = Math.max(0, 3000 - (performance.now() - startupShownAt));
     clearTimeout(startupHideTimer);
     startupHideTimer = window.setTimeout(() => loader.classList.add("is-hidden"), remaining);
+  }
+  async function watchOrbPreview() {
+    while (state.orbPreviewPolling) {
+      if (document.visibilityState === "visible") {
+        try {
+          const preview = await callApi("get_orb_preview", getAccent(), $("#idle-orb-color").value || "#32B8C7");
+          if (preview?.data_url) {
+            $("#voice-test-orb-image").src = preview.data_url;
+            $("#tray-orb-image").src = preview.data_url;
+          }
+        } catch { /* The live tray orb remains independent if the settings bridge is unavailable. */ }
+      }
+      await new Promise(resolve => setTimeout(resolve, 120));
+    }
   }
   function formatHotkey(raw) { return String(raw || "alt+esc").split("+").map(part => ({alt:"Alt",ctrl:"Ctrl",shift:"Shift",super:"Win",cmd:"⌘",escape:"Esc",esc:"Esc"}[part.toLowerCase()] || part.toUpperCase())).join(" + "); }
   async function refreshLogs() {
@@ -449,7 +468,7 @@
   $("#volume").addEventListener("input", event => { syncRangeFill(event.target); $("#volume-value").value = `${event.target.value}%`; markDirty(); });
   ["#suppress", "#autostart", "#check-updates-on-startup"].forEach(selector => $(selector).addEventListener("click", event => { const node = event.currentTarget; setToggle(selector, node.getAttribute("aria-checked") !== "true"); markDirty(); }));
   $("#hotkey").addEventListener("click", captureHotkey);
-  window.addEventListener("beforeunload", () => { if ($("#hotkey").dataset.capturing === "true") callApi("set_hotkey_capture", false); });
+  window.addEventListener("beforeunload", () => { state.orbPreviewPolling = false; if ($("#hotkey").dataset.capturing === "true") callApi("set_hotkey_capture", false); });
   $("#apply").addEventListener("click", applySettings);
   $("#discard").addEventListener("click", initialize);
   $("#test-voice").addEventListener("click", async () => {
