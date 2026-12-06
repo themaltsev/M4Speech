@@ -493,6 +493,11 @@ class TrayActivityOverlay:
             self.log_debug_snapshot(f"placed:{source}")
         if was_withdrawn:
             self.log.info("Activity orb window restored from withdrawn state")
+        # The Tk state can remain 'normal' even when Windows hides the HWND
+        # during another window's minimize/close transition.
+        if native_visible is False:
+            self._log_warning_throttled("native-hidden", "Activity orb HWND hidden after placement; retrying")
+            return False
         return True
 
     def _restore_last_position(self, reason: str) -> bool:
@@ -799,8 +804,10 @@ class TrayActivityOverlay:
                     )
                     self.window.withdraw()
                 else:
-                    if self.window.state() != "normal":
-                        self._restore_last_position("anchor lookup failed")
+                    import win32gui
+                    hwnd = self._resolve_native_hwnd()
+                    if self.window.state() != "normal" or not win32gui.IsWindowVisible(hwnd):
+                        self._restore_last_position("anchor lookup failed or HWND hidden")
                     self._log_warning_throttled(
                         "tracking-anchor-miss",
                         "Activity orb anchor temporarily unavailable; keeping last visible position=%s",
