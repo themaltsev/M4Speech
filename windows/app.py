@@ -242,7 +242,9 @@ class Runtime:
             self.log.info("Settings WebView event=%s; resident runtime active=%s",
                           event, not self.closing)
             if os.environ.get("M4SPEECH_DEBUG") == "1" and self.activity_overlay is not None:
-                self.activity_overlay.log_debug_snapshot(f"settings-{event}")
+                # The request is handled on the IPC worker thread. Route all
+                # overlay diagnostics through Tk's main-thread dispatcher.
+                self.commands.put(("overlay_debug_snapshot", f"settings-{event}"))
             return {"ok": True}
         if action == "get_state":
             allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
@@ -739,7 +741,10 @@ class Runtime:
         try:
             while True:
                 command, payload = self.commands.get_nowait()
-                if command == "settings":
+                if command == "overlay_debug_snapshot":
+                    if self.activity_overlay:
+                        self.activity_overlay.log_debug_snapshot(str(payload))
+                elif command == "settings":
                     self.show()
                 elif command == "background":
                     self.hide()
