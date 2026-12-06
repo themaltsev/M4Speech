@@ -3,7 +3,7 @@
   const startupShownAt = performance.now();
   let startupHideTimer = 0;
   const api = () => window.pywebview?.api;
-  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, logsTimer: 0, sounds: true, soundVolume: .5, initializing: false, voiceTestPolling: false, voiceTestBusy: false, orbPreviewPolling: false };
+  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, logsTimer: 0, sounds: true, soundVolume: .5, playbackCueVolume: 1, initializing: false, voiceTestPolling: false, voiceTestBusy: false, orbPreviewPolling: false };
   const camel = name => name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
   function callApi(name, ...args) {
     const bridge = api(); const method = bridge?.[name] || bridge?.[camel(name)];
@@ -14,6 +14,11 @@
     tap: new Audio("sounds/m4dash-click-1.mp3"), toggle: new Audio("sounds/m4dash-click-2.mp3"), last: 0,
     play(kind = "tap") { if (!state.sounds || state.soundVolume <= 0 || performance.now() - this.last < 55) return; this.last = performance.now(); try { const audio = this[kind] || this.tap; audio.pause(); audio.currentTime = 0; audio.volume = .3 * state.soundVolume; void audio.play().catch(() => {}); } catch {} }
   };
+  const saveCue = new Audio("sounds/nfcsuccess-np.mp3");
+  function playSaveCue() {
+    if (!state.sounds || state.soundVolume <= 0) return;
+    try { saveCue.pause(); saveCue.currentTime = 0; saveCue.volume = state.soundVolume; void saveCue.play().catch(() => {}); } catch {}
+  }
   const labels = { Windows: "Windows", Darwin: "macOS", Linux: "Ubuntu GNOME" };
   const engineLabels = { piper: "Локальная модель Piper", edge: "Облачный голос Edge TTS", windows: "Голос Windows", macos: "Встроенный голос macOS" };
   const showToast = (message, error = false) => {
@@ -203,6 +208,7 @@
     select.value = choices.includes(engine) ? engine : choices[0];
     syncCustomSelect(select);
     $("#volume-row").hidden = state.platform !== "Windows";
+    $("#playback-cue-volume-row").hidden = state.platform !== "Windows";
     $("#controls").querySelector("#suppress").closest(".setting-row").hidden = state.platform !== "Windows";
     $(".idle-orb-setting").hidden = state.platform !== "Windows";
     $("#voice-label").textContent = select.value === "macos" ? "Голос macOS" : "Голос";
@@ -228,6 +234,7 @@
     return {
       theme: document.querySelector("#theme-options .selected")?.dataset.value || "system",
       accent: getAccent(), sounds: state.sounds, sound_volume: state.soundVolume,
+      playback_cue_volume: state.playbackCueVolume,
       idle_orb_color: $("#idle-orb-color").value || "#32B8C7",
       engine: $("#engine").value, voice: $("#voice-select").value,
       speed: Number($("#speed").value), volume: Number($("#volume").value),
@@ -258,8 +265,10 @@
       setAccent(values.UI_ACCENT || "#25C98A");
       $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#32B8C7";
       state.sounds = values.UI_SOUNDS !== "false"; state.soundVolume = Math.max(0,Math.min(1,Number(values.UI_SOUND_VOLUME ?? .5)));
+      state.playbackCueVolume = Math.max(0,Math.min(1,Number(values.PLAYBACK_CUE_VOLUME ?? 1)));
       $("#sound-toggle").setAttribute("aria-checked", String(state.sounds)); $("#sound-toggle").setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты");
       $("#sound-volume").value = state.soundVolume; $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`;
+      $("#playback-cue-volume").value = state.playbackCueVolume; $("#playback-cue-volume-value").value = `${Math.round(state.playbackCueVolume*100)}%`;
       $("#speed").value = Math.max(.5, Math.min(2.5, Number(values.MPV_PLAYBACK_SPEED || 1.35)));
       $("#volume").value = Math.round(Number(values.PIPER_VOLUME || 1) * 100);
       document.querySelectorAll(".range-control input[type=range]").forEach(syncRangeFill);
@@ -386,6 +395,7 @@
       state.dirty = false; $("#save-bar").hidden = true; state.values = result?.settings || state.values;
       const restart = Boolean(result?.restart_required);
       showToast(restart ? "Сохранено — перезапусти M4Speech для применения хоткея" : "Настройки применены");
+      playSaveCue();
       $("#runtime-status").textContent = restart ? "Сохранено; новый хоткей применится после перезапуска" : "Настройки сохранены";
     } catch (error) { showToast(error?.message || "Не удалось сохранить настройки", true); $("#runtime-status").textContent = "Не удалось применить настройки"; }
     finally { $("#apply").disabled = false; }
@@ -462,6 +472,7 @@
   $("#idle-orb-color").addEventListener("input", markDirty);
   $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); animateMorph("#sound-toggle"); if (state.sounds) uiSounds.play("toggle"); markDirty(); });
   $("#sound-volume").addEventListener("input", event => { syncRangeFill(event.target); state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(); });
+  $("#playback-cue-volume").addEventListener("input", event => { syncRangeFill(event.target); state.playbackCueVolume = Number(event.target.value); $("#playback-cue-volume-value").value = `${Math.round(state.playbackCueVolume*100)}%`; markDirty(); });
   $("#engine").addEventListener("change", async () => { populateEngine($("#engine").value); await loadVoices(); markDirty(); });
   $("#voice-select").addEventListener("change", markDirty);
   $("#speed").addEventListener("input", event => { syncRangeFill(event.target); $("#speed-value").value = `${Number(event.target.value).toFixed(2).replace(".", ",")}×`; markDirty(); });

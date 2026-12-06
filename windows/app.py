@@ -295,7 +295,7 @@ class Runtime:
                 self.commands.put(("overlay_debug_snapshot", f"settings-{event}"))
             return {"ok": True}
         if action == "get_state":
-            allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+            allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "PLAYBACK_CUE_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
                        "CHECK_UPDATES_ON_STARTUP"}
             from updates import CURRENT_VERSION
@@ -312,7 +312,7 @@ class Runtime:
             error = self.apply_settings({str(key): str(value) for key, value in values.items()})
             if error:
                 return {"error": error}
-            allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+            allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "PLAYBACK_CUE_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
                        "CHECK_UPDATES_ON_STARTUP"}
             return {"settings": {key: value for key, value in self.current_settings().items() if key in allowed}}
@@ -726,7 +726,7 @@ class Runtime:
                         self.selection_pending = False
                 if stopped and not switched:
                     from windows.cues import play
-                    play("speech-cancel")
+                    play("speech-cancel", self.config.get("PLAYBACK_CUE_VOLUME", "1.0"))
                     self.commands.put(("speech_stopped", True))
 
             threading.Thread(target=read_replacement, name="m4speech-selection-toggle", daemon=True).start()
@@ -750,7 +750,7 @@ class Runtime:
                     self._stop_on_hotkey_press()
                 else:
                     from windows.cues import play
-                    play("speech-cancel")
+                    play("speech-cancel", self.config.get("PLAYBACK_CUE_VOLUME", "1.0"))
             return
         self.selection_pending = True
         self.selection_started_at = self.hotkey_pressed_at or time.time()

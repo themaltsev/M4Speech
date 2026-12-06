@@ -65,7 +65,7 @@ def settings() -> dict[str, str]:
     values = {
         "APP_THEME": "system",
         "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#32B8C7",
-        "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
+        "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5", "PLAYBACK_CUE_VOLUME": "1.0",
         "TTS_ENGINE": "piper",
         "PIPER_MODEL": str(bundle_dir / "models" / "ru_RU-irina-medium.onnx"),
         "PIPER_LENGTH_SCALE": "",
@@ -156,7 +156,7 @@ def stop_speech(*, play_cancel: bool = True) -> bool:
     STARTED.unlink(missing_ok=True)
     if play_cancel:
         from windows.cues import play as play_cue
-        play_cue("speech-cancel")
+        play_cue("speech-cancel", settings().get("PLAYBACK_CUE_VOLUME", "1.0"))
     return True
 
 
@@ -203,7 +203,7 @@ def start(text: str, *, outlives_parent: bool = False, play_start: bool = True) 
             write_worker_state(PID, proc.pid)
             if play_start:
                 from windows.cues import play as play_cue
-                play_cue("speech-start")
+                play_cue("speech-start", settings().get("PLAYBACK_CUE_VOLUME", "1.0"))
             console_print(f"Озвучивание запущено (PID {proc.pid})")
             return proc.pid
         except Exception:

@@ -116,7 +116,7 @@ def _exclude_framework_windows_from_task_switcher() -> int:
 def defaults(system: str) -> dict[str, str]:
     return {"APP_THEME": "system", "TTS_ENGINE": "macos" if system == "Darwin" else "piper",
             "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#32B8C7",
-            "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5",
+            "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5", "PLAYBACK_CUE_VOLUME": "1.0",
             "MPV_PLAYBACK_SPEED": "1.35", "PIPER_VOLUME": "1.0", "MPV_PLAYBACK_VOLUME": "100",
             "HOTKEY": "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape",
             "HOTKEY_SUPPRESS": "true", "EDGE_TTS_VOICE": "ru-RU-SvetlanaNeural", "WINDOWS_TTS_VOICE": "",
@@ -278,10 +278,11 @@ class SettingsApi:
         idle_color = str(values.get("idle_orb_color", "#32B8C7"))
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", idle_color): idle_color = "#32B8C7"
         sound_volume = max(0, min(1, float(values.get("sound_volume", .5))))
+        playback_cue_volume = max(0, min(1, float(values.get("playback_cue_volume", 1))))
         result = {"APP_THEME": str(values.get("theme", "system")), "UI_ACCENT": accent.upper(),
                   "UI_IDLE_COLOR": idle_color.upper(),
                   "UI_SOUNDS": str(values.get("sounds") is True).lower(),
-                  "UI_SOUND_VOLUME": f"{sound_volume:.2f}", "TTS_ENGINE": engine,
+                  "UI_SOUND_VOLUME": f"{sound_volume:.2f}", "PLAYBACK_CUE_VOLUME": f"{playback_cue_volume:.2f}", "TTS_ENGINE": engine,
                   "MPV_PLAYBACK_SPEED": f"{speed:.2f}", "EDGE_TTS_RATE": f"{round((speed-1)*100):+d}%",
                   "AUTOSTART": str(values.get("autostart") is True).lower(),
                   "CHECK_UPDATES_ON_STARTUP": str(values.get("check_updates_on_startup") is True).lower(),
