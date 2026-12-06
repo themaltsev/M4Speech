@@ -197,7 +197,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     # the sharp, over-amplified wobble of the previous sine-wave polygons.
     for ribbon in range(2):
         phase = 1.3 + ribbon * 2.4
-        radius = 14.4 - ribbon * 1.55
+        radius = 18.1 - ribbon * 1.55
         spatial_scale = 0.65 + ribbon * 0.38
         ribbon_time = animation_time * (0.19 + ribbon * 0.025) + phase
         vertices = []
@@ -208,15 +208,14 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                              ribbon_time, 101 + ribbon * 61)
             detail = _noise3d(cos_a * 1.8 + 39.1, sin_a * 1.8,
                               ribbon_time * 0.8 + 13.7, 117 + ribbon * 53)
-            displacement = (noise * 0.88 + detail * 0.12) * (0.20 + drive * 1.4)
+            intensity = (0.12 + drive * 2.1) * (1 + ribbon * 0.08)
+            displacement = (noise * 0.88 + detail * 0.12) * intensity
             x = cos_a * radius + displacement
-            y = sin_a * radius * (0.82 + ribbon * 0.05) + detail * (0.12 + drive * 0.55)
-            z = math.sin(angle + ribbon_time * 0.4 + phase) * 4.0 + noise * drive * 1.4
-            tilt = (0.72 if ribbon == 0 else 1.94) + math.sin(animation_time * 0.4 + phase) * 0.12
-            x2, z2 = x * math.cos(tilt) - z * math.sin(tilt), x * math.sin(tilt) + z * math.cos(tilt)
-            perspective = 1.0 / (1.0 - z2 / 65.0)
-            vertices.append((center + x2 * factor * perspective,
-                             center + y * factor * perspective, z2))
+            y = sin_a * radius * (0.84 + ribbon * 0.05) + detail * intensity
+            z = math.sin(angle + ribbon_time * 0.4 + phase) * 4.0 + noise * intensity * 1.5
+            perspective = 1.0 / (1.0 - z / 65.0)
+            vertices.append((center + x * factor * perspective,
+                             center + y * factor * perspective, z))
         glow_line = Image.new('RGBA', (size, size))
         glow_draw = ImageDraw.Draw(glow_line)
         line_color = _membrane_color(color, 2 + ribbon)
