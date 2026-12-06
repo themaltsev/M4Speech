@@ -438,6 +438,9 @@ def tray() -> None:
 
 def main() -> int:
     args = sys.argv[1:]
+    if "--debug" in args:
+        args.remove("--debug")
+        os.environ["M4SPEECH_DEBUG"] = "1"
     if args and args[0] == "--settings-webview" and len(args) == 2:
         from settings_webview import run_settings_webview
         run_settings_webview(args[1])

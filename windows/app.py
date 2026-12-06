@@ -36,7 +36,7 @@ def _logger(speech) -> logging.Logger:
     log = logging.getLogger("m4speech")
     if log.handlers:
         return log
-    log.setLevel(logging.INFO)
+    log.setLevel(logging.DEBUG if os.environ.get("M4SPEECH_DEBUG") == "1" else logging.INFO)
     log_path = speech.ROOT / "logs" / "m4speech.log"
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -241,6 +241,8 @@ class Runtime:
             event = str(request.get("event", request.get("reason", "unknown")))[:32]
             self.log.info("Settings WebView event=%s; resident runtime active=%s",
                           event, not self.closing)
+            if os.environ.get("M4SPEECH_DEBUG") == "1" and self.activity_overlay is not None:
+                self.activity_overlay.log_debug_snapshot(f"settings-{event}")
             return {"ok": True}
         if action == "get_state":
             allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",

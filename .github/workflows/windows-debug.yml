@@ -1,0 +1,62 @@
+name: Windows debug build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install app dependencies and packager
+        run: python -m pip install -r requirements-piper.txt -r requirements-edge.txt -r requirements-windows.txt pyinstaller
+      - name: Download bundled Russian voices
+        run: python scripts/download_voice.py --windows dist/models
+      - name: Build console debug executable
+        run: >-
+          pyinstaller --clean --noconfirm --onefile --console --debug bootloader
+          --name M4SPEECH-Debug
+          --icon resources/m4-speech.ico
+          --paths .
+          --collect-all edge_tts --collect-all piper --collect-all onnxruntime
+          --collect-all webview
+          --collect-all av --collect-all pygame --collect-all pystray --collect-all PIL
+          --collect-all pywinauto --collect-all comtypes
+          --collect-all soundcard
+          --add-data "resources/m4-speech.png;resources" --add-data "resources/m4-speech-playing.png;resources"
+          --add-data "frontend;frontend"
+          --add-data "resources/speech-preparing.svg;resources"
+          --add-data "resources/speech-playing.svg;resources"
+          --add-data "resources/speech-cancelled.svg;resources"
+          --add-data "resources/sounds/speech-start.wav;resources/sounds"
+          --add-data "resources/sounds/speech-cancel.wav;resources/sounds"
+          --add-data "dist/models/ru_RU-irina-medium.onnx;models"
+          --add-data "dist/models/ru_RU-irina-medium.onnx.json;models"
+          --add-data "dist/models/ru_RU-denis-medium.onnx;models"
+          --add-data "dist/models/ru_RU-denis-medium.onnx.json;models"
+          --add-data "dist/models/ru_RU-dmitri-medium.onnx;models"
+          --add-data "dist/models/ru_RU-dmitri-medium.onnx.json;models"
+          --add-data "dist/models/ru_RU-ruslan-medium.onnx;models"
+          --add-data "dist/models/ru_RU-ruslan-medium.onnx.json;models"
+          --hidden-import keyboard --hidden-import tkinter --hidden-import tkinter.ttk
+          --hidden-import settings_webview --hidden-import windows.app --hidden-import windows.gui --hidden-import windows.hotkeys
+          --hidden-import windows.tray_overlay
+          --hidden-import updates
+          --hidden-import windows.processes --hidden-import windows.clipboard --hidden-import windows.cues
+          --hidden-import win32com.client --hidden-import win32com.client.dynamic
+          --hidden-import pythoncom --hidden-import pywintypes --hidden-import win32api
+          --hidden-import win32con --hidden-import win32gui --hidden-import win32process
+          --hidden-import onnxruntime.capi.onnxruntime_pybind11_state
+          windows/speech.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: M4SPEECH-Windows-Debug
+          path: dist/M4SPEECH-Debug.exe
+          if-no-files-found: error
+          retention-days: 3

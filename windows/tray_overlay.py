@@ -105,8 +105,53 @@ class TrayActivityOverlay:
             rect = tuple(win32gui.GetWindowRect(hwnd)) if visible else None
             self.log.info("Activity orb Tk window event=%s state=%s hwnd=%s tk_hwnd=%s win32_visible=%s rect=%s",
                           event_name, self.window.state(), hwnd, self._tk_hwnd, visible, rect)
+            if os.environ.get("M4SPEECH_DEBUG") == "1":
+                self.log_debug_snapshot(f"tk-{event_name}")
         except Exception:
             self._log_exception_throttled("window-event", "Activity orb Tk window event inspection failed")
+
+    def log_debug_snapshot(self, reason: str) -> None:
+        """Record native visibility/composition facts that ordinary logs omit."""
+        if os.environ.get("M4SPEECH_DEBUG") != "1":
+            return
+        try:
+            import ctypes
+            import win32con
+            import win32gui
+
+            hwnd = self._resolve_native_hwnd()
+            exstyle = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+            rect = tuple(win32gui.GetWindowRect(hwnd))
+            previous = win32gui.GetWindow(hwnd, win32con.GW_HWNDPREV)
+            previous_class = win32gui.GetClassName(previous) if previous else ""
+            parent = win32gui.GetParent(hwnd)
+            owner = win32gui.GetWindow(hwnd, win32con.GW_OWNER)
+            try:
+                cloaked = ctypes.c_uint()
+                dwmapi = ctypes.WinDLL("dwmapi", use_last_error=True)
+                dwmapi.DwmGetWindowAttribute.argtypes = [
+                    ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint,
+                ]
+                dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
+                result = dwmapi.DwmGetWindowAttribute(
+                    ctypes.c_void_p(hwnd), 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+                cloaked_value = cloaked.value if result == 0 else f"error:{result}"
+            except Exception as error:
+                cloaked_value = f"unavailable:{type(error).__name__}"
+            self.log.debug(
+                "Activity orb native snapshot reason=%s hwnd=%s tk_hwnd=%s class=%s state=%s "
+                "visible=%s iconic=%s rect=%s exstyle=0x%08X topmost=%s layered=%s "
+                "transparent=%s noactivate=%s parent=%s owner=%s previous=%s previous_class=%s cloaked=%s",
+                reason, hwnd, self._tk_hwnd, win32gui.GetClassName(hwnd), self.window.state(),
+                bool(win32gui.IsWindowVisible(hwnd)), bool(win32gui.IsIconic(hwnd)), rect,
+                exstyle, bool(exstyle & win32con.WS_EX_TOPMOST),
+                bool(exstyle & win32con.WS_EX_LAYERED), bool(exstyle & win32con.WS_EX_TRANSPARENT),
+                bool(exstyle & win32con.WS_EX_NOACTIVATE), parent, owner, previous,
+                previous_class, cloaked_value,
+            )
+        except Exception:
+            self._log_exception_throttled(
+                "native-snapshot", "Activity orb debug native snapshot failed")
 
     def _resolve_native_hwnd(self) -> int:
         """Return Tk's outer window-manager HWND, not its drawable child HWND."""
@@ -431,6 +476,8 @@ class TrayActivityOverlay:
             self.log.info("Activity orb placement applied hwnd=%s anchor=%s requested=%s actual=%s state=%s win32_visible=%s",
                           hwnd, source, self._screen_rect, actual_rect,
                           self.window.state(), native_visible)
+        if os.environ.get("M4SPEECH_DEBUG") == "1":
+            self.log_debug_snapshot(f"placed:{source}")
         if was_withdrawn:
             self.log.info("Activity orb window restored from withdrawn state")
         return True
@@ -628,6 +675,14 @@ class TrayActivityOverlay:
                     hwnd, screen_dc, None, ctypes.byref(size),
                     memory_dc, ctypes.byref(source), 0, ctypes.byref(blend), 2,
                 ))
+                if os.environ.get("M4SPEECH_DEBUG") == "1":
+                    alpha_min, alpha_max = alpha.getextrema()
+                    self.log.debug(
+                        "Activity orb layered frame submitted hwnd=%s result=%s size=%sx%s "
+                        "alpha_range=%s..%s rect=%s",
+                        hwnd, updated, width, height, alpha_min, alpha_max,
+                        tuple(win32gui.GetWindowRect(hwnd)) if win32gui.IsWindow(hwnd) else None,
+                    )
                 if not updated:
                     self._log_warning_throttled(
                         "layered-update-window",
