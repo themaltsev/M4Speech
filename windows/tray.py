@@ -96,7 +96,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                   scale_level: float | None = None, accent: str | None = None,
                   idle_color: str | None = None, show_timer: bool = True) -> Image.Image:
     """Render a glassy, audio-reactive five-membrane orb inspired by M4Proxy."""
-    factor = 4
+    factor = 3
     size = 48 * factor
     canvas_size = 56 * factor
     center = size / 2
@@ -128,69 +128,64 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                   center + 5.0 * factor, center + 1.0 * factor),
                  fill=(236, 255, 249, 30 + int(level * 22)))
 
-    # Five softly tinted, independently deformed membrane bands. Sampling each
-    # profile around a circle makes its shape seamless at the 0/2π join.
-    membrane_specs = ((0.34, 0.23, -0.44), (0.92, -0.48, 0.32),
-                      (1.84, 0.60, -0.15), (2.52, -0.32, 0.49),
-                      (0.66, 0.50, -0.61))
-    vertex_count = 112
+    # Port of M4Proxy cPush's five animated, bent membrane surfaces. The
+    # taskbar uses a raster overlay rather than SVG, but keeps the same
+    # cylindrical bend, 3-D projection, orbiting angle and membrane palette.
+    curvature_base = (0.35, 0.8, 1.1, 0.55, 0.95)
+    tilt_base = (0.25, 0.9, 1.9, 2.6, 0.55)
+    sway_base = (-0.5, 0.65, -0.85, 0.3, 0.9)
+    roll_base = (-0.65, 0.8, -0.3, 1.2, -1.05)
+    angle_offsets = (0.54, 2.15, 4.12, 5.38, 1.72)
     for layer in range(5):
-        phase, tilt_base, roll_base = membrane_specs[layer]
-        radius = 15.0 - layer * 0.52
-        spatial_scale = 0.65 + layer * 0.11
-        noise_time = animation_time * (0.10 + layer * 0.004) + phase * 3.1
-        noise_seed = 29 + layer * 47
-        intensity = (0.10 + drive * 1.45) * (0.94 + layer * 0.025)
-        turn = animation_time * (0.20 + drive * 0.16) * (0.97 + layer * 0.015) + phase
-        tilt = tilt_base + math.sin(animation_time * 0.43 + phase) * 0.16
-        sway = math.sin(animation_time * 0.31 + phase * 1.7) * 0.12
-        roll = roll_base + math.sin(animation_time * 0.23 + phase) * 0.09
+        phase = layer * 1.37
+        turn = angle_offsets[layer] + animation_time * (0.17 + drive * 0.12)
+        tilt = tilt_base[layer] + math.sin(animation_time * 0.43 + phase) * 0.22
+        sway = sway_base[layer] + math.sin(animation_time * 0.31 + phase) * 0.20
+        roll = roll_base[layer] + math.sin(animation_time * 0.23 + phase) * 0.12
+        curvature = curvature_base[layer] + math.sin(animation_time * (0.38 + layer * 0.06) + phase) * 0.22
+        radius = 12.5 + layer * 0.35
         ct, st = math.cos(turn), math.sin(turn)
         ci, si = math.cos(tilt), math.sin(tilt)
         cs, ss = math.cos(sway), math.sin(sway)
         cr, sr = math.cos(roll), math.sin(roll)
-        vertices = []
-        for step in range(vertex_count):
-            angle = step / vertex_count * math.tau
-            cos_a, sin_a = math.cos(angle), math.sin(angle)
-            n1 = _noise3d(cos_a * spatial_scale, sin_a * spatial_scale,
-                          noise_time, noise_seed)
-            n2 = _noise3d(cos_a * 1.8 + 17.3, sin_a * 1.8,
-                          noise_time * 0.8 + 13.7, noise_seed + 11)
-            displacement = (n1 * 0.88 + n2 * 0.12) * intensity
-            x = cos_a * radius + displacement
-            y = sin_a * radius * (0.77 + layer * 0.025) + n2 * intensity
-            z = math.sin(angle + noise_time * 0.4 + phase) * 3.2 + n1 * intensity * 1.1
-            x1, z1 = x * ci - z * si, x * si + z * ci
-            y1, z2 = y * cs - z1 * ss, y * ss + z1 * cs
-            x2, y2 = x1 * ct - y1 * st, x1 * st + y1 * ct
-            xr, yr = x2 * cr - y2 * sr, x2 * sr + y2 * cr
-            perspective = 1.0 / (1.0 - z2 / 65.0)
-            vertices.append((center + xr * factor * perspective,
-                             center + yr * factor * perspective, z2, n1))
-
         shade = _membrane_color(color, layer)
         surface = Image.new('RGBA', (size, size))
         surface_draw = ImageDraw.Draw(surface)
-        base_width = (0.30 + drive * 0.16) * factor
-        for step, current in enumerate(vertices):
-            following = vertices[(step + 1) % vertex_count]
-            previous = vertices[(step - 1) % vertex_count]
-            dx, dy = following[0] - previous[0], following[1] - previous[1]
-            length = max(1.0, math.hypot(dx, dy))
-            nx, ny = -dy / length, dx / length
-            half_width = base_width * (1.0 + current[3] * 0.18)
-            p0 = (current[0] + nx * half_width, current[1] + ny * half_width)
-            p1 = (following[0] + nx * half_width, following[1] + ny * half_width)
-            p2 = (following[0] - nx * half_width, following[1] - ny * half_width)
-            p3 = (current[0] - nx * half_width, current[1] - ny * half_width)
-            is_front = (current[2] + following[2]) >= 0.0
-            alpha = (34 + int(drive * 24)) if not is_front else (70 + int(drive * 82))
-            surface_draw.polygon((p0, p1, p2, p3), fill=shade + (alpha,))
-            if is_front and step % 2 == 0:
-                shine = tuple(round(channel * 0.58 + 255 * 0.42) for channel in shade)
-                surface_draw.line((p0, p1), fill=shine + (96 + int(drive * 92),),
-                                  width=max(1, factor // 3))
+        def project(x: float, y: float) -> tuple[float, float, float]:
+            bent_x = math.sin(curvature * x) / curvature
+            z = (1.0 - math.cos(curvature * x)) / curvature - curvature / 6.0
+            rx, ry = bent_x * ct - y * st, bent_x * st + y * ct
+            ty, tz = ry * ci - z * si, ry * si + z * ci
+            tx, depth = rx * cs + tz * ss, -rx * ss + tz * cs
+            perspective = 1.0 / (1.0 - depth * 0.18)
+            px = (tx * cr - ty * sr) * radius * perspective
+            py = (tx * sr + ty * cr) * radius * perspective
+            return center + px * factor, center + py * factor, depth
+
+        # 16 bands by 12 samples keep the cPush sheet smooth after the
+        # supersampled 56px taskbar icon is downscaled, at a low repaint cost.
+        for strip in range(16):
+            y0, y1 = -1.0 + strip / 8.0, -1.0 + (strip + 1) / 8.0
+            points: list[tuple[float, float]] = []
+            depth_total = 0.0
+            for y, direction in ((y0, 1.0), (y1, -1.0)):
+                half_width = math.sqrt(max(0.0, 1.0 - y * y))
+                for step in range(13):
+                    x = half_width * (-1.0 + step / 6.0) * direction
+                    px, py, depth = project(x, y)
+                    points.append((px, py))
+                    depth_total += depth
+            depth = depth_total / len(points)
+            shade_scale = max(0.62, min(1.30, 0.94 + depth * 0.018 + (0.16 - abs(y0)) * 0.12))
+            lit = tuple(max(0, min(255, round(channel * shade_scale))) for channel in shade)
+            alpha = int((52 + drive * 42) * (0.64 + (layer % 2) * 0.1))
+            surface_draw.polygon(points, fill=lit + (alpha,))
+        edge = [project(math.cos(step / 128 * math.tau), math.sin(step / 128 * math.tau))
+                for step in range(128)]
+        edge_points = [(point[0], point[1]) for point in edge]
+        edge_alpha = 27 + int(drive * 34)
+        surface_draw.line(edge_points + [edge_points[0]], fill=shade + (edge_alpha,),
+                          width=max(1, factor // 3), joint='curve')
         orb.alpha_composite(surface)
 
     # Two very fine front/back fibers add the signature cPush depth without

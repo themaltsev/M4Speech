@@ -237,6 +237,8 @@ class Runtime:
             return {"available": True, "lines": self._recent_logs()}
         if action == "clear_logs":
             return self._clear_logs()
+        if action == "runtime_status":
+            return {"closing": self.closing}
         if action in {"settings_window_event", "settings_window_hidden"}:
             event = str(request.get("event", request.get("reason", "unknown")))[:32]
             self.log.info("Settings WebView event=%s; resident runtime active=%s",
@@ -335,9 +337,7 @@ class Runtime:
         """Truncate runtime and speech logs without closing active speech workers."""
         app_logs = (self.speech.ROOT / "logs" / "m4speech.log",
                     Path(os.environ.get("LOCALAPPDATA", Path.home())) / "M4SPEECH" / "m4speech.log")
-        paths = [path for path in dict.fromkeys(app_logs) if path.exists()]
-        if self.speech.LOG.exists():
-            paths.append(self.speech.LOG)
+        paths = list(dict.fromkeys((*app_logs, self.speech.LOG)))
         if not paths:
             return {"ok": True, "cleared": 0, "warning": ""}
         logger = logging.getLogger("m4speech")
@@ -374,6 +374,15 @@ class Runtime:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("", encoding="utf-8")
                 cleared += 1
+            except FileNotFoundError:
+                # Another process may have rotated/removed a log after the
+                # initial listing. Recreate an empty file for the next run.
+                try:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("", encoding="utf-8")
+                    cleared += 1
+                except OSError as exc:
+                    errors.append(f"{path.name}: {type(exc).__name__}")
             except OSError as exc:
                 errors.append(f"{path.name}: {type(exc).__name__}")
         if cleared == 0:
@@ -876,7 +885,7 @@ class Runtime:
         idle_color = self.config.get("UI_IDLE_COLOR", "#32B8C7")
         key = (visible, cancelled, playing if not cancelled else False,
                round(filament_level, 2), elapsed if not cancelled else 0,
-               int(time.monotonic() * (8 if motion_active else 3)) if not cancelled else 0,
+               int(time.monotonic() * (16 if motion_active else 6)) if not cancelled else 0,
                accent_color, idle_color)
         if key == self.activity_key:
             return
@@ -916,7 +925,7 @@ class Runtime:
         except Exception:
             self.log.exception("Tray status update failed")
         if not self.closing:
-            self.root.after(100, self._refresh_tray)
+            self.root.after(60, self._refresh_tray)
 
     def close(self, reason: str = "runtime request") -> None:
         self.log.info("M4Speech runtime shutdown requested reason=%s", reason)
@@ -975,7 +984,7 @@ class Runtime:
         ).start()
         threading.Thread(target=self._serve_ipc, name="m4speech-ipc", daemon=True).start()
         self.root.after(60, self._dispatch)
-        self.root.after(100, self._refresh_tray)
+        self.root.after(60, self._refresh_tray)
         if not self.hidden:
             self.show()
         try:

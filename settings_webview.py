@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import logging
 import os
 import platform
 import re
@@ -159,7 +160,37 @@ class SettingsApi:
         """Clear the Windows runtime and speech logs shown in diagnostics."""
         if self.system != "Windows" or not self.pipe_name:
             return {"available": False}
-        return self._parent({"action": "clear_logs"})
+        # A named-pipe connect can race the resident process starting or
+        # shutting down. Clearing is idempotent, so retry this operation and
+        # turn WinError 2 into an actionable message instead of leaking a
+        # Windows exception into the UI.
+        for attempt in range(3):
+            try:
+                return self._parent({"action": "clear_logs"})
+            except FileNotFoundError:
+                if attempt < 2:
+                    time.sleep(0.12)
+        return {"error": "Не удалось связаться с M4Speech для очистки журналов. Открой приложение из трея и повтори."}
+
+    def _watch_runtime_shutdown(self) -> None:
+        """Close the WebView cleanly when the tray runtime exits."""
+        failures = 0
+        while True:
+            try:
+                if self._parent({"action": "runtime_status"}).get("closing"):
+                    self.allow_window_close = True
+                    if self.window:
+                        self.window.destroy()
+                    return
+                failures = 0
+            except Exception:
+                # Another WebView request may temporarily own the single
+                # named-pipe instance. Retry rather than abandoning graceful
+                # shutdown on a transient connect failure.
+                failures += 1
+                if failures >= 24:
+                    return
+            time.sleep(0.5)
 
     def get_voices(self, engine: str) -> dict[str, str]:
         if engine == "edge":
@@ -379,15 +410,15 @@ class WindowsSettingsController:
         if self.process and self.process.poll() is None:
             if self._activate_window(self.process.pid):
                 return
-            # Recover a lost native WebView window without restarting the
-            # resident speech/tray runtime.
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=1.0)
-            self.process = None
+            # One-file PyInstaller helpers can take several seconds before
+            # Edge creates its top-level HWND. Never kill a live helper just
+            # because it was not enumerable yet: Windows then reports a
+            # failed _MEI temp-directory cleanup and the user gets a warning.
+            logging.getLogger("m4speech").warning(
+                "Settings helper remains alive but its main window is not discoverable; keeping pid=%s",
+                self.process.pid,
+            )
+            return
         if getattr(sys, "frozen", False): command = [sys.executable, "--settings-webview", self.pipe_name]
         else: command = [sys.executable, str(ROOT / "settings_webview.py"), "--windows", self.pipe_name]
         self.process = subprocess.Popen(command, cwd=str(ROOT), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -408,17 +439,21 @@ class WindowsSettingsController:
         user32.SetForegroundWindow.restype = ctypes.c_bool
         user32.BringWindowToTop.argtypes = [ctypes.c_void_p]
         user32.BringWindowToTop.restype = ctypes.c_bool
-        deadline = time.monotonic() + 1.5
+        user32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        deadline = time.monotonic() + 4.0
         while time.monotonic() < deadline:
             windows: list[int] = []
 
             def collect(hwnd, _):
                 window_pid = ctypes.c_ulong()
                 user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
-                # Include hidden top-level windows so a shortcut or tray
-                # activation restores the existing WebView instead of creating
-                # another application instance.
-                if window_pid.value == process_id:
+                title = ctypes.create_unicode_buffer(256)
+                user32.GetWindowTextW(hwnd, title, len(title))
+                # Only restore the actual settings window. Showing every
+                # HWND owned by Edge/WebView also exposes framework helpers
+                # such as GDI+/BroadcastEvent windows in Alt+Tab.
+                if window_pid.value == process_id and title.value == "M4Speech — Настройки":
                     windows.append(hwnd)
                 return True
 
@@ -434,10 +469,44 @@ class WindowsSettingsController:
         return False
 
     def hide(self) -> None:
-        if self.process and self.process.poll() is None: self.process.terminate()
+        if not self.process or self.process.poll() is not None or os.name != "nt":
+            return
+        user32 = ctypes.windll.user32
+        callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        user32.EnumWindows.argtypes = [callback_type, ctypes.c_void_p]
+        user32.EnumWindows.restype = ctypes.c_bool
+        user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+        user32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+        user32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        user32.PostMessageW.restype = ctypes.c_bool
+
+        def request_close(hwnd, _):
+            window_pid = ctypes.c_ulong()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
+            title = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, title, len(title))
+            if window_pid.value == self.process.pid and title.value == "M4Speech — Настройки":
+                user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE: the helper hides, not exits.
+            return True
+
+        user32.EnumWindows(callback_type(request_close), None)
 
     def close(self) -> None:
-        if not self.updating: self.hide()
+        if self.updating or not self.process or self.process.poll() is not None:
+            return
+        # The WebView helper observes the resident runtime's shutdown flag
+        # and destroys its own window, allowing the one-file bootloader to
+        # release its _MEI directory normally.
+        try:
+            self.process.wait(timeout=8.0)
+        except subprocess.TimeoutExpired:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=1.5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=1.0)
 
 
 def run_settings_webview(pipe_name: str | None = None) -> None:
@@ -453,8 +522,9 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
                     return True
                 # The settings window is only a view onto the resident tray
                 # runtime. Closing must hide the view, never quit the runtime.
-                api.report_settings_window_hidden("close-requested")
                 api.window.hide()
+                threading.Thread(target=api.report_settings_window_hidden,
+                                 args=("close-requested",), daemon=True).start()
                 return False
 
             def on_minimized(*_args) -> None:
@@ -484,6 +554,8 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
             api.window.events.restored += on_restored
             api.window.events.shown += on_shown
             api.window.events.closed += on_closed
+            threading.Thread(target=api._watch_runtime_shutdown,
+                             name="m4speech-settings-lifecycle", daemon=True).start()
             webview.start(debug=False, gui="edgechromium")
         elif sys.platform.startswith("linux"):
             try:
