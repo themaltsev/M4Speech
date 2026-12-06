@@ -550,9 +550,6 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
             def hide_to_tray(*_args) -> bool:
                 if api.allow_window_close:
                     return True
-                # The same close event is used for runtime shutdown. Query the
-                # parent synchronously so helper teardown doesn't depend on a
-                # background polling thread racing the single-instance pipe.
                 # Window-close must not depend on a synchronous IPC round trip.
                 # The resident tray process owns application shutdown and can
                 # terminate this helper explicitly on actual Exit.
