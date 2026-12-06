@@ -214,24 +214,53 @@ class Runtime:
         self.commands.put(("toggle_speech", None))
 
     def _serve_ipc(self) -> None:
+        accept_failures = 0
         while not self.stop_server.is_set():
             try:
                 conn = self.listener.accept()
+            except (OSError, EOFError):
+                if self.stop_server.is_set():
+                    return
+                # Windows named pipes can briefly reject a new client while
+                # Listener recreates its single server instance. Keep the
+                # resident IPC loop alive instead of permanently losing saves,
+                # diagnostics, and tray activation after one transient error.
+                accept_failures += 1
+                if accept_failures == 1 or accept_failures % 50 == 0:
+                    self.log.warning("IPC accept failed (%s); retrying", accept_failures, exc_info=True)
+                time.sleep(0.08)
+                continue
+            accept_failures = 0
+            try:
                 try:
                     command = conn.recv()
+                except (OSError, EOFError):
+                    # A client may disappear between connect/send/recv. This
+                    # is per-connection failure, not a reason to stop listening.
+                    if not self.stop_server.is_set():
+                        self.log.debug("IPC client disconnected before response", exc_info=True)
+                    continue
+                try:
                     if isinstance(command, dict) and isinstance(command.get("m4speech_webview"), dict):
-                        conn.send(self._handle_webview_request(command["m4speech_webview"]))
+                        response = self._handle_webview_request(command["m4speech_webview"])
                     elif isinstance(command, str) and command in {"settings", "background", "quit"}:
                         self.commands.put((command, None))
-                        conn.send("ok")
+                        response = "ok"
                     else:
-                        conn.send("ignored")
-                finally:
+                        response = "ignored"
+                except Exception as exc:
+                    self.log.exception("IPC request failed")
+                    response = {"error": f"{type(exc).__name__}: {exc}"}
+                try:
+                    conn.send(response)
+                except (OSError, EOFError):
+                    if not self.stop_server.is_set():
+                        self.log.debug("IPC client disconnected before response", exc_info=True)
+            finally:
+                try:
                     conn.close()
-            except (OSError, EOFError):
-                if not self.stop_server.is_set():
-                    self.log.exception("IPC listener failed")
-                return
+                except OSError:
+                    pass
 
     def _handle_webview_request(self, request: dict[str, object]) -> dict[str, object]:
         action = str(request.get("action", ""))

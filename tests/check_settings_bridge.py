@@ -3,8 +3,11 @@ import ast
 import logging
 import os
 import tempfile
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 frontend = Path("frontend/app.js").read_text(encoding="utf-8")
@@ -16,7 +19,11 @@ assert 'id="copy-logs"' in Path("frontend/index.html").read_text(encoding="utf-8
 python_api = Path("settings_webview.py").read_text(encoding="utf-8")
 assert "    def clear_logs(self) -> dict[str, Any]:" in python_api
 assert "report_settings_window_hidden" in python_api
-assert 'self._parent({"action": "runtime_status"})' in python_api
+assert 'api._parent({"action": "runtime_status"})' in python_api
+assert "_watch_runtime_shutdown" not in python_api
+assert "_hide_native_settings_window(os.getpid())" in python_api
+assert "self.pipe_lock = threading.Lock()" in python_api
+assert "IPC client disconnected before response" in Path("windows/app.py").read_text(encoding="utf-8")
 assert "self.process.terminate()" not in python_api.split("    def show(self) -> None:", 1)[1].split("    @staticmethod", 1)[0]
 assert 'title.value == "M4Speech — Настройки"' in python_api
 print("Settings WebView API: diagnostics, copy action, and window lifecycle are exposed: OK")
@@ -43,3 +50,68 @@ with tempfile.TemporaryDirectory() as temp_dir:
     assert result["ok"] and result["cleared"] == 3
     assert all(path.stat().st_size == 0 for path in (app_log, legacy_log, tts_log))
 print("Windows clear-logs: all runtime/speech log paths truncate without Win32: OK")
+
+# Simulate the AF_PIPE instance-not-ready race. Only connection establishment
+# is retried; the request is sent once after a successful connection.
+api_class = next(node for node in ast.parse(Path("settings_webview.py").read_text(encoding="utf-8")).body
+                 if isinstance(node, ast.ClassDef) and node.name == "SettingsApi")
+parent_method = next(node for node in api_class.body if isinstance(node, ast.FunctionDef) and node.name == "_parent")
+parent_module = ast.Module(body=[parent_method], type_ignores=[])
+connect_attempts, sent = [], []
+
+class FakeConnection:
+    def __enter__(self): return self
+    def __exit__(self, *_args): return False
+    def send(self, value): sent.append(value)
+    def recv(self): return {"ok": True}
+
+def fake_client(_pipe, family):
+    connect_attempts.append(family)
+    if len(connect_attempts) < 3:
+        raise FileNotFoundError(2, "pipe not ready")
+    return FakeConnection()
+
+parent_scope = {"Any": Any, "Client": fake_client, "time": time}
+exec(compile(ast.fix_missing_locations(parent_module), "settings-parent-check", "exec"), parent_scope)
+fake_api = SimpleNamespace(pipe_name="test-pipe", pipe_lock=threading.Lock())
+assert parent_scope["_parent"](fake_api, {"action": "get_state"}) == {"ok": True}
+assert len(connect_attempts) == 3 and len(sent) == 1
+print("Windows settings IPC: retries transient AF_PIPE connect failure without replaying request: OK")
+
+# A client disappearing must not terminate the resident accept loop.
+serve_method = next(node for node in runtime_class.body if isinstance(node, ast.FunctionDef) and node.name == "_serve_ipc")
+serve_module = ast.Module(body=[serve_method], type_ignores=[])
+exec(compile(ast.fix_missing_locations(serve_module), "runtime-ipc-check", "exec"), {"time": time})
+stop = SimpleNamespace(value=False, is_set=lambda: stop.value)
+received_commands, responses = [], []
+
+class FakeServerConnection:
+    def __init__(self, command=None): self.command, self.closed = command, False
+    def recv(self):
+        if self.command is None: raise EOFError("client disconnected")
+        return self.command
+    def send(self, response): responses.append(response)
+    def close(self): self.closed = True
+
+connections = [FakeServerConnection(), FakeServerConnection("quit")]
+issued_connections = []
+class FakeListener:
+    def accept(self):
+        connection = connections.pop(0)
+        issued_connections.append(connection)
+        return connection
+class FakeCommands:
+    def put(self, command):
+        received_commands.append(command)
+        stop.value = True
+
+fake_runtime = SimpleNamespace(
+    stop_server=stop, listener=FakeListener(), commands=FakeCommands(),
+    log=logging.getLogger("m4speech-ipc-check"),
+)
+serve_scope = {"time": time}
+exec(compile(ast.fix_missing_locations(serve_module), "runtime-ipc-check", "exec"), serve_scope)
+serve_scope["_serve_ipc"](fake_runtime)
+assert received_commands == [("quit", None)] and responses == ["ok"]
+assert len(issued_connections) == 2 and all(connection.closed for connection in issued_connections)
+print("Windows settings IPC: disconnected client no longer kills listener: OK")

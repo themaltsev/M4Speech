@@ -27,6 +27,36 @@ def frontend_path() -> Path:
     return Path(getattr(sys, "_MEIPASS", ROOT)) / "frontend" / "index.html"
 
 
+def _hide_native_settings_window(process_id: int) -> bool:
+    """Hide the settings HWND without turning a close request into process exit."""
+    if os.name != "nt":
+        return False
+    user32 = ctypes.windll.user32
+    callback_type = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    user32.EnumWindows.argtypes = [callback_type, ctypes.c_void_p]
+    user32.EnumWindows.restype = ctypes.c_bool
+    user32.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)]
+    user32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+    user32.GetWindowTextW.restype = ctypes.c_int
+    user32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    user32.ShowWindow.restype = ctypes.c_bool
+    hidden = False
+
+    def hide(hwnd, _):
+        nonlocal hidden
+        window_pid = ctypes.c_ulong()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(window_pid))
+        title = ctypes.create_unicode_buffer(256)
+        user32.GetWindowTextW(hwnd, title, len(title))
+        if window_pid.value == process_id and title.value == "M4Speech — Настройки":
+            user32.ShowWindow(hwnd, 0)  # SW_HIDE; keep the WebView process resident.
+            hidden = True
+        return True
+
+    user32.EnumWindows(callback_type(hide), None)
+    return hidden
+
+
 def _exclude_framework_windows_from_task_switcher() -> int:
     """Hide WebView/.NET helper windows from Alt+Tab without hiding them."""
     if os.name != "nt":
@@ -96,14 +126,40 @@ class SettingsApi:
         self.system, self.pipe_name, self.window = platform.system(), pipe_name, None
         self.update_state: dict[str, Any] = {"percent": 0, "message": "", "done": False, "error": ""}
         self.update_lock = threading.Lock()
+        self.pipe_lock = threading.Lock()
         self.allow_window_close = False
 
     def _parent(self, request: dict[str, Any]) -> dict[str, Any]:
         if not self.pipe_name:
             raise RuntimeError("Не найдено активное приложение M4Speech.")
-        with Client(self.pipe_name, family="AF_PIPE") as connection:
-            connection.send({"m4speech_webview": request})
-            response = connection.recv()
+        # A single AF_PIPE listener serves one connection at a time. Serialize
+        # helper threads and retry only connection establishment; never replay
+        # an operation after sending it, since saves/tests may have side effects.
+        with self.pipe_lock:
+            connection = None
+            for attempt in range(5):
+                try:
+                    connection = Client(self.pipe_name, family="AF_PIPE")
+                    break
+                except OSError as exc:
+                    winerror = getattr(exc, "winerror", None)
+                    if exc.errno not in {2, 11, 16, 32} and winerror not in {2, 231, 233}:
+                        raise
+                    if attempt == 4:
+                        raise RuntimeError(
+                            "Не удалось связаться с M4Speech. Проверь, что приложение запущено в трее, и повтори."
+                        ) from exc
+                    time.sleep(0.08 * (attempt + 1))
+            if connection is None:
+                raise RuntimeError("Не удалось связаться с M4Speech.")
+            with connection:
+                try:
+                    connection.send({"m4speech_webview": request})
+                    response = connection.recv()
+                except (OSError, EOFError) as exc:
+                    raise RuntimeError(
+                        "Связь с M4Speech прервалась. Проверь, что приложение запущено, и повтори."
+                    ) from exc
         if not isinstance(response, dict):
             raise RuntimeError("Приложение вернуло некорректный ответ.")
         if response.get("error"):
@@ -160,41 +216,10 @@ class SettingsApi:
         """Clear the Windows runtime and speech logs shown in diagnostics."""
         if self.system != "Windows" or not self.pipe_name:
             return {"available": False}
-        # A named-pipe connect can race the resident process starting or
-        # shutting down. Clearing is idempotent, so retry this operation and
-        # turn WinError 2 into an actionable message instead of leaking a
-        # Windows exception into the UI.
-        for attempt in range(3):
-            try:
-                return self._parent({"action": "clear_logs"})
-            except OSError as exc:
-                # multiprocessing.connection may surface a missing AF_PIPE as
-                # plain OSError on some Python/Windows combinations.
-                if exc.errno != 2 and getattr(exc, "winerror", None) != 2:
-                    raise
-                if attempt < 2:
-                    time.sleep(0.12)
-        return {"error": "Не удалось связаться с M4Speech для очистки журналов. Открой приложение из трея и повтори."}
-
-    def _watch_runtime_shutdown(self) -> None:
-        """Close the WebView cleanly when the tray runtime exits."""
-        failures = 0
-        while True:
-            try:
-                if self._parent({"action": "runtime_status"}).get("closing"):
-                    self.allow_window_close = True
-                    if self.window:
-                        self.window.destroy()
-                    return
-                failures = 0
-            except Exception:
-                # Another WebView request may temporarily own the single
-                # named-pipe instance. Retry rather than abandoning graceful
-                # shutdown on a transient connect failure.
-                failures += 1
-                if failures >= 24:
-                    return
-            time.sleep(0.5)
+        try:
+            return self._parent({"action": "clear_logs"})
+        except RuntimeError as exc:
+            return {"error": str(exc)}
 
     def get_voices(self, engine: str) -> dict[str, str]:
         if engine == "edge":
@@ -499,11 +524,12 @@ class WindowsSettingsController:
     def close(self) -> None:
         if self.updating or not self.process or self.process.poll() is not None:
             return
-        # The WebView helper observes the resident runtime's shutdown flag
-        # and destroys its own window, allowing the one-file bootloader to
-        # release its _MEI directory normally.
+        # Ask the helper to close its window. Its closing handler distinguishes
+        # runtime shutdown from a user close, so the former exits cleanly while
+        # the latter only hides the window.
+        self.hide()
         try:
-            self.process.wait(timeout=8.0)
+            self.process.wait(timeout=12.0)
         except subprocess.TimeoutExpired:
             self.process.terminate()
             try:
@@ -524,13 +550,25 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
             def hide_to_tray(*_args) -> bool:
                 if api.allow_window_close:
                     return True
+                # The same close event is used for runtime shutdown. Query the
+                # parent synchronously so helper teardown doesn't depend on a
+                # background polling thread racing the single-instance pipe.
+                try:
+                    if api._parent({"action": "runtime_status"}).get("closing"):
+                        api.allow_window_close = True
+                        return True
+                except Exception:
+                    # The resident runtime is gone; don't strand an orphaned
+                    # hidden one-file helper with no tray process to reopen it.
+                    api.allow_window_close = True
+                    return True
                 # The settings window is only a view onto the resident tray
                 # runtime. Closing must hide the view, never quit the runtime.
                 try:
-                    api.window.hide()
+                    if not _hide_native_settings_window(os.getpid()):
+                        api.window.hide()
                 except Exception:
-                    # The resident runtime still owns the tray; if native
-                    # hide is unavailable, close only this settings helper.
+                    # Preserve the resident runtime if the native hide fails.
                     return True
                 threading.Thread(target=api.report_settings_window_hidden,
                                  args=("close-requested",), daemon=True).start()
@@ -563,8 +601,6 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
             api.window.events.restored += on_restored
             api.window.events.shown += on_shown
             api.window.events.closed += on_closed
-            threading.Thread(target=api._watch_runtime_shutdown,
-                             name="m4speech-settings-lifecycle", daemon=True).start()
             webview.start(debug=False, gui="edgechromium")
         elif sys.platform.startswith("linux"):
             try:
