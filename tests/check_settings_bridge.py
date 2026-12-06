@@ -20,7 +20,7 @@ assert 'id="copy-logs"' in Path("frontend/index.html").read_text(encoding="utf-8
 assert 'id="playback-cue-volume"' in settings_html
 assert 'id="playback-cue-volume-row"' in settings_html
 assert 'id="voice-test-orb-image"' in settings_html
-assert 'voiceImage.onload' in frontend and 'classList.add("native-orb-preview")' in frontend
+assert 'await decoded.decode()' in frontend and 'classList.add("native-orb-preview")' in frontend
 assert "playback_cue_volume: state.playbackCueVolume" in frontend
 assert "playSaveCue();" in frontend
 python_api = Path("settings_webview.py").read_text(encoding="utf-8")

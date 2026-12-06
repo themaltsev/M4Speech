@@ -300,17 +300,16 @@
         try {
           const preview = await callApi("get_orb_preview", getAccent(), $("#idle-orb-color").value || "#32B8C7");
           if (preview?.data_url) {
-            const voiceImage = $("#voice-test-orb-image");
-            voiceImage.onload = () => {
-              $("#voice-test-orb").classList.add("native-orb-preview");
-              $(".tray-indicator-preview").classList.add("native-orb-preview");
-            };
-            voiceImage.onerror = () => {
-              $("#voice-test-orb").classList.remove("native-orb-preview");
-              $(".tray-indicator-preview").classList.remove("native-orb-preview");
-            };
-            voiceImage.src = preview.data_url;
+            // Decode off-DOM first. Replacing the live image on every poll can
+            // briefly clear it in WebView2 (the renderer produces a fresh PNG
+            // each frame), making both orb slots appear empty/flicker.
+            const decoded = new Image();
+            decoded.src = preview.data_url;
+            await decoded.decode();
+            $("#voice-test-orb-image").src = preview.data_url;
             $("#tray-orb-image").src = preview.data_url;
+            $("#voice-test-orb").classList.add("native-orb-preview");
+            $(".tray-indicator-preview").classList.add("native-orb-preview");
           }
         } catch {
           $("#voice-test-orb").classList.remove("native-orb-preview");
