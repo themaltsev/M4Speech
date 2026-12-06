@@ -1,9 +1,8 @@
-# Windows global hotkeys, system tray and UI Automation selection support.
+# Windows global hotkeys, system tray and native clipboard selection support.
 keyboard==0.13.5
 pystray==0.19.5
 Pillow
 pygame
-pywinauto==0.6.9
 pywin32==312
 SoundCard==0.4.6
 

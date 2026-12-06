@@ -208,37 +208,14 @@ def restore_clipboard(snapshot: list[tuple[int, str, object]], expected_sequence
     return True
 
 
-def _uia_selection() -> str:
-    """Read the focused control's selected TextPattern range, without clipboard."""
-    try:
-        from pywinauto import Desktop
-        desktop = Desktop(backend="uia")
-        for window in desktop.windows():
-            try:
-                if not window.is_active():
-                    continue
-                focused = window.get_focus()
-                pattern = getattr(focused, "iface_text", None)
-                if pattern is None:
-                    continue
-                ranges = pattern.GetSelection()
-                parts = [item.GetText(-1) for item in ranges]
-                text = "\n".join(part for part in parts if part).strip()
-                if text:
-                    return text
-            except Exception:
-                continue
-        return ""
-    except Exception as exc:
-        log.debug("UIA selection unavailable (%s)", type(exc).__name__)
-        return ""
-
-
 def selected_text(hotkey_manager=None, force_clipboard: bool = False) -> str:
-    if not force_clipboard:
-        text = _uia_selection()
-        if text:
-            return text
+    """Read selected text through the native clipboard, then restore its contents.
+
+    UI Automation selection queries raised fatal COM exceptions on the keyboard
+    worker (RPC_E_CANTCALLOUT_ININPUTSYNCCALL). The clipboard path below is the
+    supported selection path and preserves the user's clipboard formats.
+    ``force_clipboard`` remains accepted for compatibility with existing callers.
+    """
     original = snapshot_clipboard()
     before = sequence_number()
     copied_sequence = before
