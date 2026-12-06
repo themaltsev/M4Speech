@@ -43,6 +43,7 @@ class TrayActivityOverlay:
         self._last_rect_at = 0.0
         self._last_anchor_source = None
         self._last_anchor_failure_at = 0.0
+        self._last_anchor_search_log_at = 0.0
         self._last_offscreen_warning_at = 0.0
         self._last_window_warning_at = 0.0
         self.log = logging.getLogger("m4speech")
@@ -178,9 +179,9 @@ class TrayActivityOverlay:
         return hwnd
 
     def _install_foreground_hook(self) -> None:
-        """Use Tk's periodic placement timer; avoid native callbacks into Python."""
+        """Use fast Tk-thread tracking; never call Python from a native foreground hook."""
         self.log.info(
-            "Activity orb foreground tracking mode=periodic interval_ms=1200; WinEvent hook disabled for diagnostics"
+            "Activity orb foreground tracking mode=periodic interval_ms=250; WinEvent hook disabled"
         )
 
     def _remember_anchor(self, rect, now):
@@ -249,14 +250,16 @@ class TrayActivityOverlay:
         """Find the native notification area without COM or UI Automation."""
         now = time.monotonic()
         screen_bounds = self._virtual_screen_bounds()
-        if (self._last_rect is not None and now - self._last_rect_at < 5.0
+        if (self._last_rect is not None and now - self._last_rect_at < 1.0
                 and self._rect_visible_on_screen(self._last_rect, screen_bounds)):
             return self._last_rect
         if self._last_rect is not None and not self._rect_visible_on_screen(self._last_rect, screen_bounds):
             self._warn_offscreen_anchor(self._last_rect, screen_bounds)
             self._last_rect = None
         search_started = time.monotonic()
-        self.log.info("Activity orb anchor search started screen=%s", screen_bounds)
+        if now - self._last_anchor_search_log_at >= 5.0:
+            self._last_anchor_search_log_at = now
+            self.log.info("Activity orb anchor search started screen=%s", screen_bounds)
         # Never invoke UI Automation/COM from the Tk message loop.
         # Native geometry is sufficient and avoids RPC_E_CANTCALLOUT_ININPUTSYNCCALL.
         try:
@@ -692,10 +695,12 @@ class TrayActivityOverlay:
     def _schedule_tracking(self) -> None:
         if self._timer is None:
             try:
-                self._timer = self.root.after(1200, self._reposition_if_visible)
+                # Reassert TOPMOST/placement quickly after Shell or another
+                # foreground window changes z-order; this stays on Tk's thread.
+                self._timer = self.root.after(250, self._reposition_if_visible)
                 if not self._tracking_started:
                     self._tracking_started = True
-                    self.log.info("Activity orb tracking started interval_ms=1200")
+                    self.log.info("Activity orb tracking started interval_ms=250")
             except Exception:
                 self._log_exception_throttled("tracking-schedule", "Activity orb tracking timer could not be scheduled")
 

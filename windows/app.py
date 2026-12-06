@@ -816,7 +816,14 @@ class Runtime:
                         self._flash_cancel()
                 elif command == "notify_empty":
                     if self.icon:
-                        self.icon.notify("Сначала выдели текст", "M4Speech")
+                        self.log.info("Native notification requested: selection is empty")
+                        try:
+                            self.icon.notify(
+                                "Выдели текст и снова нажми Ctrl+Space",
+                                "Текст не выделен",
+                            )
+                        except Exception:
+                            self.log.exception("Native empty-selection notification failed")
                 elif command == "notify_error":
                     if self.icon:
                         self.icon.notify("Не удалось начать озвучивание. Проверь журнал.", "M4Speech")
