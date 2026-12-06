@@ -781,6 +781,21 @@ class TrayActivityOverlay:
                 self.window.withdraw()
         self._schedule_tracking()
 
+    def ensure_visible(self) -> None:
+        """Keep the resident orb visible even when no animation frame changes."""
+        if not self.visible:
+            return
+        try:
+            import win32gui
+            hwnd = self._resolve_native_hwnd()
+            if self.window.state() != "normal" or not win32gui.IsWindowVisible(hwnd):
+                if not self._place() and self._screen_rect is not None:
+                    self._restore_last_position("native overlay hidden")
+        except Exception:
+            self._log_exception_throttled(
+                "ensure-visible", "Activity orb visibility check failed",
+            )
+
     def _schedule_tracking(self) -> None:
         if self._timer is None:
             try:
