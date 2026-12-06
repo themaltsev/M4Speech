@@ -280,8 +280,6 @@
       setToggle("#check-updates-on-startup", values.CHECK_UPDATES_ON_STARTUP === "true");
       await loadVoices();
       if (state.platform === "Windows") {
-        $("#voice-test-orb").classList.add("native-orb-preview");
-        $(".tray-indicator-preview").classList.add("native-orb-preview");
         if (!state.orbPreviewPolling) { state.orbPreviewPolling = true; void watchOrbPreview(); }
       }
       state.dirty = false;
@@ -302,10 +300,22 @@
         try {
           const preview = await callApi("get_orb_preview", getAccent(), $("#idle-orb-color").value || "#32B8C7");
           if (preview?.data_url) {
-            $("#voice-test-orb-image").src = preview.data_url;
+            const voiceImage = $("#voice-test-orb-image");
+            voiceImage.onload = () => {
+              $("#voice-test-orb").classList.add("native-orb-preview");
+              $(".tray-indicator-preview").classList.add("native-orb-preview");
+            };
+            voiceImage.onerror = () => {
+              $("#voice-test-orb").classList.remove("native-orb-preview");
+              $(".tray-indicator-preview").classList.remove("native-orb-preview");
+            };
+            voiceImage.src = preview.data_url;
             $("#tray-orb-image").src = preview.data_url;
           }
-        } catch { /* The live tray orb remains independent if the settings bridge is unavailable. */ }
+        } catch {
+          $("#voice-test-orb").classList.remove("native-orb-preview");
+          $(".tray-indicator-preview").classList.remove("native-orb-preview");
+        }
       }
       await new Promise(resolve => setTimeout(resolve, 120));
     }
