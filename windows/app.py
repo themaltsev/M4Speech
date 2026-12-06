@@ -929,6 +929,11 @@ class Runtime:
                int(time.monotonic() * (16 if motion_active else 6)) if not cancelled else 0,
                accent_color, idle_color)
         if key == self.activity_key:
+            # Even without a new animation frame, Windows may have hidden
+            # the native overlay HWND during settings minimize/close.
+            # Keep its visibility independent of the settings WebView.
+            if self.activity_overlay:
+                self.activity_overlay.ensure_visible()
             return
         self.activity_key = key
         if cancelled:
