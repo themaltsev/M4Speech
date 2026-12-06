@@ -12,14 +12,6 @@ from ctypes import wintypes
 from PIL import ImageTk
 
 
-_ARROW_NAMES = (
-    "show hidden icons",
-    "показать скрытые значки",
-    "hidden icons",
-    "скрытые значки",
-)
-
-
 class TrayActivityOverlay:
     """A compact non-activating window, anchored beside the tray chevron/area."""
 
@@ -316,11 +308,7 @@ class TrayActivityOverlay:
                              tuple(rect[:4]), bounds)
 
     def _chevron_rect(self):
-        """Find the overflow button, falling back to the native tray area.
-
-        UI Automation names differ between Windows builds and languages; if the
-        arrow is hidden or UIA is unavailable, the orb must still stay visible.
-        """
+        """Find the native notification area without COM or UI Automation."""
         now = time.monotonic()
         screen_bounds = self._virtual_screen_bounds()
         if (self._last_rect is not None and now - self._last_rect_at < 5.0
@@ -331,39 +319,8 @@ class TrayActivityOverlay:
             self._last_rect = None
         search_started = time.monotonic()
         self.log.info("Activity orb anchor search started screen=%s", screen_bounds)
-        uia_result = "no named chevron"
-        try:
-            from pywinauto import Desktop
-
-            desktop = Desktop(backend="uia")
-            for class_name in ("Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
-                for taskbar in desktop.windows(class_name=class_name):
-                    try:
-                        taskbar_rect = taskbar.rectangle()
-                        horizontal = taskbar_rect.width() >= taskbar_rect.height()
-                    except Exception:
-                        horizontal = True
-                    for control in taskbar.descendants():
-                        try:
-                            name = (control.window_text() or "").strip().casefold()
-                        except Exception:
-                            continue
-                        if any(candidate in name for candidate in _ARROW_NAMES):
-                            rect = control.rectangle()
-                            candidate = (rect.left, rect.top, rect.right, rect.bottom,
-                                         horizontal, "uia-chevron")
-                            if self._rect_visible_on_screen(candidate, screen_bounds):
-                                self.log.info("Activity orb UIA anchor search completed in %.0f ms",
-                                              (time.monotonic() - search_started) * 1000)
-                                return self._remember_anchor(candidate, now)
-                            self._warn_offscreen_anchor(candidate, screen_bounds)
-                            uia_result = "named chevron outside screen"
-        except Exception:
-            uia_result = "UIA exception"
-            self._log_exception_throttled("uia-anchor", "Activity orb UIA anchor lookup failed")
-
-        # Use native screen coordinates when UIA cannot identify the localized
-        # chevron (common on recent Windows builds and when the arrow is hidden).
+        # Never invoke UI Automation/COM from the Tk message loop.
+        # Native geometry is sufficient and avoids RPC_E_CANTCALLOUT_ININPUTSYNCCALL.
         try:
             import win32gui
 
@@ -388,8 +345,7 @@ class TrayActivityOverlay:
                     rect = win32gui.GetWindowRect(tray)
                     candidate = (*rect, horizontal, "win32-tray-area")
                     if self._rect_visible_on_screen(candidate, screen_bounds):
-                        self.log.info("Activity orb Win32 tray anchor found after UIA=%s in %.0f ms",
-                                      uia_result, (time.monotonic() - search_started) * 1000)
+                        self.log.info("Activity orb Win32 tray anchor found in %.0f ms", (time.monotonic() - search_started) * 1000)
                         return self._remember_anchor(candidate, now)
                     self._warn_offscreen_anchor(candidate, screen_bounds)
                 if taskbar_rect[2] > taskbar_rect[0] and taskbar_rect[3] > taskbar_rect[1]:
@@ -404,14 +360,13 @@ class TrayActivityOverlay:
                         fallback = (taskbar_rect[0], taskbar_rect[3] - 40,
                                     taskbar_rect[2], taskbar_rect[3], horizontal,
                                     "win32-taskbar-edge")
-                    self.log.info("Activity orb Win32 taskbar-edge fallback selected after UIA=%s",
-                                  uia_result)
+                    self.log.info("Activity orb Win32 taskbar-edge fallback selected")
                     return self._remember_anchor(fallback, now)
         except Exception:
             self._log_exception_throttled("win32-anchor", "Activity orb Win32 taskbar anchor lookup failed")
         self._log_warning_throttled(
-            "no-anchor", "Activity orb anchor search found nothing (UIA=%s screen=%s)",
-            uia_result, screen_bounds,
+            "no-anchor", "Activity orb anchor search found nothing (screen=%s)",
+            screen_bounds,
         )
         return None
 
