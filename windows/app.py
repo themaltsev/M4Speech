@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import faulthandler
 import ctypes
 import getpass
 import hashlib
@@ -41,12 +42,14 @@ def _logger(speech) -> logging.Logger:
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         handler = logging.FileHandler(log_path, encoding="utf-8")
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s pid=%(process)d thread=%(threadName)s %(message)s"))
         log.addHandler(handler)
     except OSError:
         fallback = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "M4SPEECH" / "m4speech.log"
         fallback.parent.mkdir(parents=True, exist_ok=True)
-        log.addHandler(logging.FileHandler(fallback, encoding="utf-8"))
+        handler = logging.FileHandler(fallback, encoding="utf-8")
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s pid=%(process)d thread=%(threadName)s %(message)s"))
+        log.addHandler(handler)
     return log
 
 
@@ -113,6 +116,9 @@ class Runtime:
         self.commands: queue.Queue[tuple[str, object]] = queue.Queue()
         self.listener = Listener(pipe_name, family="AF_PIPE")
         self.stop_server = threading.Event()
+        self.diagnostic_stop = threading.Event()
+        self.last_dispatch_at = time.monotonic()
+        self.last_refresh_at = time.monotonic()
         self.root = None
         self.window = None
         self.icon = None
@@ -214,6 +220,7 @@ class Runtime:
         self.commands.put(("toggle_speech", None))
 
     def _serve_ipc(self) -> None:
+        self.log.info("IPC server loop starting")
         accept_failures = 0
         while not self.stop_server.is_set():
             try:
@@ -231,9 +238,12 @@ class Runtime:
                 time.sleep(0.08)
                 continue
             accept_failures = 0
+            self.log.info("IPC client connected")
             try:
                 try:
                     command = conn.recv()
+                    action = command.get("m4speech_webview") if isinstance(command, dict) else None
+                    self.log.info("IPC request received action=%s", str(action.get("action", "unknown"))[:64] if isinstance(action, dict) else command if isinstance(command, str) and command in {"settings", "background", "quit"} else "unknown")
                 except (OSError, EOFError):
                     # A client may disappear between connect/send/recv. This
                     # is per-connection failure, not a reason to stop listening.
@@ -253,6 +263,7 @@ class Runtime:
                     response = {"error": f"{type(exc).__name__}: {exc}"}
                 try:
                     conn.send(response)
+                    self.log.info("IPC response sent")
                 except (OSError, EOFError):
                     if not self.stop_server.is_set():
                         self.log.debug("IPC client disconnected before response", exc_info=True)
@@ -261,6 +272,7 @@ class Runtime:
                     conn.close()
                 except OSError:
                     pass
+                self.log.info("IPC client closed")
 
     def _handle_webview_request(self, request: dict[str, object]) -> dict[str, object]:
         action = str(request.get("action", ""))
@@ -476,7 +488,10 @@ class Runtime:
     def _tray_loop(self) -> None:
         self.log.info("System tray loop starting")
         try:
-            self.icon.run()
+            def ready(icon):
+                icon.visible = True
+                self.log.info("System tray ready visible=%s", icon.visible)
+            self.icon.run(setup=ready)
             self.log.info("System tray loop exited normally")
         except Exception:
             self.log.exception("System tray failed")
@@ -778,6 +793,7 @@ class Runtime:
         threading.Thread(target=read_and_speak, name="m4speech-selection", daemon=True).start()
 
     def _dispatch(self) -> None:
+        self.last_dispatch_at = time.monotonic()
         try:
             while True:
                 command, payload = self.commands.get_nowait()
@@ -929,6 +945,11 @@ class Runtime:
                int(time.monotonic() * (16 if motion_active else 6)) if not cancelled else 0,
                accent_color, idle_color)
         if key == self.activity_key:
+            # Even without a new animation frame, Windows may have hidden
+            # the native overlay HWND during settings minimize/close.
+            # Keep its visibility independent of the settings WebView.
+            if self.activity_overlay:
+                self.activity_overlay.ensure_visible()
             return
         self.activity_key = key
         if cancelled:
@@ -962,6 +983,7 @@ class Runtime:
             self.log.exception("Activity orb render request failed mode=%s", mode)
 
     def _refresh_tray(self) -> None:
+        self.last_refresh_at = time.monotonic()
         try:
             self._update_activity()
         except Exception:
@@ -969,10 +991,17 @@ class Runtime:
         if not self.closing:
             self.root.after(60, self._refresh_tray)
 
+    def _diagnostic_heartbeat(self) -> None:
+        while not self.diagnostic_stop.wait(5):
+            now = time.monotonic()
+            threads = {thread.name for thread in threading.enumerate() if thread.is_alive()}
+            self.log.info("Runtime heartbeat closing=%s dispatch_age=%.2fs refresh_age=%.2fs tray_thread=%s ipc_thread=%s tray_visible=%s", self.closing, now - self.last_dispatch_at, now - self.last_refresh_at, "m4speech-tray" in threads, "m4speech-ipc" in threads, getattr(self.icon, "visible", None))
+
     def close(self, reason: str = "runtime request") -> None:
         self.log.info("M4Speech runtime shutdown requested reason=%s", reason)
         self.closing = True
         self.output_monitor_stop.set()
+        self.diagnostic_stop.set()
         try:
             if self.window:
                 self.window.close()
@@ -1025,12 +1054,15 @@ class Runtime:
             name="m4speech-wasapi-output-meter", daemon=True,
         ).start()
         threading.Thread(target=self._serve_ipc, name="m4speech-ipc", daemon=True).start()
+        threading.Thread(target=self._diagnostic_heartbeat, name="m4speech-diagnostics", daemon=True).start()
         self.root.after(60, self._dispatch)
         self.root.after(60, self._refresh_tray)
         if not self.hidden:
             self.show()
         try:
+            self.log.info("Tk mainloop entering")
             self.root.mainloop()
+            self.log.info("Tk mainloop returned closing=%s", self.closing)
         except Exception as exc:
             _show_error(self.log, exc)
             self.close(reason="runtime exception")
@@ -1042,6 +1074,18 @@ def run_application(speech, background: bool = False, settings: bool = False) ->
     from settings_gui import migrate_autostart_shortcut
     migrate_autostart_shortcut()
     log = _logger(speech)
+    def thread_error(args):
+        log.error("Unhandled thread exception", exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+    threading.excepthook = thread_error
+    try:
+        crash_path = Path(next(h.baseFilename for h in log.handlers if isinstance(h, logging.FileHandler))).with_name("m4speech-crash.log")
+        crash_stream = crash_path.open("a", encoding="utf-8")
+        faulthandler.enable(file=crash_stream, all_threads=True)
+        # Keep the stream alive for the lifetime of the interpreter.
+        log._crash_stream = crash_stream
+    except Exception:
+        log.exception("Crash diagnostics initialization failed")
+    log.info("Application entry frozen=%s parent_pid=%s", getattr(sys, "frozen", False), os.getppid())
     key = _profile_key()
     mutex_name = f"Local\\M4Speech-{key}"
     pipe_name = rf"\\.\pipe\M4Speech-{key}"
@@ -1055,7 +1099,8 @@ def run_application(speech, background: bool = False, settings: bool = False) ->
         kernel32.CloseHandle(handle)
         # A second launch (including a tray/background shortcut) should reuse
         # the resident runtime and bring its settings GUI forward, never replace it.
-        request_existing("settings", pipe_name)
+        accepted = request_existing("settings", pipe_name)
+        log.info("Existing runtime activation accepted=%s", accepted)
         return 0
     try:
         runtime = Runtime(speech, initially_hidden=background and not settings,

@@ -19,10 +19,11 @@ assert 'id="copy-logs"' in Path("frontend/index.html").read_text(encoding="utf-8
 python_api = Path("settings_webview.py").read_text(encoding="utf-8")
 assert "    def clear_logs(self) -> dict[str, Any]:" in python_api
 assert "report_settings_window_hidden" in python_api
-assert 'api._parent({"action": "runtime_status"})' in python_api
+assert 'api._parent({"action": "runtime_status"})' not in python_api
 assert "_watch_runtime_shutdown" not in python_api
 assert "_hide_native_settings_window(os.getpid())" in python_api
 assert "self.pipe_lock = threading.Lock()" in python_api
+assert "Window-close must not depend on a synchronous IPC round trip." in python_api
 assert "IPC client disconnected before response" in Path("windows/app.py").read_text(encoding="utf-8")
 assert "self.process.terminate()" not in python_api.split("    def show(self) -> None:", 1)[1].split("    @staticmethod", 1)[0]
 assert 'title.value == "M4Speech — Настройки"' in python_api

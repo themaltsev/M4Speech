@@ -550,33 +550,26 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
             def hide_to_tray(*_args) -> bool:
                 if api.allow_window_close:
                     return True
-                # The same close event is used for runtime shutdown. Query the
-                # parent synchronously so helper teardown doesn't depend on a
-                # background polling thread racing the single-instance pipe.
-                try:
-                    if api._parent({"action": "runtime_status"}).get("closing"):
-                        api.allow_window_close = True
-                        return True
-                except Exception:
-                    # The resident runtime is gone; don't strand an orphaned
-                    # hidden one-file helper with no tray process to reopen it.
-                    api.allow_window_close = True
-                    return True
+                # Window-close must not depend on a synchronous IPC round trip.
+                # The resident tray process owns application shutdown and can
+                # terminate this helper explicitly on actual Exit.
                 # The settings window is only a view onto the resident tray
                 # runtime. Closing must hide the view, never quit the runtime.
                 try:
                     if not _hide_native_settings_window(os.getpid()):
                         api.window.hide()
                 except Exception:
-                    # Preserve the resident runtime if the native hide fails.
-                    return True
+                    # A WebView failure must not turn a user close into Exit.
+                    logging.getLogger("m4speech").exception("Could not hide settings window")
+                    return False
                 threading.Thread(target=api.report_settings_window_hidden,
                                  args=("close-requested",), daemon=True).start()
                 return False
 
             def on_minimized(*_args) -> None:
                 # Match M4Dash: keep normal minimization and the taskbar button.
-                api.report_settings_window_hidden("minimized")
+                threading.Thread(target=api.report_settings_window_hidden,
+                                 args=("minimized",), daemon=True).start()
 
             def on_restored(*_args) -> None:
                 api.report_settings_window_hidden("restored")
