@@ -132,6 +132,8 @@ class Runtime:
         self.activity_filament_level = 0.0
         self.activity_scale_level = 0.0
         self.activity_animation_time = 0.0
+        self.activity_ribbon_angles = [31.0, 123.0, 236.0, 308.0, 98.0]
+        self.activity_ribbon_speed = 16.0
         self.last_activity_mode = None
         self.last_orb_meter_log_at = 0.0
         self.stop_lock = threading.Lock()
@@ -851,6 +853,16 @@ class Runtime:
         motion_active = playing or finishing
         animation_rate = (1.0 + drive * 0.65) if motion_active else 0.24
         self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * animation_rate
+        # Port cPush's shared audio-reactive angular velocity and five
+        # independent ribbon speed factors to the continuously rendered tray orb.
+        target_speed = 16.0 + drive * 190.0 / 1.4
+        speed_response = 1.4 if target_speed > self.activity_ribbon_speed else 0.45
+        self.activity_ribbon_speed += (target_speed - self.activity_ribbon_speed) * (
+            1.0 - math.exp(-speed_response * amplitude_delta)
+        )
+        ribbon_speed_factors = (0.97, 1.03, 1.01, 0.99, 1.02)
+        for index, factor in enumerate(ribbon_speed_factors):
+            self.activity_ribbon_angles[index] += self.activity_ribbon_speed * factor * amplitude_delta
         started = self.selection_started_at or self.hotkey_pressed_at
         if not started and pid:
             try:
@@ -914,7 +926,8 @@ class Runtime:
                                filament_level if (playing or finishing) and not cancelled else 0.0,
                                self.activity_animation_time, scale_level,
                                accent=accent_color, idle_color=idle_color,
-                               show_timer=preparing and not playing), visible
+                               show_timer=preparing and not playing,
+                               ribbon_angles=self.activity_ribbon_angles), visible
             )
         except Exception:
             self.log.exception("Activity orb render request failed mode=%s", mode)

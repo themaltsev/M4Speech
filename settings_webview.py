@@ -167,7 +167,11 @@ class SettingsApi:
         for attempt in range(3):
             try:
                 return self._parent({"action": "clear_logs"})
-            except FileNotFoundError:
+            except OSError as exc:
+                # multiprocessing.connection may surface a missing AF_PIPE as
+                # plain OSError on some Python/Windows combinations.
+                if exc.errno != 2 and getattr(exc, "winerror", None) != 2:
+                    raise
                 if attempt < 2:
                     time.sleep(0.12)
         return {"error": "Не удалось связаться с M4Speech для очистки журналов. Открой приложение из трея и повтори."}
@@ -522,7 +526,12 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
                     return True
                 # The settings window is only a view onto the resident tray
                 # runtime. Closing must hide the view, never quit the runtime.
-                api.window.hide()
+                try:
+                    api.window.hide()
+                except Exception:
+                    # The resident runtime still owns the tray; if native
+                    # hide is unavailable, close only this settings helper.
+                    return True
                 threading.Thread(target=api.report_settings_window_hidden,
                                  args=("close-requested",), daemon=True).start()
                 return False

@@ -94,7 +94,8 @@ def _membrane_color(color: tuple[int, int, int], layer: int) -> tuple[int, int, 
 def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False,
                    amplitude: float = 0.0, animation_time: float = 0.0,
                   scale_level: float | None = None, accent: str | None = None,
-                  idle_color: str | None = None, show_timer: bool = True) -> Image.Image:
+                  idle_color: str | None = None, show_timer: bool = True,
+                  ribbon_angles: tuple[float, ...] | list[float] | None = None) -> Image.Image:
     """Render a glassy, audio-reactive five-membrane orb inspired by M4Proxy."""
     factor = 3
     size = 48 * factor
@@ -138,7 +139,11 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     angle_offsets = (0.54, 2.15, 4.12, 5.38, 1.72)
     for layer in range(5):
         phase = layer * 1.37
-        turn = angle_offsets[layer] + animation_time * (0.17 + drive * 0.12)
+        # Match cPush's independently integrated ribbon angles (degrees/sec),
+        # falling back to an equivalent deterministic idle animation for
+        # callers that don't supply a live audio-driven angle.
+        turn = (math.radians(ribbon_angles[layer]) if ribbon_angles and layer < len(ribbon_angles)
+                else angle_offsets[layer] + animation_time * (0.17 + drive * 0.12))
         tilt = tilt_base[layer] + math.sin(animation_time * 0.43 + phase) * 0.22
         sway = sway_base[layer] + math.sin(animation_time * 0.31 + phase) * 0.20
         roll = roll_base[layer] + math.sin(animation_time * 0.23 + phase) * 0.12
@@ -162,16 +167,16 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
             py = (tx * sr + ty * cr) * radius * perspective
             return center + px * factor, center + py * factor, depth
 
-        # 16 bands by 12 samples keep the cPush sheet smooth after the
+        # Match cPush's 32 bands by 24 samples after
         # supersampled 56px taskbar icon is downscaled, at a low repaint cost.
-        for strip in range(16):
-            y0, y1 = -1.0 + strip / 8.0, -1.0 + (strip + 1) / 8.0
+        for strip in range(32):
+            y0, y1 = -1.0 + strip / 16.0, -1.0 + (strip + 1) / 16.0
             points: list[tuple[float, float]] = []
             depth_total = 0.0
             for y, direction in ((y0, 1.0), (y1, -1.0)):
                 half_width = math.sqrt(max(0.0, 1.0 - y * y))
-                for step in range(13):
-                    x = half_width * (-1.0 + step / 6.0) * direction
+                for step in range(25):
+                    x = half_width * (-1.0 + step / 12.0) * direction
                     px, py, depth = project(x, y)
                     points.append((px, py))
                     depth_total += depth
