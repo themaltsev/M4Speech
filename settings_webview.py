@@ -6,6 +6,7 @@ import atexit
 import base64
 import ctypes
 import io
+import json
 import logging
 import os
 import platform
@@ -33,19 +34,31 @@ _linux_glib = None
 _linux_window = None
 _linux_activation_pending = False
 _linux_activation_time = 0
+_linux_activation_id = ""
 
 
-def _reactivate_linux_settings(activation_time: int = 0) -> None:
-    global _linux_activation_pending, _linux_activation_time
+def _reactivate_linux_settings(activation_time: int = 0, activation_id: str = "") -> None:
+    global _linux_activation_pending, _linux_activation_time, _linux_activation_id
     if _linux_glib is None or _linux_window is None:
         _linux_activation_pending = True
         _linux_activation_time = activation_time
+        _linux_activation_id = activation_id
         return
     def show_window() -> bool:
         try:
             native = _linux_window.native
             if native is None:
                 return True
+            if activation_id:
+                # On Wayland, a recent input timestamp alone cannot activate
+                # another client's surface. Transfer the token made by the
+                # tray's actual menu click before asking GTK to present it.
+                try:
+                    native.set_startup_id(activation_id)
+                except Exception:
+                    logging.getLogger("m4speech").warning(
+                        "GTK could not apply the window activation token", exc_info=True
+                    )
             if not native.get_visible():
                 native.show_all()
             if native.get_iconified():
@@ -68,21 +81,28 @@ def _serve_linux_activation(server: socket.socket) -> None:
             return
         with connection:
             try:
-                payload = connection.recv(32).decode("ascii", errors="ignore").strip()
-                activation_time = max(0, int(payload or "0"))
+                payload = connection.recv(4096).decode("utf-8", errors="ignore").strip()
+                try:
+                    message = json.loads(payload)
+                    activation_time = max(0, int(message.get("time", 0)))
+                    activation_id = str(message.get("startup_id", ""))[:2048]
+                except (AttributeError, TypeError, ValueError, json.JSONDecodeError):
+                    activation_time, activation_id = max(0, int(payload or "0")), ""
             except (OSError, ValueError):
                 activation_time = 0
-        _reactivate_linux_settings(activation_time)
+                activation_id = ""
+        _reactivate_linux_settings(activation_time, activation_id)
 
 
-def _request_linux_activation(path: Path, activation_time: int) -> bool:
+def _request_linux_activation(path: Path, activation_time: int, activation_id: str = "") -> bool:
     deadline = time.monotonic() + 2.0
     while time.monotonic() < deadline:
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                 client.settimeout(0.25)
                 client.connect(str(path))
-                client.sendall(str(max(0, activation_time)).encode("ascii"))
+                payload = json.dumps({"time": max(0, activation_time), "startup_id": activation_id})
+                client.sendall(payload.encode("utf-8"))
             return True
         except OSError:
             time.sleep(0.05)
@@ -109,7 +129,8 @@ def _acquire_linux_settings_instance() -> bool:
             activation_time = int(os.environ.get("M4SPEECH_ACTIVATION_TIME", "0"))
         except ValueError:
             activation_time = 0
-        _request_linux_activation(activation_path, activation_time)
+        activation_id = os.environ.get("M4SPEECH_ACTIVATION_ID", "")[:2048]
+        _request_linux_activation(activation_path, activation_time, activation_id)
         return False
     handle.seek(0)
     handle.truncate()
@@ -782,8 +803,10 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
             if _linux_activation_pending:
                 _linux_activation_pending = False
                 activation_time = _linux_activation_time
+                activation_id = _linux_activation_id
                 _linux_activation_time = 0
-                _reactivate_linux_settings(activation_time)
+                _linux_activation_id = ""
+                _reactivate_linux_settings(activation_time, activation_id)
         if os.name == "nt":
             def hide_to_tray(*_args) -> bool:
                 if api.allow_window_close:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import signal
@@ -13,8 +14,9 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
 gi.require_version("AyatanaAppIndicator3", "0.1")
-from gi.repository import AyatanaAppIndicator3, GLib, Gtk
+from gi.repository import AyatanaAppIndicator3, Gdk, GLib, Gtk
 
 from .config import Config
 from .controller import stop_speech
@@ -54,9 +56,25 @@ def open_gui(*_args: object) -> None:
     interpreter = str(venv_python) if venv_python.is_file() else sys.executable
     env = os.environ.copy()
     try:
-        env["M4SPEECH_ACTIVATION_TIME"] = str(Gtk.get_current_event_time())
+        timestamp = Gtk.get_current_event_time()
+        env["M4SPEECH_ACTIVATION_TIME"] = str(timestamp)
+        context = Gdk.Display.get_default().get_app_launch_context()
+        if timestamp:
+            context.set_timestamp(timestamp)
+        startup_id = context.get_startup_notify_id(None, None) or ""
+        if startup_id:
+            env["M4SPEECH_ACTIVATION_ID"] = startup_id
+            # GTK consumes the standard startup variable on first window map.
+            for entry in context.get_environment() or ():
+                key, separator, value = entry.partition("=")
+                if separator and key in {"XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"}:
+                    env[key] = value
+            if not any(key in env for key in ("XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID")):
+                key = "XDG_ACTIVATION_TOKEN" if env.get("XDG_SESSION_TYPE") == "wayland" else "DESKTOP_STARTUP_ID"
+                env[key] = startup_id
     except Exception:
         env["M4SPEECH_ACTIVATION_TIME"] = "0"
+        env.pop("M4SPEECH_ACTIVATION_ID", None)
     subprocess.Popen([interpreter, str(ROOT / "settings_gui.py")], cwd=str(ROOT), env=env)
 
 
