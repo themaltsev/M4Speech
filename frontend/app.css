@@ -19,7 +19,8 @@ select,.hotkey{height:39px;padding:0 11px;border:1px solid var(--border);border-
 .header nav{display:flex;grid-column:auto;grid-row:auto;align-items:center;justify-content:center;gap:3px;padding:4px;border:1px solid var(--border);border-radius:14px;background:var(--inset)}
 .nav-link{min-height:40px;padding:8px 14px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap}
 .nav-link.active{box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 4px 12px rgba(var(--accent-rgb),.13)}
-.head-status{display:grid;justify-self:auto;justify-items:end;gap:5px;margin-left:auto;white-space:nowrap}
+.head-status{display:flex;align-items:center;justify-self:end;justify-items:initial;gap:8px;margin-left:auto;white-space:nowrap}
+#header-version{padding-left:8px;border-left:1px solid var(--border);color:var(--muted);font-size:11px}
 .card-head{margin-bottom:18px}
 .icon-box svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .setting-row{border-top:0;border-bottom:1px solid var(--border)}

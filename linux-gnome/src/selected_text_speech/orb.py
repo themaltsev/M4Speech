@@ -14,10 +14,10 @@ def render_orb_svg(frame: int, playing: bool, accent: str = "#25C98A",
     color = _color(accent, "#26d979") if playing else _color(idle_color, "#32b8c7")
     phase = (frame % 16) * math.tau / 16 if playing else 0.0
     center = 24.0
-    sphere_radius = 18.1
+    sphere_radius = 22.0
     membranes: list[str] = []
-    for layer in range(4):
-        base_radius = 15.7 - layer * 1.65
+    for layer in range(5):
+        base_radius = 19.2 - layer * 1.55
         points: list[str] = []
         for step in range(80):
             angle = step * math.tau / 80
@@ -31,7 +31,7 @@ def render_orb_svg(frame: int, playing: bool, accent: str = "#25C98A",
             x = center + math.cos(angle) * radius
             y = center + math.sin(angle) * radius * y_scale
             points.append(f"{x:.2f},{y:.2f}")
-        shade = 1.0 + (layer - 1.5) * 0.045
+        shade = 1.0 + (layer - 2) * 0.045
         membranes.append(
             f'<polygon points="{" ".join(points)}" fill="{color}" '
             f'fill-opacity="{0.12 + (0.12 if playing else 0.04):.2f}" '
@@ -50,6 +50,7 @@ def render_orb_svg(frame: int, playing: bool, accent: str = "#25C98A",
         f'fill="{color}" fill-opacity=".28"/>'
         f'<circle cx="{center:g}" cy="{center:g}" r="{sphere_radius:g}" fill="url(#orb)"/>'
         f'{"".join(membranes)}'
-        '<ellipse cx="19" cy="16" rx="8" ry="4" fill="#ffffff" fill-opacity=".24"/>'
+        '<ellipse cx="17" cy="14" rx="9" ry="5" fill="#ffffff" fill-opacity=".32"/>'
+        '<ellipse cx="24" cy="39" rx="12" ry="2.2" fill="#08101c" fill-opacity=".18"/>'
         '</svg>'
     )

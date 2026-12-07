@@ -1,2 +1,2 @@
-edge-tts==7.3.1
+edge-tts==7.4.2
 pywebview>=5.0.5,<6

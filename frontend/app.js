@@ -15,9 +15,28 @@
     play(kind = "tap") { if (!state.sounds || state.soundVolume <= 0 || performance.now() - this.last < 55) return; this.last = performance.now(); try { const audio = this[kind] || this.tap; audio.pause(); audio.currentTime = 0; audio.volume = .3 * state.soundVolume; void audio.play().catch(() => {}); } catch {} }
   };
   const saveCue = new Audio("sounds/nfcsuccess-np.mp3");
+  saveCue.preload = "auto";
+  let saveCueUnlocked = false;
+  function unlockSaveCue() {
+    if (saveCueUnlocked || !state.sounds || state.soundVolume <= 0) return Promise.resolve();
+    // WebKitGTK drops transient user activation while apply_settings awaits IPC.
+    // A muted play initiated synchronously from the Apply click unlocks this
+    // media element; the audible cue is still played only after a successful save.
+    saveCue.muted = true;
+    saveCue.currentTime = 0;
+    let attempt;
+    try { attempt = saveCue.play(); }
+    catch { saveCue.muted = false; return Promise.resolve(); }
+    return Promise.resolve(attempt).then(() => {
+      saveCue.pause(); saveCue.currentTime = 0; saveCue.muted = false; saveCueUnlocked = true;
+    }).catch(() => { saveCue.muted = false; });
+  }
   function playSaveCue() {
     if (!state.sounds || state.soundVolume <= 0) return;
-    try { saveCue.pause(); saveCue.currentTime = 0; saveCue.volume = state.soundVolume; void saveCue.play().catch(() => {}); } catch {}
+    try {
+      saveCue.pause(); saveCue.currentTime = 0; saveCue.muted = false; saveCue.volume = state.soundVolume;
+      void saveCue.play().catch(error => console.warn("M4Speech save cue playback failed", error));
+    } catch (error) { console.warn("M4Speech save cue playback failed", error); }
   }
   const labels = { Windows: "Windows", Darwin: "macOS", Linux: "Ubuntu GNOME" };
   const engineLabels = { piper: "Локальная модель Piper", edge: "Облачный голос Edge TTS", windows: "Голос Windows", macos: "Встроенный голос macOS" };
@@ -198,19 +217,30 @@
     "microsoft irina desktop - russian": "Ирина — русский",
     "microsoft zira desktop - english (united states)": "Зира — английский (США)",
   };
+  const voiceNames = { irina: "Ирина", denis: "Денис", dmitri: "Дмитрий", dmitry: "Дмитрий", ruslan: "Руслан", svetlana: "Светлана" };
   function voiceDisplayLabel(engine, label) {
-    if (engine !== "windows") return label;
-    return windowsVoiceLabels[label.trim().toLocaleLowerCase("en-US")] || label;
+    if (engine === "windows") return windowsVoiceLabels[label.trim().toLocaleLowerCase("en-US")] || label;
+    if (engine === "piper") {
+      const match = label.match(/(?:ru[_ -]?)?RU[-_ ](irina|denis|dmitri|dmitry|ruslan)(?:[-_ ]|$)/i);
+      return match ? `${voiceNames[match[1].toLowerCase()]} — русский` : label;
+    }
+    if (engine === "edge") {
+      const match = label.match(/^ru-RU-(Dmitry|Svetlana)Neural$/i);
+      return match ? `${voiceNames[match[1].toLowerCase()]} — облачный голос` : label;
+    }
+    return label;
   }
   function populateEngine(engine) {
     const choices = state.engineOptions || ["piper", "edge"];
     const select = $("#engine"); select.replaceChildren(...choices.map(value => new Option(engineLabels[value] || value, value)));
     select.value = choices.includes(engine) ? engine : choices[0];
     syncCustomSelect(select);
-    $("#volume-row").hidden = state.platform !== "Windows";
-    $("#playback-cue-volume-row").hidden = state.platform !== "Windows";
-    $("#controls").querySelector("#suppress").closest(".setting-row").hidden = state.platform !== "Windows";
-    $(".idle-orb-setting").hidden = state.platform !== "Windows";
+    $("#volume-row").hidden = false;
+    $("#playback-cue-volume-row").hidden = false;
+    $("#controls").querySelector("#suppress").closest(".setting-row").hidden = false;
+    $("#suppress").disabled = state.platform !== "Windows";
+    $("#suppress").title = state.platform === "Windows" ? "" : "Этот системный параметр поддерживается в Windows";
+    $(".idle-orb-setting").hidden = false;
     $("#voice-label").textContent = select.value === "macos" ? "Голос macOS" : "Голос";
     $("#cloud-note").hidden = select.value !== "edge";
   }
@@ -252,9 +282,11 @@
       state.platform = data.platform; state.values = data.settings || {}; state.engineOptions = data.engine_options || ["piper", "edge"];
       const values = state.values;
       $("#platform-label").textContent = labels[state.platform] || state.platform;
-      $("#version-label").textContent = `v${data.version}`; $("#current-version").textContent = data.version;
+      $("#header-version").textContent = `v${data.version}`; $("#current-version").textContent = data.version;
       $("#runtime-status").textContent = data.status || "Приложение готово";
-      $("#test-voice").hidden = !data.capabilities?.test_voice;
+      $("#test-voice").hidden = false;
+      $("#test-voice").disabled = !data.capabilities?.test_voice;
+      $("#test-voice").title = data.capabilities?.test_voice ? "" : "Проверка голоса пока недоступна на этой системе";
       $("#platform-note").textContent = state.platform === "Linux" && data.capabilities?.self_update
         ? "Ubuntu: пакет устанавливается после системного подтверждения; затем выйди из M4Speech через трей и открой его снова."
         : data.capabilities?.self_update
@@ -270,7 +302,7 @@
       $("#sound-volume").value = state.soundVolume; $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`;
       $("#playback-cue-volume").value = state.playbackCueVolume; $("#playback-cue-volume-value").value = `${Math.round(state.playbackCueVolume*100)}%`;
       $("#speed").value = Math.max(.5, Math.min(2.5, Number(values.MPV_PLAYBACK_SPEED || 1.35)));
-      $("#volume").value = Math.round(Number(values.PIPER_VOLUME || 1) * 100);
+      $("#volume").value = Math.round(Number(values.MPV_PLAYBACK_VOLUME ?? (Number(values.PIPER_VOLUME ?? 1) * 100)));
       document.querySelectorAll(".range-control input[type=range]").forEach(syncRangeFill);
       $("#speed-value").value = `${Number($("#speed").value).toFixed(2).replace(".", ",")}×`;
       $("#volume-value").value = `${$("#volume").value}%`;
@@ -326,7 +358,7 @@
     try {
       const result = await callApi("get_logs");
       if (!result?.available) {
-        status.textContent = "Диагностические журналы доступны в Windows";
+        status.textContent = "Журналы runtime недоступны";
         output.textContent = "В этой версии приложения журналы runtime не подключены.";
         return;
       }
@@ -397,6 +429,7 @@
     } finally { button.disabled = false; }
   });
   async function applySettings() {
+    const audioUnlock = unlockSaveCue();
     const values = collect(); $("#apply").disabled = true;
     try {
       const result = await callApi("apply_settings", values);
@@ -404,6 +437,7 @@
       state.dirty = false; $("#save-bar").hidden = true; state.values = result?.settings || state.values;
       const restart = Boolean(result?.restart_required);
       showToast(restart ? "Сохранено — перезапусти M4Speech для применения хоткея" : "Настройки применены");
+      await audioUnlock;
       playSaveCue();
       $("#runtime-status").textContent = restart ? "Сохранено; новый хоткей применится после перезапуска" : "Настройки сохранены";
     } catch (error) { showToast(error?.message || "Не удалось сохранить настройки", true); $("#runtime-status").textContent = "Не удалось применить настройки"; }

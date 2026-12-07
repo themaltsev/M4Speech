@@ -38,6 +38,7 @@ def settings() -> dict[str, str]:
         "EDGE_TTS_CONNECT_TIMEOUT": "10", "EDGE_TTS_RECEIVE_TIMEOUT": "60",
         "MACOS_TTS_VOICE": "",
         "MPV_PLAYBACK_SPEED": "1.35", "MPV_PLAYBACK_VOLUME": "100",
+        "PLAYBACK_CUE_VOLUME": "1.0",
         "API_MAX_ATTEMPTS": "3", "API_RETRY_BASE_SECONDS": "1.5",
         "API_RETRY_MAX_SECONDS": "8", "HOTKEY": "cmd+esc", "CHECK_UPDATES_ON_STARTUP": "false",
     }
@@ -109,7 +110,7 @@ def play_cancel_cue() -> None:
     if cue is None:
         return
     try:
-        volume = max(0, min(100, int(settings()["MPV_PLAYBACK_VOLUME"]))) / 100
+        volume = max(0.0, min(1.0, float(settings()["PLAYBACK_CUE_VOLUME"])))
         subprocess.Popen(["/usr/bin/afplay", "-v", str(volume), str(cue)],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, ValueError):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import base64
 import ctypes
 import io
@@ -10,6 +11,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -23,6 +25,63 @@ from updates import (CURRENT_VERSION, RELEASES_PAGE, check_latest_release,
                      download_linux_update, download_windows_update)
 
 ROOT = Path(__file__).resolve().parent
+_settings_lock_file = None
+_settings_pid_file: Path | None = None
+_linux_glib = None
+_linux_window = None
+_linux_activation_pending = False
+
+
+def _reactivate_linux_settings(*_args) -> None:
+    global _linux_activation_pending
+    if _linux_glib is None or _linux_window is None:
+        _linux_activation_pending = True
+        return
+    def show_window() -> bool:
+        try:
+            _linux_window.show()
+            _linux_window.restore()
+        except Exception:
+            logging.getLogger("m4speech").exception("Could not reactivate settings window")
+        return False
+    _linux_glib.idle_add(show_window)
+
+
+def _acquire_linux_settings_instance() -> bool:
+    """Keep one settings WebView per user and reactivate it from tray launches."""
+    global _settings_lock_file, _settings_pid_file
+    if not sys.platform.startswith("linux"):
+        return True
+    import fcntl
+    runtime = ROOT / ".runtime"
+    runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+    lock_path = runtime / "settings-gui.lock"
+    pid_path = runtime / "settings-gui.pid"
+    handle = lock_path.open("a+")
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        try:
+            os.kill(int(pid_path.read_text(encoding="ascii").strip()), signal.SIGUSR1)
+        except (OSError, ValueError):
+            pass
+        return False
+    handle.seek(0)
+    handle.truncate()
+    handle.write(f"{os.getpid()}\n")
+    handle.flush()
+    _settings_lock_file, _settings_pid_file = handle, pid_path
+    signal.signal(signal.SIGUSR1, _reactivate_linux_settings)
+    def release() -> None:
+        try:
+            if pid_path.read_text(encoding="ascii").strip() == str(os.getpid()):
+                pid_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        handle.close()
+    atexit.register(release)
+    return True
 
 
 def frontend_path() -> Path:
@@ -125,7 +184,7 @@ def defaults(system: str) -> dict[str, str]:
 
 class SettingsApi:
     def __init__(self, pipe_name: str | None = None):
-        self.system, self.pipe_name, self.window = platform.system(), pipe_name, None
+        self.system, self.pipe_name, self._window = platform.system(), pipe_name, None
         self.update_state: dict[str, Any] = {"percent": 0, "message": "", "done": False, "error": ""}
         self.update_lock = threading.Lock()
         self.pipe_lock = threading.Lock()
@@ -220,9 +279,42 @@ class SettingsApi:
 
     def get_logs(self) -> dict[str, Any]:
         """Fetch bounded runtime and speech logs for the diagnostics panel."""
-        if self.system != "Windows" or not self.pipe_name:
-            return {"available": False, "lines": []}
-        return self._parent({"action": "get_logs"})
+        if self.system == "Windows" and self.pipe_name:
+            return self._parent({"action": "get_logs"})
+        if self.system == "Linux":
+            paths = (("TTS", ROOT / ".runtime" / "tts.log"),
+                     ("GUI", ROOT / ".runtime" / "settings-open.log"),
+                     ("APP", ROOT / ".runtime" / "deb-launch.log"),
+                     ("CUE", ROOT / ".runtime" / "cues.log"),
+                     ("TICK", ROOT / ".runtime" / "tick.log"))
+            entries: list[tuple[str, str]] = []
+            for label, path in paths:
+                try:
+                    with path.open("rb") as stream:
+                        stream.seek(0, os.SEEK_END)
+                        size = stream.tell()
+                        stream.seek(max(0, size - 128 * 1024))
+                        chunk = stream.read().decode("utf-8", errors="replace")
+                    lines = chunk.splitlines()
+                    if size > 128 * 1024 and lines:
+                        lines = lines[1:]
+                    entries.extend((line[:25], f"[{label}] {line}") for line in lines[-160:] if line.strip())
+                except OSError:
+                    continue
+            entries.sort(key=lambda item: item[0])
+            return {"available": True, "lines": [line for _, line in entries[-400:]]}
+        if self.system == "Darwin":
+            path = Path.home() / "Library" / "Application Support" / "selected-text-speech" / "state" / "tts.log"
+            try:
+                with path.open("rb") as stream:
+                    stream.seek(0, os.SEEK_END)
+                    size = stream.tell()
+                    stream.seek(max(0, size - 128 * 1024))
+                    lines = stream.read().decode("utf-8", errors="replace").splitlines()
+                return {"available": True, "lines": [f"[TTS] {line}" for line in lines[-400:]]}
+            except OSError:
+                return {"available": True, "lines": []}
+        return {"available": False, "lines": []}
 
     def report_settings_window_hidden(self, reason: str) -> None:
         """Report settings-window lifecycle events to the resident runtime."""
@@ -237,12 +329,31 @@ class SettingsApi:
 
     def clear_logs(self) -> dict[str, Any]:
         """Clear the Windows runtime and speech logs shown in diagnostics."""
-        if self.system != "Windows" or not self.pipe_name:
-            return {"available": False}
-        try:
-            return self._parent({"action": "clear_logs"})
-        except RuntimeError as exc:
-            return {"error": str(exc)}
+        if self.system == "Windows" and self.pipe_name:
+            try:
+                return self._parent({"action": "clear_logs"})
+            except RuntimeError as exc:
+                return {"error": str(exc)}
+        if self.system == "Linux":
+            paths = (ROOT / ".runtime" / name for name in
+                     ("tts.log", "settings-open.log", "deb-launch.log", "cues.log", "tick.log"))
+            errors = []
+            for path in paths:
+                try:
+                    if path.exists():
+                        path.write_bytes(b"")
+                except OSError as exc:
+                    errors.append(f"{path.name}: {type(exc).__name__}")
+            return {"ok": not errors, "warning": "; ".join(errors)}
+        if self.system == "Darwin":
+            path = Path.home() / "Library" / "Application Support" / "selected-text-speech" / "state" / "tts.log"
+            try:
+                if path.exists():
+                    path.write_bytes(b"")
+                return {"ok": True, "warning": ""}
+            except OSError as exc:
+                return {"ok": False, "warning": f"{path.name}: {type(exc).__name__}"}
+        return {"available": False}
 
     def get_voices(self, engine: str) -> dict[str, str]:
         if engine == "edge":
@@ -287,9 +398,12 @@ class SettingsApi:
                   "AUTOSTART": str(values.get("autostart") is True).lower(),
                   "CHECK_UPDATES_ON_STARTUP": str(values.get("check_updates_on_startup") is True).lower(),
                   "HOTKEY": str(values.get("hotkey", "alt+esc"))}
+        result["MPV_PLAYBACK_VOLUME"] = str(volume)
         if system == "Windows":
-            result.update(MPV_PLAYBACK_VOLUME=str(volume), PIPER_VOLUME=f"{volume / 100:.2f}",
+            result.update(PIPER_VOLUME=f"{volume / 100:.2f}",
                           HOTKEY_SUPPRESS=str(values.get("suppress") is True).lower())
+        elif system == "Linux":
+            result["CUE_VOLUME"] = str(round(playback_cue_volume * 100))
         if engine == "piper":
             if system == "Windows" and getattr(sys, "frozen", False):
                 try:
@@ -448,9 +562,9 @@ class SettingsApi:
             return {k:v for k,v in self.update_state.items() if k not in {"release", "running"}}
 
     def close_for_update(self) -> bool:
-        if self.window and self.system != "Linux":
+        if self._window and self.system != "Linux":
             self.allow_window_close = True
-            threading.Timer(.2, self.window.destroy).start()
+            threading.Timer(.2, self._window.destroy).start()
         return True
 
 
@@ -564,12 +678,30 @@ class WindowsSettingsController:
 
 
 def run_settings_webview(pipe_name: str | None = None) -> None:
+    global _linux_glib, _linux_window, _linux_activation_pending
+    if not _acquire_linux_settings_instance():
+        return
     try:
         import webview
         api = SettingsApi(pipe_name)
         assets = Path(getattr(sys, "_MEIPASS", ROOT)) / "resources"
-        api.window = webview.create_window("M4Speech — Настройки", frontend_path().as_uri(), js_api=api,
-                                           width=1060, height=850, min_size=(760, 620), resizable=True)
+        if sys.platform.startswith("linux"):
+            import gi
+            gi.require_version("Gdk", "3.0")
+            gi.require_version("Gtk", "3.0")
+            from gi.repository import Gdk, GLib, Gtk
+            _linux_glib = GLib
+            GLib.set_prgname("M4Speech")
+            GLib.set_application_name("M4Speech")
+            Gdk.set_program_class("M4Speech")
+            Gtk.Window.set_default_icon_from_file(str(assets / "m4-speech.png"))
+        api._window = webview.create_window("M4Speech — Настройки", frontend_path().as_uri(), js_api=api,
+                                            width=1060, height=850, min_size=(760, 620), resizable=True)
+        if sys.platform.startswith("linux"):
+            _linux_window = api._window
+            if _linux_activation_pending:
+                _linux_activation_pending = False
+                _reactivate_linux_settings()
         if os.name == "nt":
             def hide_to_tray(*_args) -> bool:
                 if api.allow_window_close:
@@ -581,7 +713,7 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
                 # runtime. Closing must hide the view, never quit the runtime.
                 try:
                     if not _hide_native_settings_window(os.getpid()):
-                        api.window.hide()
+                        api._window.hide()
                 except Exception:
                     # A WebView failure must not turn a user close into Exit.
                     logging.getLogger("m4speech").exception("Could not hide settings window")
@@ -613,22 +745,13 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
             def on_closed(*_args) -> None:
                 api.report_settings_window_hidden("closed")
 
-            api.window.events.closing += hide_to_tray
-            api.window.events.minimized += on_minimized
-            api.window.events.restored += on_restored
-            api.window.events.shown += on_shown
-            api.window.events.closed += on_closed
+            api._window.events.closing += hide_to_tray
+            api._window.events.minimized += on_minimized
+            api._window.events.restored += on_restored
+            api._window.events.shown += on_shown
+            api._window.events.closed += on_closed
             webview.start(debug=False, gui="edgechromium")
         elif sys.platform.startswith("linux"):
-            try:
-                import gi
-                gi.require_version("Gdk", "3.0")
-                gi.require_version("Gtk", "3.0")
-                from gi.repository import Gdk, Gtk
-                Gdk.set_program_class("M4Speech")
-                Gtk.Window.set_default_icon_from_file(str(assets / "m4-speech.png"))
-            except Exception:
-                pass
             webview.start(debug=False, gui="gtk", icon=str(assets / "m4-speech.png"))
         else: webview.start(debug=False)
     except Exception as error:
