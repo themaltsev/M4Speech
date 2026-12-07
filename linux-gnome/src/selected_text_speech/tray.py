@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -23,10 +24,15 @@ from .runtime import state_dir, worker_pid
 ROOT = Path(__file__).resolve().parents[3]
 IDLE_ICON = ROOT / "resources/m4-speech.svg"
 icon_temp: tempfile.TemporaryDirectory[str] | None = None
+icon_directory: Path | None = None
 orb_icons: dict[str, tuple[Path, ...]] = {}
+orb_icon_keys: dict[str, tuple[str, str, int | None]] = {}
+orb_accent = "#25C98A"
+orb_idle_color = "#32B8C7"
 active_mode = ""
 active_frame = -1
 icon_mode = ""
+active_seconds = 0
 indicator = AyatanaAppIndicator3.Indicator.new(
     "m4-speech", str(IDLE_ICON), AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS
 )
@@ -46,7 +52,12 @@ menu.append(engine_item)
 def open_gui(*_args: object) -> None:
     venv_python = ROOT / ".venv" / "bin" / "python"
     interpreter = str(venv_python) if venv_python.is_file() else sys.executable
-    subprocess.Popen([interpreter, str(ROOT / "settings_gui.py")], cwd=str(ROOT))
+    env = os.environ.copy()
+    try:
+        env["M4SPEECH_ACTIVATION_TIME"] = str(Gtk.get_current_event_time())
+    except Exception:
+        env["M4SPEECH_ACTIVATION_TIME"] = "0"
+    subprocess.Popen([interpreter, str(ROOT / "settings_gui.py")], cwd=str(ROOT), env=env)
 
 
 open_item = Gtk.MenuItem(label="Открыть")
@@ -83,17 +94,64 @@ def _set_orb(mode: str, frame: int, description: str) -> None:
     active_frame = frame
 
 
+def _read_ui_colors() -> tuple[str, str]:
+    root = str(ROOT)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    try:
+        from settings_gui import config_path, current_values
+        values = current_values(config_path())
+    except Exception:
+        values = {}
+    accent = values.get("UI_ACCENT", "#25C98A")
+    idle = values.get("UI_IDLE_COLOR", "#32B8C7")
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
+        accent = "#25C98A"
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", idle):
+        idle = "#32B8C7"
+    return accent.upper(), idle.upper()
+
+
+def _refresh_orb_icons(mode: str, seconds: int) -> bool:
+    """Regenerate the current indicator frames when its color or timer changes."""
+    global active_frame, icon_mode
+    if icon_directory is None:
+        return False
+    timer = None if mode == "idle" else max(0, seconds)
+    key = (orb_accent, orb_idle_color, timer)
+    if orb_icon_keys.get(mode) == key:
+        return False
+    for old_path in orb_icons.get(mode, ()):
+        old_path.unlink(missing_ok=True)
+    frames = range(16) if mode == "playing" else range(1)
+    paths = tuple(icon_directory / f"{mode}-{timer if timer is not None else 'idle'}-{frame:02d}.svg"
+                  for frame in frames)
+    for frame, path in enumerate(paths):
+        path.write_text(
+            render_orb_svg(frame, mode == "playing", orb_accent, orb_idle_color, timer),
+            encoding="utf-8",
+        )
+    orb_icons[mode] = paths
+    orb_icon_keys[mode] = key
+    active_frame = -1
+    icon_mode = ""
+    return True
+
+
 def update() -> bool:
-    global active_mode
+    global active_mode, active_seconds, orb_accent, orb_idle_color
     pid = worker_pid()
     stop_item.set_sensitive(pid is not None)
     config = Config.load()
+    orb_accent, orb_idle_color = _read_ui_colors()
     engine = config.engine
     engine_label = {"piper": "Piper · локально", "edge": "Edge TTS · облако"}.get(engine, engine)
     engine_item.set_label(f"Движок: {engine_label}")
     hotkey_item.set_label(f"Хоткей: {os.environ.get('HOTKEY', 'super+escape')}")
     if pid is None:
         mode = "idle"
+        elapsed = 0
+        active_seconds = 0
         description = "Готово"
     else:
         started = state_dir() / "worker.pid"
@@ -102,10 +160,14 @@ def update() -> bool:
         except OSError:
             elapsed = 0
         mode = "playing" if (state_dir() / "first-audio.marker").exists() else "preparing"
+        active_seconds = elapsed
         description = (f"Идёт озвучивание — {elapsed} с" if mode == "playing"
                        else f"Подготовка озвучивания — {elapsed} с")
     if mode != active_mode:
         active_mode = mode
+        _refresh_orb_icons(mode, elapsed)
+        _set_orb(mode, 0, f"M4Speech — {description.lower()}")
+    elif _refresh_orb_icons(mode, elapsed):
         _set_orb(mode, 0, f"M4Speech — {description.lower()}")
     status.set_label(description)
     indicator.set_title(description)
@@ -115,7 +177,7 @@ def update() -> bool:
 def animate() -> bool:
     if active_mode == "playing":
         frame = int(time.monotonic() * 8) % 16
-        _set_orb("playing", frame, "M4Speech — озвучивание")
+        _set_orb("playing", frame, f"M4Speech — идёт озвучивание, {active_seconds} с")
     return GLib.SOURCE_CONTINUE
 
 
@@ -140,24 +202,12 @@ def check_startup_updates() -> None:
 
 
 def main() -> int:
-    global icon_temp, orb_icons
+    global icon_temp, icon_directory, orb_icons
     signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
     signal.signal(signal.SIGINT, lambda *_: Gtk.main_quit())
     icon_temp = tempfile.TemporaryDirectory(prefix="m4speech-orb-", dir=state_dir())
-    icons = Path(icon_temp.name)
-    config = Config.load()
-    accent = os.environ.get("UI_ACCENT", "#25C98A")
-    idle_color = os.environ.get("UI_IDLE_COLOR", "#32B8C7")
-    orb_icons = {
-        "idle": (icons / "idle.svg",),
-        "preparing": (icons / "preparing.svg",),
-        "playing": tuple(icons / f"playing-{frame:02d}.svg" for frame in range(16)),
-    }
-    for mode, frames in orb_icons.items():
-        for frame, path in enumerate(frames):
-            path.write_text(
-                render_orb_svg(frame, mode == "playing", accent, idle_color), encoding="utf-8"
-            )
+    icon_directory = Path(icon_temp.name)
+    Config.load()
     update()
     check_startup_updates()
     GLib.timeout_add_seconds(1, update)

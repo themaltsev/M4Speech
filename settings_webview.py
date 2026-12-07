@@ -11,7 +11,7 @@ import os
 import platform
 import re
 import shutil
-import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -27,29 +27,71 @@ from updates import (CURRENT_VERSION, RELEASES_PAGE, check_latest_release,
 ROOT = Path(__file__).resolve().parent
 _settings_lock_file = None
 _settings_pid_file: Path | None = None
+_settings_activation_socket: socket.socket | None = None
+_settings_activation_path: Path | None = None
 _linux_glib = None
 _linux_window = None
 _linux_activation_pending = False
+_linux_activation_time = 0
 
 
-def _reactivate_linux_settings(*_args) -> None:
-    global _linux_activation_pending
+def _reactivate_linux_settings(activation_time: int = 0) -> None:
+    global _linux_activation_pending, _linux_activation_time
     if _linux_glib is None or _linux_window is None:
         _linux_activation_pending = True
+        _linux_activation_time = activation_time
         return
     def show_window() -> bool:
         try:
-            _linux_window.show()
-            _linux_window.restore()
+            native = _linux_window.native
+            if native is None:
+                return True
+            if not native.get_visible():
+                native.show_all()
+            if native.get_iconified():
+                native.deiconify()
+            if activation_time > 0:
+                native.present_with_time(activation_time)
+            else:
+                native.present()
         except Exception:
             logging.getLogger("m4speech").exception("Could not reactivate settings window")
         return False
     _linux_glib.idle_add(show_window)
 
 
+def _serve_linux_activation(server: socket.socket) -> None:
+    while True:
+        try:
+            connection, _ = server.accept()
+        except OSError:
+            return
+        with connection:
+            try:
+                payload = connection.recv(32).decode("ascii", errors="ignore").strip()
+                activation_time = max(0, int(payload or "0"))
+            except (OSError, ValueError):
+                activation_time = 0
+        _reactivate_linux_settings(activation_time)
+
+
+def _request_linux_activation(path: Path, activation_time: int) -> bool:
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(0.25)
+                client.connect(str(path))
+                client.sendall(str(max(0, activation_time)).encode("ascii"))
+            return True
+        except OSError:
+            time.sleep(0.05)
+    return False
+
+
 def _acquire_linux_settings_instance() -> bool:
     """Keep one settings WebView per user and reactivate it from tray launches."""
-    global _settings_lock_file, _settings_pid_file
+    global _settings_lock_file, _settings_pid_file, _settings_activation_socket, _settings_activation_path
     if not sys.platform.startswith("linux"):
         return True
     import fcntl
@@ -57,28 +99,48 @@ def _acquire_linux_settings_instance() -> bool:
     runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = runtime / "settings-gui.lock"
     pid_path = runtime / "settings-gui.pid"
+    activation_path = runtime / "settings-gui.sock"
     handle = lock_path.open("a+")
     try:
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         handle.close()
         try:
-            os.kill(int(pid_path.read_text(encoding="ascii").strip()), signal.SIGUSR1)
-        except (OSError, ValueError):
-            pass
+            activation_time = int(os.environ.get("M4SPEECH_ACTIVATION_TIME", "0"))
+        except ValueError:
+            activation_time = 0
+        _request_linux_activation(activation_path, activation_time)
         return False
     handle.seek(0)
     handle.truncate()
     handle.write(f"{os.getpid()}\n")
     handle.flush()
     _settings_lock_file, _settings_pid_file = handle, pid_path
-    signal.signal(signal.SIGUSR1, _reactivate_linux_settings)
     pid_path.write_text(f"{os.getpid()}\n", encoding="ascii")
     pid_path.chmod(0o600)
+    activation_path.unlink(missing_ok=True)
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        server.bind(str(activation_path))
+        activation_path.chmod(0o600)
+        server.listen(4)
+    except OSError:
+        server.close()
+        handle.close()
+        pid_path.unlink(missing_ok=True)
+        raise
+    _settings_activation_socket, _settings_activation_path = server, activation_path
+    threading.Thread(target=_serve_linux_activation, args=(server,),
+                     name="m4speech-settings-activation", daemon=True).start()
     def release() -> None:
         try:
             if pid_path.read_text(encoding="ascii").strip() == str(os.getpid()):
                 pid_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        try:
+            server.close()
+            activation_path.unlink(missing_ok=True)
         except OSError:
             pass
         handle.close()
@@ -696,7 +758,7 @@ class WindowsSettingsController:
 
 
 def run_settings_webview(pipe_name: str | None = None) -> None:
-    global _linux_glib, _linux_window, _linux_activation_pending
+    global _linux_glib, _linux_window, _linux_activation_pending, _linux_activation_time
     if not _acquire_linux_settings_instance():
         return
     try:
@@ -719,7 +781,9 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
             _linux_window = api._window
             if _linux_activation_pending:
                 _linux_activation_pending = False
-                _reactivate_linux_settings()
+                activation_time = _linux_activation_time
+                _linux_activation_time = 0
+                _reactivate_linux_settings(activation_time)
         if os.name == "nt":
             def hide_to_tray(*_args) -> bool:
                 if api.allow_window_close:

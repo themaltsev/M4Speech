@@ -213,6 +213,10 @@
   }
   function setToggle(id, value) { const node = $(id); node.setAttribute("aria-checked", String(Boolean(value))); }
   function markDirty() { state.dirty = true; $("#save-bar").hidden = false; }
+  function syncIdleOrbPreviewColor(value) {
+    const color = /^#[\da-f]{6}$/i.test(value || "") ? value : "#32B8C7";
+    $(".tray-indicator-preview").style.setProperty("--tray-orb-color", color);
+  }
   const windowsVoiceLabels = {
     "microsoft irina desktop - russian": "Ирина — русский",
     "microsoft zira desktop - english (united states)": "Зира — английский (США)",
@@ -296,6 +300,7 @@
       setTheme((values.APP_THEME || "system").toLowerCase());
       setAccent(values.UI_ACCENT || "#25C98A");
       $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#32B8C7";
+      syncIdleOrbPreviewColor($("#idle-orb-color").value);
       state.sounds = values.UI_SOUNDS !== "false"; state.soundVolume = Math.max(0,Math.min(1,Number(values.UI_SOUND_VOLUME ?? .5)));
       state.playbackCueVolume = Math.max(0,Math.min(1,Number(values.PLAYBACK_CUE_VOLUME ?? 1)));
       $("#sound-toggle").setAttribute("aria-checked", String(state.sounds)); $("#sound-toggle").setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты");
@@ -514,7 +519,7 @@
   $("#accent-cycle").addEventListener("click", () => { const colors = [...document.querySelectorAll("#accent-options button[data-color]")].map(button => button.dataset.color); const current = getAccent().toLowerCase(); const index = colors.findIndex(color => color.toLowerCase() === current); setAccent(colors[(index + 1) % colors.length]); animateMorph("#accent-cycle"); markDirty(); });
   $("#accent-options").addEventListener("click", event => { const button = event.target.closest("button[data-color]"); if (!button) return; setAccent(button.dataset.color, true); animateMorph("#accent-cycle"); markDirty(); });
   $("#custom-accent").addEventListener("input", event => { setAccent(event.target.value, true); animateMorph("#accent-cycle"); markDirty(); });
-  $("#idle-orb-color").addEventListener("input", markDirty);
+  $("#idle-orb-color").addEventListener("input", event => { syncIdleOrbPreviewColor(event.target.value); markDirty(); });
   $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); animateMorph("#sound-toggle"); if (state.sounds) uiSounds.play("toggle"); markDirty(); });
   $("#sound-volume").addEventListener("input", event => { syncRangeFill(event.target); state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(); });
   $("#playback-cue-volume").addEventListener("input", event => { syncRangeFill(event.target); state.playbackCueVolume = Number(event.target.value); $("#playback-cue-volume-value").value = `${Math.round(state.playbackCueVolume*100)}%`; markDirty(); });
