@@ -73,6 +73,8 @@ def _acquire_linux_settings_instance() -> bool:
     handle.flush()
     _settings_lock_file, _settings_pid_file = handle, pid_path
     signal.signal(signal.SIGUSR1, _reactivate_linux_settings)
+    pid_path.write_text(f"{os.getpid()}\n", encoding="ascii")
+    pid_path.chmod(0o600)
     def release() -> None:
         try:
             if pid_path.read_text(encoding="ascii").strip() == str(os.getpid()):
