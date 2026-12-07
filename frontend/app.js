@@ -178,7 +178,7 @@
     document.querySelectorAll("#theme-options button").forEach(button => button.classList.toggle("selected", button.dataset.value === mode));
     $("#theme-toggle .theme-morph").dataset.active = String(effectiveTheme(mode) === "dark");
     $("#theme-toggle").setAttribute("aria-label", mode === "light" ? "Включить тёмную тему" : "Включить светлую тему");
-    callApi("set_native_theme", effectiveTheme(mode), getAccent());
+    if (state.platform === "Windows") callApi("set_native_theme", effectiveTheme(mode), getAccent());
   }
   function animateMorph(selector) {
     const icon = $(selector + " .morph-icon");
@@ -208,7 +208,7 @@
     root.style.setProperty("--on-accent", (r*.299+g*.587+b*.114)>165 ? "#191a22" : "#ffffff");
     document.querySelectorAll("#accent-options button").forEach(button => button.classList.toggle("selected", button.dataset.color?.toLowerCase() === hex.toLowerCase()));
     $("#accent-cycle").style.setProperty("--swatch", hex);
-    callApi("set_native_theme", effectiveTheme($(".shell").dataset.theme), hex);
+    if (state.platform === "Windows") callApi("set_native_theme", effectiveTheme($(".shell").dataset.theme), hex);
     if (play) uiSounds.play("toggle");
   }
   function setToggle(id, value) { const node = $(id); node.setAttribute("aria-checked", String(Boolean(value))); }
