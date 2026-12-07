@@ -44,7 +44,9 @@ menu.append(engine_item)
 
 
 def open_gui(*_args: object) -> None:
-    subprocess.Popen([sys.executable, str(ROOT / "settings_gui.py")])
+    venv_python = ROOT / ".venv" / "bin" / "python"
+    interpreter = str(venv_python) if venv_python.is_file() else sys.executable
+    subprocess.Popen([interpreter, str(ROOT / "settings_gui.py")], cwd=str(ROOT))
 
 
 open_item = Gtk.MenuItem(label="Открыть")
