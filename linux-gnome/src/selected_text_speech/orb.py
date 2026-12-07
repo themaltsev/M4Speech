@@ -28,7 +28,9 @@ def _timer_label(seconds: int) -> tuple[str, int]:
         label = f"{elapsed // 60}:{elapsed % 60:02d}"
     else:
         label = f"{elapsed // 3600}:{(elapsed // 60) % 60:02d}"
-    size = 21 if len(label) <= 2 else 16 if len(label) == 3 else 13 if len(label) == 4 else 10
+    # Tray icons are commonly rendered at 24×24 from this 48×48 SVG. Use a
+    # bolder, larger label so elapsed time remains legible at panel scale.
+    size = 32 if len(label) <= 2 else 24 if len(label) == 3 else 18 if len(label) == 4 else 14
     return label, size
 
 
@@ -45,9 +47,9 @@ def render_orb_svg(frame: int, playing: bool, accent: str = "#25C98A",
         foreground = contrast_text_color(color)
         outline = "#FFFFFF" if foreground == "#000000" else "#000000"
         timer = (
-            f'<text x="24" y="30" text-anchor="middle" dominant-baseline="central" '
+            f'<text x="24" y="24" text-anchor="middle" dominant-baseline="central" '
             f'font-family="Arial,sans-serif" font-size="{size}" font-weight="800" '
-            f'fill="{foreground}" stroke="{outline}" stroke-opacity=".48" stroke-width="1.2" '
+            f'fill="{foreground}" stroke="{outline}" stroke-opacity=".48" stroke-width="1.5" '
             f'paint-order="stroke fill">{label}</text>'
         )
     membranes: list[str] = []

@@ -124,11 +124,14 @@ def _refresh_orb_icons(mode: str, seconds: int) -> bool:
     for old_path in orb_icons.get(mode, ()):
         old_path.unlink(missing_ok=True)
     frames = range(16) if mode == "playing" else range(1)
-    paths = tuple(icon_directory / f"{mode}-{timer if timer is not None else 'idle'}-{frame:02d}.svg"
+    # AppIndicator/GNOME may cache icons by path, so changed SVG contents need
+    # a new path as well (especially for the non-animated idle icon).
+    color_tag = f"{orb_accent[1:]}-{orb_idle_color[1:]}"
+    paths = tuple(icon_directory / f"{mode}-{color_tag}-{timer if timer is not None else 'idle'}-{frame:02d}.svg"
                   for frame in frames)
     for frame, path in enumerate(paths):
         path.write_text(
-            render_orb_svg(frame, mode == "playing", orb_accent, orb_idle_color, timer),
+            render_orb_svg(frame, mode != "idle", orb_accent, orb_idle_color, timer),
             encoding="utf-8",
         )
     orb_icons[mode] = paths
