@@ -429,7 +429,7 @@
     } finally { button.disabled = false; }
   });
   async function applySettings() {
-    const audioUnlock = unlockSaveCue();
+    const audioUnlock = state.platform === "Linux" ? Promise.resolve() : unlockSaveCue();
     const values = collect(); $("#apply").disabled = true;
     try {
       const result = await callApi("apply_settings", values);
@@ -437,8 +437,10 @@
       state.dirty = false; $("#save-bar").hidden = true; state.values = result?.settings || state.values;
       const restart = Boolean(result?.restart_required);
       showToast(restart ? "Сохранено — перезапусти M4Speech для применения хоткея" : "Настройки применены");
-      await audioUnlock;
-      playSaveCue();
+      if (state.platform !== "Linux") {
+        await audioUnlock;
+        playSaveCue();
+      }
       $("#runtime-status").textContent = restart ? "Сохранено; новый хоткей применится после перезапуска" : "Настройки сохранены";
     } catch (error) { showToast(error?.message || "Не удалось сохранить настройки", true); $("#runtime-status").textContent = "Не удалось применить настройки"; }
     finally { $("#apply").disabled = false; }

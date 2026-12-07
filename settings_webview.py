@@ -467,6 +467,22 @@ class SettingsApi:
         if self.system == "Linux" and values.get("hotkey"):
             from settings_gui import apply_linux_hotkey
             apply_linux_hotkey(str(values["hotkey"]))
+        if self.system == "Linux" and normalized.get("UI_SOUNDS") == "true":
+            try:
+                cue_volume = max(0.0, min(1.0, float(normalized.get("UI_SOUND_VOLUME", "0.5"))))
+                cue = ROOT / "frontend" / "sounds" / "nfcsuccess-np.mp3"
+                if cue_volume > 0 and cue.is_file():
+                    subprocess.Popen(
+                        ["mpv", "--no-video", "--really-quiet", f"--volume={round(cue_volume * 100)}", "--", str(cue)],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+            except (OSError, ValueError) as exc:
+                try:
+                    with (ROOT / ".runtime" / "cues.log").open("a", encoding="utf-8") as log:
+                        log.write(f"SAVE_CUE_ERROR {type(exc).__name__}\n")
+                except OSError:
+                    pass
         return {"settings": merged, "autostart": enabled_at_startup(),
                 "restart_required": self.system == "Darwin" and old_hotkey != values.get("hotkey", old_hotkey)}
 
