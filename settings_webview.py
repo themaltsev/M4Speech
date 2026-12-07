@@ -622,6 +622,7 @@ def run_settings_webview(pipe_name: str | None = None) -> None:
         elif sys.platform.startswith("linux"):
             try:
                 import gi
+                gi.require_version("Gdk", "3.0")
                 gi.require_version("Gtk", "3.0")
                 from gi.repository import Gdk, Gtk
                 Gdk.set_program_class("M4Speech")
