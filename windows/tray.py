@@ -49,285 +49,293 @@ def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bo
             f'font-family="Arial,sans-serif" font-weight="bold" font-size="{size}" fill="#ffffff">{label}</text></svg>')
 
 
-def _noise_fade(value: float) -> float:
-    return value * value * value * (value * (value * 6.0 - 15.0) + 10.0)
+# M4Proxy main: app/plugins/custom-push.ts and app/assets/css/main.css
+# Source revision 0aabf6b99b58c8817ecc1ba628e502b9975c541e.
+# The CSS/SVG scene is rasterized for the existing per-pixel-alpha Win32 overlay.
+_VARIATIONS = ((4, 10, 12, .76, .4), (-12, -12, -15, .65, .25),
+               (12, 15, 5, .72, .35), (-8, 8, -10, .8, .2),
+               (8, -5, 15, .64, .3))
+_FACTOR = 4
+_VIEW = 56
+_SIZE = _VIEW * _FACTOR
+_CENTER = _SIZE / 2
 
 
-def _noise3d(x: float, y: float, z: float, seed: int) -> float:
-    """Small deterministic gradient-noise field for seamless animated ribbons."""
-    x0, y0, z0 = math.floor(x), math.floor(y), math.floor(z)
-    xf, yf, zf = x - x0, y - y0, z - z0
-    u, v, w = _noise_fade(xf), _noise_fade(yf), _noise_fade(zf)
+def _clamp(value, low=0.0, high=1.0):
+    return max(low, min(high, value))
+
+
+def _mix(a, b, amount):
+    return tuple(round(x + (y - x) * amount) for x, y in zip(a, b))
+
+
+def _membrane_color(color, index):
+    hue, lightness, saturation = colorsys.rgb_to_hls(*(c / 255 for c in color))
+    dh, ds, dl, _, _ = _VARIATIONS[index]
+    rgb = colorsys.hls_to_rgb((hue + dh / 360) % 1,
+                             _clamp(lightness + (dl + 4) / 100, .20, .78),
+                             _clamp(saturation + ds / 100, .35, 1))
+    return tuple(round(c * 255) for c in rgb)
+
+
+def _point(x, y):
+    return _CENTER + x * _FACTOR, _CENTER + y * _FACTOR
+
+
+def _circle(x, y, radius):
+    return (*_point(x - radius, y - radius), *_point(x + radius, y + radius))
+
+
+def _layer(color, mask):
+    image = Image.new("RGBA", (_SIZE, _SIZE), color)
+    image.putalpha(mask)
+    return image
+
+
+def _mask():
+    return Image.new("L", (_SIZE, _SIZE))
+
+
+def _opacity(mask, opacity):
+    return mask.point([round(i * opacity) for i in range(256)])
+
+
+def _screen(base, source):
+    # CSS screen blending with correct source-over alpha, including transparent pixels.
+    rgb = source.convert("RGB")
+    blended = ImageChops.screen(base.convert("RGB"), rgb)
+    blended = Image.composite(blended, rgb, base.getchannel("A"))
+    blended.putalpha(source.getchannel("A"))
+    base.alpha_composite(blended)
+
+
+def _stops_at(stops, t):
+    for (a, first, alpha1), (b, second, alpha2) in zip(stops, stops[1:]):
+        if t <= b:
+            fraction = _clamp((t - a) / (b - a))
+            alpha = alpha1 + (alpha2 - alpha1) * fraction
+            # CSS interpolates in premultiplied color space.
+            if alpha > 0:
+                color = tuple(round((x * alpha1 * (1 - fraction) + y * alpha2 * fraction) / alpha)
+                              for x, y in zip(first, second))
+            else:
+                color = first
+            return color + (round(alpha * 255),)
+    _, color, alpha = stops[-1]
+    return color + (round(alpha * 255),)
+
+
+def _radial(cx, cy, rx, ry, stops):
+    # Cached per accent, not regenerated every frame.
+    lookup = [_stops_at(stops, i / 1024) for i in range(1025)]
+    pixels = []
+    for y in range(_SIZE):
+        dy = ((y + .5 - _CENTER) / _FACTOR - cy) / ry
+        for x in range(_SIZE):
+            dx = ((x + .5 - _CENTER) / _FACTOR - cx) / rx
+            pixels.append(lookup[min(1024, round(math.hypot(dx, dy) * 1024))])
+    image = Image.new("RGBA", (_SIZE, _SIZE))
+    image.putdata(pixels)
+    return image
+
+
+@lru_cache(maxsize=12)
+def _glass_assets(color):
+    circle = _mask()
+    ImageDraw.Draw(circle).ellipse(_circle(0, 0, 18), fill=255)
+    shadow = _layer(color, _opacity(circle.filter(ImageFilter.GaussianBlur(2.5 * _FACTOR)), .12))
+    # Original 36px body: surface-strong 70% / accent 30%, fading to 4% accent.
+    center_color = _mix((15, 23, 33), color, .30 / .972)
+    body = _radial(-1.8, -3.6, 27, 30, ((0, center_color, .972), (.74, color, .04), (1, color, .04)))
+    body.putalpha(ImageChops.multiply(body.getchannel("A"), circle))
+    shadow.alpha_composite(body)
+    highlight = _radial(-8.1, -8.42, 23, 24, ((0, color, .12), (.40, color, 0), (1, color, 0)))
+    highlight.putalpha(ImageChops.multiply(highlight.getchannel("A"), circle))
+    shadow.alpha_composite(highlight)
+    gradients = []
+    for index in range(5):
+        shade = _membrane_color(color, index)
+        gradients.append(_radial(-5, -6, 25, 25, (
+            (0, _mix(shade, (255, 255, 255), .18), .65),
+            (.34, shade, .90), (.75, shade, .45), (1, shade, .08))))
+    return shadow, tuple(gradients)
+
+
+@lru_cache(maxsize=16)
+def _permutation(seed):
+    import random
+    values = list(range(256))
+    random.Random(seed).shuffle(values)
+    return values * 2
+
+
+def _simplex3d(x, y, z, seed):
+    # Same 3D simplex gradient lattice as simplex-noise, with reproducible seeds.
+    p = _permutation(seed)
     gradients = ((1, 1, 0), (-1, 1, 0), (1, -1, 0), (-1, -1, 0),
                  (1, 0, 1), (-1, 0, 1), (1, 0, -1), (-1, 0, -1),
                  (0, 1, 1), (0, -1, 1), (0, 1, -1), (0, -1, -1))
-
-    def corner(dx: int, dy: int, dz: int) -> float:
-        value = (x0 + dx) * 374761393 ^ (y0 + dy) * 668265263
-        value ^= (z0 + dz) * 2147483647 ^ seed * 1274126177
-        value &= 0xFFFFFFFF
-        value = (value ^ (value >> 13)) * 1274126177 & 0xFFFFFFFF
-        gx, gy, gz = gradients[value % len(gradients)]
-        return (gx * (xf - dx) + gy * (yf - dy) + gz * (zf - dz)) * 0.70710678
-
-    def lerp(a: float, b: float, amount: float) -> float:
-        return a + (b - a) * amount
-
-    x00 = lerp(corner(0, 0, 0), corner(1, 0, 0), u)
-    x10 = lerp(corner(0, 1, 0), corner(1, 1, 0), u)
-    x01 = lerp(corner(0, 0, 1), corner(1, 0, 1), u)
-    x11 = lerp(corner(0, 1, 1), corner(1, 1, 1), u)
-    return max(-1.0, min(1.0, lerp(lerp(x00, x10, v), lerp(x01, x11, v), w) * 1.75))
+    skew = (x + y + z) / 3
+    i, j, k = math.floor(x + skew), math.floor(y + skew), math.floor(z + skew)
+    unskew = (i + j + k) / 6
+    x, y, z = x - i + unskew, y - j + unskew, z - k + unskew
+    rank = sorted(range(3), key=lambda axis: (x, y, z)[axis], reverse=True)
+    total = 0.0
+    for step in range(4):
+        di, dj, dk = (int(axis in rank[:step]) for axis in range(3))
+        a, b, c = x - di + step / 6, y - dj + step / 6, z - dk + step / 6
+        weight = .6 - a * a - b * b - c * c
+        if weight > 0:
+            gx, gy, gz = gradients[p[((i + di) & 255) + p[((j + dj) & 255) + p[(k + dk) & 255]]] % 12]
+            total += weight ** 4 * (gx * a + gy * b + gz * c)
+    return 32 * total
 
 
-def _membrane_color(color: tuple[int, int, int], layer: int) -> tuple[int, int, int]:
-    hue, saturation, value = colorsys.rgb_to_hsv(*(channel / 255.0 for channel in color))
-    hue_shift = (-0.025, -0.012, 0.0, 0.018, 0.034)[layer]
-    saturation_shift = (0.10, -0.05, 0.0, 0.08, -0.03)[layer]
-    value_scale = (0.86, 1.03, 0.92, 1.10, 0.98)[layer]
-    rgb = colorsys.hsv_to_rgb((hue + hue_shift) % 1.0,
-                              max(0.2, min(1.0, saturation + saturation_shift)),
-                              max(0.12, min(1.0, value * value_scale)))
-    return tuple(round(channel * 255) for channel in rgb)
+def _fibers(color, time, drive):
+    back, front = Image.new("RGBA", (_SIZE, _SIZE)), Image.new("RGBA", (_SIZE, _SIZE))
+    for index in range(2):
+        phase = (1.3, 3.7)[index]
+        clock = time * (.19 + index * .025) + phase
+        radius = 18.1 - index * 1.55
+        spatial = .65 + index * .38
+        intensity = (.12 + drive * 2.1) * (1 + index * .08)
+        seed = 101 + index * 61
+        vertices = []
+        for step in range(64):
+            angle = step * math.tau / 64
+            co, si = math.cos(angle), math.sin(angle)
+            def displacement(channel):
+                return (_simplex3d(co * spatial + channel, si * spatial, clock, seed) * .88
+                        + _simplex3d(co * 1.8 + channel, si * 1.8, clock * .8 + 13.7, seed) * .12)
+            x = co * radius + displacement(0) * intensity
+            y = si * radius * (.84 + index * .05) + displacement(17.3) * intensity
+            z = math.sin(angle + clock * .4 + phase) * 4 + displacement(39.1) * intensity * 1.5
+            width = (.105 - index * .015) * (1 + .65 * _simplex3d(co + 61, si, clock * .6, seed))
+            perspective = 1 / (1 - z / 65)
+            vertices.append((x, y, z, co, si, width, perspective))
+        def point(step, side):
+            x, y, _, co, si, width, perspective = vertices[step % 64]
+            return ((x + side * co * width) * perspective, (y + side * si * width) * perspective)
+        def curve(step, side):
+            p0, p1, p2, p3 = (point(step + offset, side) for offset in (-1, 0, 1, 2))
+            c1 = tuple(b + (c - a) / 6 for a, b, c in zip(p0, p1, p2))
+            c2 = tuple(c - (d - b) / 6 for b, c, d in zip(p1, p2, p3))
+            return [tuple((1-t)**3*a + 3*(1-t)**2*t*b + 3*(1-t)*t*t*c + t**3*d
+                          for a, b, c, d in zip(p1, c1, c2, p2))
+                    for t in (0, 1/3, 2/3, 1)]
+        rotation = math.radians(clock * 13 + index * 110)
+        cr, sr = math.cos(rotation), math.sin(rotation)
+        stops = ((0, color, .12), (.38, color, .32),
+                 (.55, _mix(color, (255, 255, 255), .35), .85),
+                 (.70, color, .32), (1, color, .08))
+        # Two continuous filled fibers; the original never uses thick strokes.
+        for step in range(64):
+            x, y, z, *_ = vertices[step]
+            is_front = z + vertices[(step + 1) % 64][2] >= 0
+            target = front if is_front else back
+            gradient_x, gradient_y = x * cr + y * sr, -x * sr + y * cr
+            rgba = _stops_at(stops, _clamp(((gradient_x + 18) * 36 + (gradient_y + 10) * 20) / 1696))
+            opacity = .65 * (1 if is_front else .3)
+            polygon = curve(step, 1) + list(reversed(curve(step, -1)))
+            ImageDraw.Draw(target).polygon([_point(*p) for p in polygon],
+                                           fill=rgba[:3] + (round(rgba[3] * opacity),))
+    return back, front
+
+
+def _membrane(base, color, index, angle, time, gradient):
+    phase = index * 1.37
+    turn = math.radians(angle)
+    tilt = (.25, .9, 1.9, 2.6, .55)[index] + math.sin(time * .43 + phase) * .22
+    sway = (-.5, .65, -.85, .3, .9)[index] + math.sin(time * .31 + phase) * .2
+    roll = (-.65, .8, -.3, 1.2, -1.05)[index] + math.sin(time * .23 + phase) * .12
+    curvature = (.35, .8, 1.1, .55, .95)[index] + math.sin(time * (.38 + index * .06) + phase) * .22
+    radius = 12.5 + index * .35
+    ct, st, ci, si = math.cos(turn), math.sin(turn), math.cos(tilt), math.sin(tilt)
+    cs, ss, cr, sr = math.cos(sway), math.sin(sway), math.cos(roll), math.sin(roll)
+    def project(x, y):
+        bent = math.sin(curvature * x) / curvature
+        z = (1 - math.cos(curvature * x)) / curvature - curvature / 6
+        rx, ry = bent * ct - y * st, bent * st + y * ct
+        ty, tz = ry * ci - z * si, ry * si + z * ci
+        tx, depth = rx * cs + tz * ss, -rx * ss + tz * cs
+        perspective = 1 / (1 - depth * .18)
+        return _point((tx * cr - ty * sr) * radius * perspective,
+                      (tx * sr + ty * cr) * radius * perspective)
+    mask = _mask()
+    draw = ImageDraw.Draw(mask)
+    # One compound coverage mask, matching the SVG's seamless 32 x 24 fill.
+    rows = []
+    for row in range(33):
+        y = -1 + row / 16
+        half = math.sqrt(max(0, 1 - y*y))
+        rows.append([project(half * (-1 + step / 12), y) for step in range(25)])
+    for a, b in zip(rows, rows[1:]):
+        draw.polygon(a + b[::-1], fill=255)
+    shade = _membrane_color(color, index)
+    _, _, _, opacity, glow = _VARIATIONS[index]
+    surface = gradient.copy()
+    surface.putalpha(_opacity(ImageChops.multiply(gradient.getchannel("A"), mask), .25))
+    edge = _mask()
+    points = [project(math.cos(step * math.tau / 128), math.sin(step * math.tau / 128))
+              for step in range(128)]
+    ImageDraw.Draw(edge).line(points + points[:1], fill=46, width=max(1, round(.3 * _FACTOR)))
+    surface.alpha_composite(_layer(shade, edge))
+    surface.putalpha(_opacity(surface.getchannel("A"), opacity))
+    shadow = _layer(shade, surface.getchannel("A").filter(ImageFilter.GaussianBlur(glow * _FACTOR)))
+    _screen(base, shadow)
+    _screen(base, surface)
 
 
 def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False,
                    amplitude: float = 0.0, animation_time: float = 0.0,
-                  scale_level: float | None = None, accent: str | None = None,
-                  idle_color: str | None = None, show_timer: bool = True,
-                  ribbon_angles: tuple[float, ...] | list[float] | None = None) -> Image.Image:
-    """Render a glassy, audio-reactive five-membrane orb inspired by M4Proxy."""
-    factor = 3
-    size = 48 * factor
-    canvas_size = 56 * factor
-    center = size / 2
-    level = max(0.0, min(1.0, amplitude))
-    drive = level ** 0.8
-    scale_drive = level if scale_level is None else max(0.0, min(1.0, scale_level))
+                   scale_level: float | None = None, accent: str | None = None,
+                   idle_color: str | None = None, show_timer: bool = True,
+                   ribbon_angles: tuple[float, ...] | list[float] | None = None,
+                   surface_time: float | None = None) -> Image.Image:
+    """Raster port of the M4Proxy cPush orb; no extra decorative wireframe."""
+    level = _clamp(amplitude)
+    drive = level ** .8
+    scale_drive = level if scale_level is None else _clamp(scale_level)
     color_hex = _indicator_color(playing, cancelled, accent, idle_color)
     color = tuple(int(color_hex[index:index + 2], 16) for index in (1, 3, 5))
-
-    orb = Image.new('RGBA', (size, size))
-    sphere_radius = 17.2 * factor
-    sphere_mask = Image.new('L', (size, size))
-    mask_draw = ImageDraw.Draw(sphere_mask)
-    mask_draw.ellipse((center - sphere_radius, center - sphere_radius,
-                       center + sphere_radius, center + sphere_radius), fill=255)
-
-    # cPush-style glass body: a tinted radial surface, broad reflected light,
-    # and a soft breathing core. Avoid a hard center spot at taskbar scale.
-    glow = Image.new('RGBA', (size, size))
-    glow_draw = ImageDraw.Draw(glow)
-    halo_radius = (19.5 + level * 2.5) * factor
-    glow_draw.ellipse((center - halo_radius, center - halo_radius,
-                       center + halo_radius, center + halo_radius), fill=color + (92,))
-    orb.alpha_composite(glow.filter(ImageFilter.GaussianBlur(3.8 * factor)))
-
-    draw = ImageDraw.Draw(orb)
-    draw.ellipse((center - sphere_radius, center - sphere_radius,
-                  center + sphere_radius, center + sphere_radius), fill=color + (224,))
-    # Layered translucent highlights create a smooth radial falloff after downsampling.
-    for step in range(30, 0, -1):
-        radius = sphere_radius * step / 30
-        amount = max(0, 30 - step) / 30
-        highlight_color = tuple(round(channel + (255 - channel) * amount * 0.42)
-                                for channel in color)
-        offset_x, offset_y = -2.0 * factor * amount, -3.0 * factor * amount
-        draw.ellipse((center - radius * 0.94 + offset_x, center - radius + offset_y,
-                      center + radius * 0.94 + offset_x, center + radius + offset_y),
-                     fill=highlight_color + (round(18 + amount * 30),))
-
-    # Wide blurred reflections (not a dot) move with the cPush breathing phase.
-    core = Image.new('RGBA', (size, size))
-    core_draw = ImageDraw.Draw(core)
-    reflection_phase = math.sin(animation_time * 1.1)
-    core_draw.ellipse((center - 9 * factor + reflection_phase * factor,
-                       center - 9 * factor, center + 3 * factor + reflection_phase * factor,
-                       center + 4 * factor), fill=(218, 255, 249, 42 + int(level * 18)))
-    core_draw.ellipse((center - 2 * factor, center - 2 * factor,
-                       center + 8 * factor, center + 8 * factor),
-                      fill=tuple(round(channel * .68 + 255 * .32) for channel in color) + (26,))
-    core = core.filter(ImageFilter.GaussianBlur(3.6 * factor))
-    core.putalpha(ImageChops.multiply(core.getchannel('A'), sphere_mask))
-    orb.alpha_composite(core)
-    orb.putalpha(ImageChops.multiply(orb.getchannel('A'), sphere_mask))
-
-    # Port of M4Proxy cPush's five animated, bent membrane surfaces. The
-    # taskbar uses a raster overlay rather than SVG, but keeps the same
-    # cylindrical bend, 3-D projection, orbiting angle and membrane palette.
-    curvature_base = (0.35, 0.8, 1.1, 0.55, 0.95)
-    tilt_base = (0.25, 0.9, 1.9, 2.6, 0.55)
-    sway_base = (-0.5, 0.65, -0.85, 0.3, 0.9)
-    roll_base = (-0.65, 0.8, -0.3, 1.2, -1.05)
-    angle_offsets = (0.54, 2.15, 4.12, 5.38, 1.72)
-    for layer in range(5):
-        phase = layer * 1.37
-        # Match cPush's independently integrated ribbon angles (degrees/sec),
-        # falling back to an equivalent deterministic idle animation for
-        # callers that don't supply a live audio-driven angle.
-        turn = (math.radians(ribbon_angles[layer]) if ribbon_angles and layer < len(ribbon_angles)
-                else angle_offsets[layer] + animation_time * (0.17 + drive * 0.12))
-        tilt = tilt_base[layer] + math.sin(animation_time * 0.43 + phase) * 0.22
-        sway = sway_base[layer] + math.sin(animation_time * 0.31 + phase) * 0.20
-        roll = roll_base[layer] + math.sin(animation_time * 0.23 + phase) * 0.12
-        curvature = curvature_base[layer] + math.sin(animation_time * (0.38 + layer * 0.06) + phase) * 0.22
-        radius = 12.5 + layer * 0.35
-        ct, st = math.cos(turn), math.sin(turn)
-        ci, si = math.cos(tilt), math.sin(tilt)
-        cs, ss = math.cos(sway), math.sin(sway)
-        cr, sr = math.cos(roll), math.sin(roll)
-        shade = _membrane_color(color, layer)
-        surface = Image.new('RGBA', (size, size))
-        surface_draw = ImageDraw.Draw(surface)
-        def project(x: float, y: float) -> tuple[float, float, float]:
-            bent_x = math.sin(curvature * x) / curvature
-            z = (1.0 - math.cos(curvature * x)) / curvature - curvature / 6.0
-            rx, ry = bent_x * ct - y * st, bent_x * st + y * ct
-            ty, tz = ry * ci - z * si, ry * si + z * ci
-            tx, depth = rx * cs + tz * ss, -rx * ss + tz * cs
-            perspective = 1.0 / (1.0 - depth * 0.18)
-            px = (tx * cr - ty * sr) * radius * perspective
-            py = (tx * sr + ty * cr) * radius * perspective
-            return center + px * factor, center + py * factor, depth
-
-        # Match cPush's 32 bands by 24 samples after
-        # supersampled 56px taskbar icon is downscaled, at a low repaint cost.
-        for strip in range(32):
-            y0, y1 = -1.0 + strip / 16.0, -1.0 + (strip + 1) / 16.0
-            points: list[tuple[float, float]] = []
-            depth_total = 0.0
-            for y, direction in ((y0, 1.0), (y1, -1.0)):
-                half_width = math.sqrt(max(0.0, 1.0 - y * y))
-                for step in range(25):
-                    x = half_width * (-1.0 + step / 12.0) * direction
-                    px, py, depth = project(x, y)
-                    points.append((px, py))
-                    depth_total += depth
-            depth = depth_total / len(points)
-            midpoint_x = sum(point[0] for point in points) / len(points)
-            midpoint_y = sum(point[1] for point in points) / len(points)
-            light_distance = math.hypot(midpoint_x - (center - 5 * factor),
-                                        midpoint_y - (center - 6 * factor)) / (24 * factor)
-            reflected = math.exp(-light_distance * light_distance * 1.7)
-            shade_scale = max(0.62, min(1.42, 0.88 + depth * 0.026 + (0.16 - abs(y0)) * 0.12))
-            lit = tuple(max(0, min(255, round(
-                channel * shade_scale + (255 - channel) * min(0.82, reflected * (0.42 + max(0, depth) * 0.22))
-            ))) for channel in shade)
-            alpha = int((106 + drive * 66) * (0.68 + (layer % 2) * 0.12))
-            surface_draw.polygon(points, fill=lit + (alpha,))
-        edge = [project(math.cos(step / 128 * math.tau), math.sin(step / 128 * math.tau))
-                for step in range(128)]
-        edge_points = [(point[0], point[1]) for point in edge]
-        edge_alpha = 27 + int(drive * 34)
-        surface_draw.line(edge_points + [edge_points[0]], fill=shade + (edge_alpha + 24,),
-                          width=max(1, factor // 3), joint='curve')
-        # CSS mix-blend-mode:screen from cPush, constrained to the glass sphere.
-        surface_mask = ImageChops.multiply(surface.getchannel('A'), sphere_mask)
-        surface_mask = surface_mask.point(lambda value: min(220, round(value * 0.82)))
-        base_rgb = orb.convert('RGB')
-        screened = ImageChops.screen(base_rgb, surface.convert('RGB'))
-        mixed = Image.composite(screened, base_rgb, surface_mask)
-        mixed_rgba = mixed.convert('RGBA')
-        mixed_rgba.putalpha(orb.getchannel('A'))
-        orb = mixed_rgba
-
-    # Two very fine front/back fibers add the signature cPush depth without
-    # the sharp, over-amplified wobble of the previous sine-wave polygons.
-    for ribbon in range(2):
-        phase = 1.3 + ribbon * 2.4
-        radius = 18.1 - ribbon * 1.55
-        spatial_scale = 0.65 + ribbon * 0.38
-        ribbon_time = animation_time * (0.19 + ribbon * 0.025) + phase
-        vertices = []
-        for step in range(128):
-            angle = step / 128 * math.tau
-            cos_a, sin_a = math.cos(angle), math.sin(angle)
-            noise = _noise3d(cos_a * spatial_scale, sin_a * spatial_scale,
-                             ribbon_time, 101 + ribbon * 61)
-            detail = _noise3d(cos_a * 1.8 + 39.1, sin_a * 1.8,
-                              ribbon_time * 0.8 + 13.7, 117 + ribbon * 53)
-            intensity = (0.12 + drive * 2.1) * (1 + ribbon * 0.08)
-            displacement = (noise * 0.88 + detail * 0.12) * intensity
-            x = cos_a * radius + displacement
-            y = sin_a * radius * (0.84 + ribbon * 0.05) + detail * intensity
-            z = math.sin(angle + ribbon_time * 0.4 + phase) * 4.0 + noise * intensity * 1.5
-            perspective = 1.0 / (1.0 - z / 65.0)
-            vertices.append((center + x * factor * perspective,
-                             center + y * factor * perspective, z))
-        glow_line = Image.new('RGBA', (size, size))
-        glow_draw = ImageDraw.Draw(glow_line)
-        line_color = _membrane_color(color, 2 + ribbon)
-        for step, current in enumerate(vertices):
-            following = vertices[(step + 1) % len(vertices)]
-            is_front = (current[2] + following[2]) >= 0.0
-            alpha = (62 + int(drive * 48)) if not is_front else (150 + int(drive * 90))
-            glow_draw.line((current[0], current[1], following[0], following[1]),
-                           fill=line_color + (alpha,), width=max(2, factor))
-        orb.alpha_composite(glow_line.filter(ImageFilter.GaussianBlur(0.55 * factor)))
-        orb.alpha_composite(glow_line)
-
-    # The taskbar raster is much smaller than cPush's DOM orb. Preserve its
-    # signature flowing membranes as tapered, voice-driven ribbons instead of
-    # letting their translucent sheet edges disappear during the 56px downscale.
-    for layer in range(5):
-        angle_degrees = (ribbon_angles[layer] if ribbon_angles and layer < len(ribbon_angles)
-                         else math.degrees(animation_time * (0.17 + drive * 0.12) + layer * 1.37))
-        turn = math.radians(angle_degrees)
-        ct, st = math.cos(turn), math.sin(turn)
-        phase = layer * 1.37 + animation_time * (0.22 + layer * 0.015)
-        shade = _membrane_color(color, layer)
-        highlight = tuple(round(channel * .48 + 255 * .52) for channel in shade)
-        ribbon_layer = Image.new('RGBA', (size, size))
-        ribbon_draw = ImageDraw.Draw(ribbon_layer)
-        prior = None
-        for step in range(97):
-            t = -0.96 + step * 1.92 / 96
-            edge = math.sqrt(max(0.0, 1.0 - t * t))
-            wave = (math.sin(t * 2.55 + phase) * 0.26
-                    + math.sin(t * 4.1 - phase * 0.62) * 0.08)
-            x = t * 0.98
-            y = (wave + (layer - 2) * 0.095) * edge
-            x, y = x * ct - y * st, x * st + y * ct
-            perspective = 1.0 / max(0.5, 1.0 - math.sqrt(max(0.0, 1.0 - t * t - y * y)) * 0.11)
-            point = (center + x * sphere_radius * perspective,
-                     center + y * sphere_radius * perspective)
-            if prior is not None:
-                taper = max(0.22, edge)
-                width = max(2, round(factor * (2.0 + level * 0.58) * taper))
-                opacity = round((104 + drive * 70) * (0.72 + (layer % 3) * 0.08) * taper)
-                ribbon_draw.line((prior, point), fill=shade + (opacity,), width=width)
-                ribbon_draw.line((prior, point), fill=highlight + (min(220, opacity + 34),),
-                                 width=max(1, round(width * 0.34)))
-            prior = point
-        ribbon_layer.putalpha(ImageChops.multiply(ribbon_layer.getchannel('A'), sphere_mask))
-        orb.alpha_composite(ribbon_layer.filter(ImageFilter.GaussianBlur(0.9 * factor)))
-        orb.alpha_composite(ribbon_layer)
-
-    # Keep transparent room around the orb so its audio-driven expansion is
-    # not clipped by the fixed tray image bounds. The tray window is 36px.
-    canvas = Image.new('RGBA', (canvas_size, canvas_size))
-    offset = (canvas_size - size) // 2
-    canvas.alpha_composite(orb, (offset, offset))
-    idle_breathe = 0.018 * (0.5 + 0.5 * math.sin(animation_time * 1.3)) if not playing else 0.0
-    scale = min(1.32, 1.0 + scale_drive * 0.32 + idle_breathe)
+    glass, gradients = _glass_assets(color)
+    canvas = glass.copy()
+    back, front = _fibers(color, animation_time, drive)
+    canvas.alpha_composite(back)
+    time = animation_time if surface_time is None else surface_time
+    for index in range(5):
+        angle = (ribbon_angles[index] if ribbon_angles and index < len(ribbon_angles)
+                 else (31, 123, 236, 308, 98)[index] + time * 16)
+        _membrane(canvas, color, index, angle, time, gradients[index])
+    # Original CSS breathing core: subtle, accent-tinted, no opaque center.
+    core = _mask()
+    breath = math.sin(time * math.pi / 1.8)
+    ImageDraw.Draw(core).ellipse(_circle(-2 + breath, -1.5, 2.1), fill=82)
+    core = core.filter(ImageFilter.GaussianBlur(1.2 * _FACTOR))
+    canvas.alpha_composite(_layer(_mix(color, (255, 255, 255), .30), core))
+    canvas.alpha_composite(front)
+    # cPush scales the entire 36px scene, not its individual layers.
+    scale = 1 + scale_drive * .32
+    if not playing:
+        scale = 1 + (scale - 1) * (not cancelled)
     if scale > 1.001:
-        scaled_size = round(canvas_size * scale)
+        scaled_size = round(_SIZE * scale)
         scaled = canvas.resize((scaled_size, scaled_size), Image.Resampling.LANCZOS)
-        canvas = scaled.crop(((scaled.width - canvas_size) // 2, (scaled.height - canvas_size) // 2,
-                              (scaled.width + canvas_size) // 2, (scaled.height + canvas_size) // 2))
-
+        offset = (scaled_size - _SIZE) // 2
+        canvas = scaled.crop((offset, offset, offset + _SIZE, offset + _SIZE))
     result = canvas.resize((56, 56), Image.Resampling.LANCZOS)
-    # Drop sub-visible Lanczos residue so the overlay edges stay truly transparent.
-    result.putalpha(result.getchannel('A').point(lambda value: 0 if value < 2 else value))
-    # Timer only during preparation (yellow phase). When playing, hide it.
+    result.putalpha(result.getchannel("A").point(lambda value: 0 if value < 2 else value))
     if show_timer and not cancelled and not playing:
         label = str(max(0, elapsed_seconds))
         font_size = 20 if len(label) <= 2 else 16 if len(label) == 3 else 12
         try:
-            font = ImageFont.truetype('arialbd.ttf', font_size)
+            font = ImageFont.truetype("arialbd.ttf", font_size)
         except OSError:
-            font = ImageFont.truetype('DejaVuSans-Bold.ttf', font_size)
-        ImageDraw.Draw(result).text((28, 28), label, font=font, anchor='mm', fill='#ffffff')
+            try:
+                font = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
+            except OSError:
+                font = ImageFont.load_default()
+        ImageDraw.Draw(result).text((28, 28), label, font=font, anchor="mm", fill="#ffffff")
     return result
 
 

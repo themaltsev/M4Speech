@@ -29,7 +29,7 @@ with TemporaryDirectory() as d:
     state.activity_key = None
     state.config = {"UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#ffd43b"}
     state.icon = SimpleNamespace()
-    state.activity_overlay = SimpleNamespace(set_indicator=Mock())
+    state.activity_overlay = SimpleNamespace(set_indicator=Mock(), ensure_visible=Mock())
     with patch('windows.tray.indicator_icon', return_value=object()):
         state._update_activity()
         assert state.activity_overlay.set_indicator.call_args.args[1]  # Idle orb stays visible.
@@ -75,3 +75,29 @@ assert not rect_visible((1623, 1038, 1663, 1074), (0, 0, 1024, 768))
 assert rect_visible((960, 728, 1024, 768), (0, 0, 1024, 768))
 assert rect_visible((-1270, 10, -1230, 50), (-1280, 0, 1920, 1080))
 print('Activity indicator placement: rejects off-screen UIA anchors and accepts visible monitor bounds: OK')
+
+
+# Native renderer regression: transparent corners, accent-sensitive appearance,
+# deterministic geometry, independent surface clock and full-scene voice expansion.
+from windows.tray import indicator_icon, _simplex3d
+from windows.audio_level import write_pcm_level
+import struct
+idle = indicator_icon(show_timer=False, idle_color="#32B8C7", animation_time=1)
+active = indicator_icon(playing=True, accent="#32B8C7", amplitude=1,
+                        scale_level=1, animation_time=1, show_timer=False)
+assert idle.mode == active.mode == "RGBA" and idle.size == active.size == (56, 56)
+assert idle.getpixel((0, 0))[3] == active.getpixel((0, 0))[3] == 0
+assert idle.getchannel("A").getbbox() is not None
+assert idle.tobytes() == indicator_icon(show_timer=False, idle_color="#32B8C7", animation_time=1).tobytes()
+assert idle.tobytes() != indicator_icon(show_timer=False, idle_color="#FF5656", animation_time=1).tobytes()
+assert active.tobytes() != indicator_icon(playing=True, accent="#32B8C7", amplitude=1,
+                                         scale_level=1, animation_time=1, surface_time=3,
+                                         show_timer=False).tobytes()
+assert active.getchannel("A").getbbox()[0] < idle.getchannel("A").getbbox()[0]
+assert abs(_simplex3d(0, 0, 0, 101)) < 1e-8
+with TemporaryDirectory() as d:
+    level_path = Path(d) / "level"
+    assert write_pcm_level(level_path, b"\0\0" * 100) == 0
+    level = write_pcm_level(level_path, struct.pack("<h", 3277) * 100)
+    assert abs(level - (0.1 - .018) * 7) < .001
+print("M4Proxy orb raster and RMS contract: OK")

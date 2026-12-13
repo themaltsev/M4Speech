@@ -17,10 +17,8 @@ def write_pcm_level(path: Path, pcm: bytes, volume: float = 1.0) -> float:
         samples = array.array("h")
         samples.frombytes(pcm[:count * 2])
         rms = math.sqrt(sum(sample * sample for sample in samples) / count) / 32768.0
-        audible = max(0.0, rms * max(0.0, min(1.0, volume)) - 0.002)
-        # Match the web analyser's gain: ordinary speech should drive the orb
-        # visibly rather than changing its radius by a fraction of one pixel.
-        level = max(0.0, min(1.0, audible * 10.0)) ** 0.8
+        audible = rms * max(0.0, min(1.0, volume))
+        level = max(0.0, min(1.0, (audible - 0.018) * 7.0))
     write_level(path, level)
     return level
 
@@ -96,7 +94,7 @@ def monitor_system_output(path: Path, playing_path: Path, stop: threading.Event,
                         write_level(path, 0.0)
                         continue
                     rms = float(np.sqrt(np.mean(np.square(samples, dtype=np.float64))))
-                    level = max(0.0, min(1.0, rms * 10.0)) ** 0.8
+                    level = max(0.0, min(1.0, (rms - 0.018) * 7.0))
                     write_level(path, level)
         except Exception as error:
             clear_level(path)

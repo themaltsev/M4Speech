@@ -141,6 +141,7 @@ class Runtime:
         self.activity_filament_level = 0.0
         self.activity_scale_level = 0.0
         self.activity_animation_time = 0.0
+        self.activity_surface_time = 0.0
         self.activity_ribbon_angles = [31.0, 123.0, 236.0, 308.0, 98.0]
         self.activity_ribbon_speed = 16.0
         self.last_activity_mode = None
@@ -318,6 +319,7 @@ class Runtime:
             image = indicator_icon(
                 playing=motion_active, amplitude=level,
                 scale_level=scale_level, animation_time=self.activity_animation_time,
+                surface_time=self.activity_surface_time,
                 accent=str(request.get("accent") or settings.get("UI_ACCENT", "#25C98A")),
                 idle_color=str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7")),
                 show_timer=False, ribbon_angles=self.activity_ribbon_angles,
@@ -911,14 +913,15 @@ class Runtime:
             1.0 - math.exp(-amplitude_delta / response_time)
         )
         self.activity_amplitude_at = amplitude_at
-        amplitude = self.activity_amplitude if playing else 0.0
+        amplitude = self.activity_amplitude if playing and self.activity_amplitude > 0.025 else 0.0
         filament_level = getattr(self, "activity_filament_level", 0.0)
         filament_response = 0.065 if amplitude > filament_level else 0.7
         filament_level += (amplitude - filament_level) * (1.0 - math.exp(-amplitude_delta / filament_response))
         self.activity_filament_level = filament_level
         scale_level = getattr(self, "activity_scale_level", 0.0)
-        scale_response = 0.065 if amplitude > scale_level else 0.16
-        scale_level += (amplitude - scale_level) * (1.0 - math.exp(-amplitude_delta / scale_response))
+        scale_target = raw_amplitude if playing else 0.0
+        scale_response = 0.12 if scale_target > scale_level else 0.22
+        scale_level += (scale_target - scale_level) * (1.0 - math.exp(-amplitude_delta / scale_response))
         self.activity_scale_level = scale_level
         last_meter_log_at = getattr(self, "last_orb_meter_log_at", 0.0)
         if playing and monotonic_now - last_meter_log_at >= 1.0:
@@ -931,14 +934,21 @@ class Runtime:
         self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * animation_rate
         # Port cPush's shared audio-reactive angular velocity and five
         # independent ribbon speed factors to the continuously rendered tray orb.
-        target_speed = 16.0 + drive * 190.0 / 1.4
+        self.activity_surface_time = getattr(self, "activity_surface_time", 0.0) + amplitude_delta
+        voice_drive = amplitude ** 1.15
+        target_speed = 16.0 + voice_drive * 190.0 / 1.4
+        self.activity_ribbon_speed = getattr(self, "activity_ribbon_speed", 16.0)
+        self.activity_ribbon_angles = getattr(self, "activity_ribbon_angles", [31.0, 123.0, 236.0, 308.0, 98.0])
         speed_response = 1.4 if target_speed > self.activity_ribbon_speed else 0.45
         self.activity_ribbon_speed += (target_speed - self.activity_ribbon_speed) * (
             1.0 - math.exp(-speed_response * amplitude_delta)
         )
         ribbon_speed_factors = (0.97, 1.03, 1.01, 0.99, 1.02)
         for index, factor in enumerate(ribbon_speed_factors):
-            self.activity_ribbon_angles[index] += self.activity_ribbon_speed * factor * amplitude_delta
+            from windows.tray import _simplex3d
+            noise = _simplex3d(self.activity_surface_time * (0.08 + index * .004),
+                               17.3 + index * 11, 39.1 + index * 7, 507)
+            self.activity_ribbon_angles[index] += self.activity_ribbon_speed * factor * (1 + .04 * noise) * amplitude_delta
         started = self.selection_started_at or self.hotkey_pressed_at
         if not started and pid:
             try:
@@ -1008,7 +1018,8 @@ class Runtime:
                                self.activity_animation_time, scale_level,
                                accent=accent_color, idle_color=idle_color,
                                show_timer=preparing and not playing,
-                               ribbon_angles=self.activity_ribbon_angles), visible
+                               ribbon_angles=self.activity_ribbon_angles,
+                               surface_time=self.activity_surface_time), visible
             )
         except Exception:
             self.log.exception("Activity orb render request failed mode=%s", mode)
