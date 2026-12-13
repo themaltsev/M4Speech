@@ -20,6 +20,13 @@ def contrast_text_color(background: str) -> str:
     return "#000000" if black_contrast >= white_contrast else "#FFFFFF"
 
 
+def _mix_with_white(color: str, amount: float) -> str:
+    value = _color(color, "#32b8c7").lstrip("#")
+    channels = [int(value[index:index + 2], 16) for index in (0, 2, 4)]
+    mixed = [round(channel + (255 - channel) * amount) for channel in channels]
+    return "#" + "".join(f"{channel:02X}" for channel in mixed)
+
+
 def _timer_label(seconds: int) -> tuple[str, int]:
     elapsed = max(0, seconds)
     if elapsed < 100:
@@ -37,7 +44,8 @@ def _timer_label(seconds: int) -> tuple[str, int]:
 def render_orb_svg(frame: int, playing: bool, accent: str = "#25C98A",
                    idle_color: str = "#32B8C7", timer_seconds: int | None = None) -> str:
     """Render a compact, Windows-style glass orb for the GNOME panel."""
-    color = _color(accent, "#26d979") if playing else _color(idle_color, "#32b8c7")
+    base_color = _color(accent, "#26d979") if playing else _color(idle_color, "#32b8c7")
+    color = base_color if playing else _mix_with_white(base_color, 0.38)
     phase = (frame % 16) * math.tau / 16 if playing else 0.0
     center = 24.0
     sphere_radius = 22.0
@@ -84,8 +92,9 @@ def render_orb_svg(frame: int, playing: bool, accent: str = "#25C98A",
         '</radialGradient>'
         '</defs>'
         f'<circle cx="{center:g}" cy="{center:g}" r="{sphere_radius + 1.4:g}" '
-        f'fill="{color}" fill-opacity=".28"/>'
-        f'<circle cx="{center:g}" cy="{center:g}" r="{sphere_radius:g}" fill="url(#orb)"/>'
+        f'fill="{base_color}" fill-opacity=".34"/>'
+        f'<circle cx="{center:g}" cy="{center:g}" r="{sphere_radius:g}" fill="url(#orb)" '
+        f'stroke="#ffffff" stroke-opacity=".68" stroke-width="1.25"/>'
         f'{"".join(membranes)}'
         '<ellipse cx="17" cy="14" rx="9" ry="5" fill="#ffffff" fill-opacity=".32"/>'
         '<ellipse cx="24" cy="39" rx="12" ry="2.2" fill="#08101c" fill-opacity=".18"/>'

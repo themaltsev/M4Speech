@@ -52,6 +52,7 @@ class TrayActivityOverlay:
         self._last_placement_signature = None
         self._tracking_started = False
         self._screen_rect = None
+        self._fullscreen_hidden = False
         self._mouse_hook = None
         self._mouse_hook_proc = None
         self._mouse_hook_thread_id = 0
@@ -318,7 +319,47 @@ class TrayActivityOverlay:
             self._log_exception_throttled("place", "Activity orb placement step raised")
             return False
 
+    def _hide_for_fullscreen_foreground(self) -> bool:
+        """Hide the floating taskbar orb while another window covers a monitor."""
+        try:
+            import win32gui
+
+            foreground = win32gui.GetForegroundWindow()
+            if not foreground or foreground in {
+                int(getattr(self, "_window_hwnd", 0) or 0), int(self._tk_hwnd)
+            }:
+                fullscreen = False
+            else:
+                monitor = win32gui.MonitorFromWindow(foreground, 2)  # MONITOR_DEFAULTTONEAREST
+                monitor_rect = win32gui.GetMonitorInfo(monitor)["Monitor"]
+                window_rect = win32gui.GetWindowRect(foreground)
+                left, top, right, bottom = monitor_rect
+                win_left, win_top, win_right, win_bottom = window_rect
+                tolerance = 3
+                fullscreen = (win_left <= left + tolerance and win_top <= top + tolerance
+                              and win_right >= right - tolerance
+                              and win_bottom >= bottom - tolerance)
+        except Exception:
+            self._log_exception_throttled(
+                "fullscreen-detection", "Activity orb fullscreen-window detection failed")
+            fullscreen = False
+
+        if fullscreen:
+            if not self._fullscreen_hidden:
+                self.log.info("Activity orb hidden while a foreground window is fullscreen")
+            self._fullscreen_hidden = True
+            if self.window.state() != "withdrawn":
+                self.window.withdraw()
+            return True
+
+        if self._fullscreen_hidden:
+            self._fullscreen_hidden = False
+            self.log.info("Activity orb restored after fullscreen window closed")
+        return False
+
     def _place_once(self) -> bool:
+        if self._hide_for_fullscreen_foreground():
+            return False
         anchor = self._chevron_rect()
         if anchor is None:
             now = time.monotonic()
@@ -682,6 +723,8 @@ class TrayActivityOverlay:
         if not self.visible:
             return
         try:
+            if self._hide_for_fullscreen_foreground():
+                return
             import win32gui
             hwnd = self._resolve_native_hwnd()
             if self.window.state() != "normal" or not win32gui.IsWindowVisible(hwnd):
@@ -709,6 +752,8 @@ class TrayActivityOverlay:
         if not self.visible:
             return
         try:
+            if self._hide_for_fullscreen_foreground():
+                return
             if not self._place():
                 if self._screen_rect is None:
                     self._log_warning_throttled(

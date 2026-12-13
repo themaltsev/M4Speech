@@ -228,16 +228,6 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
         orb.alpha_composite(glow_line.filter(ImageFilter.GaussianBlur(0.55 * factor)))
         orb.alpha_composite(glow_line)
 
-    # A luminous off-centre core completes the glass sphere.
-    core = Image.new('RGBA', (size, size))
-    core_draw = ImageDraw.Draw(core)
-    core_radius = (3.4 + drive * 2.2) * factor
-    core_draw.ellipse((center - core_radius * .54, center - core_radius * .68,
-                       center + core_radius * .54, center + core_radius * .68),
-                      fill=(235, 255, 248, 72 + int(level * 74)))
-    orb.alpha_composite(core.filter(ImageFilter.GaussianBlur(2.2 * factor)))
-    orb.alpha_composite(core)
-
     # Keep transparent room around the orb so its audio-driven expansion is
     # not clipped by the fixed tray image bounds. The tray window is 36px.
     canvas = Image.new('RGBA', (canvas_size, canvas_size))
