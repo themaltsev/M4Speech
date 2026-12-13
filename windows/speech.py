@@ -75,6 +75,7 @@ def settings() -> dict[str, str]:
         "WINDOWS_TTS_VOICE": "",
         "MPV_PLAYBACK_SPEED": "1.35", "MPV_PLAYBACK_VOLUME": "100",
         "HOTKEY_SUPPRESS": "true",
+        "EDGE_FIRST_AUDIO_TIMEOUT": "8",
         "API_MAX_ATTEMPTS": "3", "API_RETRY_BASE_SECONDS": "1.5",
         "API_RETRY_MAX_SECONDS": "8", "MPV_PATH": "mpv",
         "HOTKEY": "alt+esc", "CHECK_UPDATES_ON_STARTUP": "false",
@@ -402,7 +403,12 @@ async def worker(text: str) -> int:
                 log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} ATTEMPT {attempt} {type(exc).__name__}: {exc}\n")
             if attempt >= max_attempts:
                 return 1
-            await asyncio.sleep(min(float(cfg["API_RETRY_MAX_SECONDS"]), float(cfg["API_RETRY_BASE_SECONDS"]) * 2 ** (attempt - 1)))
+            delay = min(float(cfg["API_RETRY_MAX_SECONDS"]), float(cfg["API_RETRY_BASE_SECONDS"]) * 2 ** (attempt - 1))
+            if engine == "edge":
+                delay = min(delay, 0.5)
+                with LOG.open("a", encoding="utf-8") as log:
+                    log.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} EDGE_RETRY next_attempt={attempt + 1} delay={delay:.2f}s\n")
+            await asyncio.sleep(delay)
         finally:
             if audio_path is not None:
                 audio_path.unlink(missing_ok=True)

@@ -1,7 +1,7 @@
 import asyncio, tempfile
 from pathlib import Path
 import edge_tts
-from windows.edge_stream import speak, PlaybackStartedError
+from windows.edge_stream import speak, PlaybackStartedError, FirstAudioTimeout, audio_chunks
 import av
 
 def settings():
@@ -57,3 +57,30 @@ async def test():
 asyncio.run(test())
 print(events)
 print('Incremental decode, playback before EOF, cancellation cleanup: OK')
+
+
+async def test_first_audio_deadline():
+    closed = []
+    events = []
+    async def stalled():
+        try:
+            yield {"type": "metadata"}
+            await asyncio.sleep(10)
+            yield {"type": "audio", "data": b"x"}
+        finally:
+            closed.append(True)
+    try:
+        async for _ in audio_chunks(stalled(), .05, lambda e, **m: events.append(e)):
+            raise AssertionError("Unexpected audio")
+    except FirstAudioTimeout:
+        pass
+    assert closed and events == ["EDGE_FIRST_AUDIO_TIMEOUT"]
+    async def slow_after_first():
+        yield {"type": "audio", "data": b"a"}
+        await asyncio.sleep(.1)
+        yield {"type": "audio", "data": b"b"}
+    chunks = [c["data"] async for c in audio_chunks(slow_after_first(), .05, lambda *a, **k: None)]
+    assert chunks == [b"a", b"b"]
+
+asyncio.run(test_first_audio_deadline())
+print("First audio deadline closes stalled stream; does not limit subsequent playback: OK")

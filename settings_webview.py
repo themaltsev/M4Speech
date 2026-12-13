@@ -553,6 +553,10 @@ class SettingsApi:
         return self._parent({"action": "test_voice"}) if self.system == "Windows" else {
             "ok": False, "message": "Проверка голоса доступна в Windows."}
 
+    def get_voice_test_status(self) -> dict[str, Any]:
+        return self._parent({"action": "get_voice_test_status"}) if self.system == "Windows" else {
+            "running": False, "ok": False, "message": "Проверка голоса доступна в Windows."}
+
     def check_updates(self) -> dict[str, Any]:
         release = check_latest_release()
         asset_prefix = {"Windows": "windows", "Linux": "linux"}.get(self.system, "windows")

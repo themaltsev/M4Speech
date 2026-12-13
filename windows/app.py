@@ -119,6 +119,7 @@ class Runtime:
         self.commands: queue.Queue[tuple[str, object]] = queue.Queue()
         self.listener = Listener(pipe_name, family="AF_PIPE")
         self.stop_server = threading.Event()
+        self.voice_test_status = {"running": False, "ok": False, "message": ""}
         self.diagnostic_stop = threading.Event()
         self.last_dispatch_at = time.monotonic()
         self.last_refresh_at = time.monotonic()
@@ -247,7 +248,7 @@ class Runtime:
                 try:
                     command = conn.recv()
                     action = command.get("m4speech_webview") if isinstance(command, dict) else None
-                    (self.log.debug if isinstance(action, dict) and action.get("action") in {"get_orb_preview", "get_logs"} else self.log.info)("IPC request received action=%s", str(action.get("action", "unknown"))[:64] if isinstance(action, dict) else command if isinstance(command, str) and command in {"settings", "background", "quit"} else "unknown")
+                    (self.log.debug if isinstance(action, dict) and action.get("action") in {"get_orb_preview", "get_logs", "get_voice_test_status"} else self.log.info)("IPC request received action=%s", str(action.get("action", "unknown"))[:64] if isinstance(action, dict) else command if isinstance(command, str) and command in {"settings", "background", "quit"} else "unknown")
                 except (OSError, EOFError):
                     # A client may disappear between connect/send/recv. This
                     # is per-connection failure, not a reason to stop listening.
@@ -340,15 +341,21 @@ class Runtime:
                        "CHECK_UPDATES_ON_STARTUP"}
             return {"settings": {key: value for key, value in self.current_settings().items() if key in allowed}}
         if action == "test_voice":
-            finished = threading.Event()
-            result: dict[str, object] = {}
+            if self.voice_test_status["running"]:
+                return {"running": True}
+            if self.speech.active_pid():
+                return {"error": "Сначала останови текущую озвучку."}
+            self.voice_test_status = {"running": True, "ok": False, "message": ""}
             def complete(ok: bool, message: str) -> None:
-                result.update(ok=ok, message=message)
-                finished.set()
-            self.test_voice(complete)
-            if not finished.wait(90):
-                return {"error": "Тест голоса не завершился за отведённое время."}
-            return result
+                self.voice_test_status = {"running": False, "ok": ok, "message": message}
+            try:
+                self.test_voice(complete)
+            except Exception:
+                self.voice_test_status = {"running": False, "ok": False, "message": "Не удалось запустить тест голоса."}
+                raise
+            return {"running": True}
+        if action == "get_voice_test_status":
+            return dict(self.voice_test_status)
         if action == "set_hotkey_capture":
             if bool(request.get("enabled")):
                 self.hotkey.begin_capture()

@@ -130,3 +130,9 @@ serve_scope["_serve_ipc"](fake_runtime)
 assert received_commands == [("quit", None)] and responses == ["ok"]
 assert len(issued_connections) == 2 and all(connection.closed for connection in issued_connections)
 print("Windows settings IPC: disconnected client no longer kills listener: OK")
+
+assert 'get_voice_test_status' in fallback
+assert 'finished.wait(90)' not in Path("windows/app.py").read_text(encoding="utf-8")
+assert 'id="m4-logo-accent"' in settings_html
+assert 'logo-tone-${channel}' in frontend
+print("Voice test status polling and accent logo contract: OK")

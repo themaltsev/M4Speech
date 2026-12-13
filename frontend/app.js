@@ -203,6 +203,9 @@
     $("#custom-accent").value = hex;
     const [r,g,b] = hex.slice(1).match(/../g).map(value => parseInt(value,16));
     const root = document.documentElement;
+    for (const [channel, value] of [["r", r], ["g", g], ["b", b]]) {
+      $(`#logo-tone-${channel}`).setAttribute("tableValues", `0 ${value / 255} 1`);
+    }
     root.style.setProperty("--accent", hex); root.style.setProperty("--accent-rgb", `${r},${g},${b}`);
     root.style.setProperty("--accent-bright", `color-mix(in srgb, ${hex} 68%, white)`);
     root.style.setProperty("--accent-soft", `rgba(${r},${g},${b},.12)`); root.style.setProperty("--accent-border", `rgba(${r},${g},${b},.36)`);
@@ -568,7 +571,19 @@
     state.voiceTestPolling = true;
     void watchVoiceTestOrb(orb);
     $("#runtime-status").textContent = "Проверяю выбранный голос…";
-    try { if (!await applySettings()) return; const result = await callApi("test_voice"); showToast(result.message, !result.ok); $("#runtime-status").textContent = result.message; }
+    try {
+      if (!await applySettings()) return;
+      let result = await callApi("test_voice");
+      const deadline = performance.now() + 90000;
+      while (result.running) {
+        if (performance.now() > deadline) throw new Error("Тест голоса превысил время ожидания");
+        await new Promise(resolve => setTimeout(resolve, 350));
+        result = await callApi("get_voice_test_status");
+      }
+      if (result.error) throw new Error(result.error);
+      showToast(result.message, !result.ok);
+      $("#runtime-status").textContent = result.message;
+    }
     catch (error) { showToast(error?.message || "Ошибка теста голоса", true); }
     finally {
       state.voiceTestPolling = false;
@@ -613,6 +628,8 @@
         { func: "get_hotkey_capture", params: [] },
         { func: "apply_settings", params: ["values"] },
         { func: "test_voice", params: [] },
+        { func: "get_voice_test_status", params: [] },
+        { func: "get_orb_preview", params: ["accent", "idle_color"] },
         { func: "check_updates", params: [] },
         { func: "open_release", params: ["url"] },
         { func: "start_update", params: [] },

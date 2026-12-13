@@ -5,6 +5,38 @@ import asyncio
 import time
 
 
+class FirstAudioTimeout(TimeoutError):
+    """The service did not deliver audio within the startup budget."""
+
+
+async def audio_chunks(stream, first_timeout, report):
+    """Bound time to first audio, including connection and metadata-only frames."""
+    deadline = asyncio.get_running_loop().time() + first_timeout
+    received = False
+    try:
+        while True:
+            try:
+                if received:
+                    chunk = await anext(stream)
+                else:
+                    remaining = deadline - asyncio.get_running_loop().time()
+                    if remaining <= 0:
+                        raise asyncio.TimeoutError
+                    chunk = await asyncio.wait_for(anext(stream), remaining)
+            except StopAsyncIteration:
+                return
+            except asyncio.TimeoutError as exc:
+                if received:
+                    raise
+                report("EDGE_FIRST_AUDIO_TIMEOUT", timeout_seconds=first_timeout)
+                raise FirstAudioTimeout(f"Edge TTS: нет аудио за {first_timeout:g} с") from exc
+            if chunk["type"] == "audio" and chunk.get("data"):
+                received = True
+                yield chunk
+    finally:
+        await stream.aclose()
+
+
 class PlaybackStartedError(RuntimeError):
     """Do not replay already spoken text if the network fails mid-stream."""
 
@@ -66,17 +98,19 @@ async def speak(text, cfg, playing_path, report):
     try:
         voice = cfg.get('EDGE_TTS_VOICE', '').strip() or 'ru-RU-SvetlanaNeural'
         report('EDGE_REQUEST', voice=voice)
+        first_timeout = max(1.0, min(30.0, float(cfg.get('EDGE_FIRST_AUDIO_TIMEOUT', '8'))))
         request = edge_tts.Communicate(text, voice=voice,
-            rate=cfg['EDGE_TTS_RATE'], volume=cfg['EDGE_TTS_VOLUME'], pitch=cfg['EDGE_TTS_PITCH'])
-        async for chunk in request.stream():
-            if chunk['type'] != 'audio':
-                continue
-            if not received:
-                received = True
-                report('EDGE_FIRST_CHUNK', elapsed_ms=round((time.perf_counter()-started)*1000))
-            total_bytes += len(chunk['data'])
-            for packet in decoder.parse(chunk['data']):
-                await consume(decoder.decode(packet))
+            rate=cfg['EDGE_TTS_RATE'], volume=cfg['EDGE_TTS_VOLUME'], pitch=cfg['EDGE_TTS_PITCH'],
+            connect_timeout=min(5, first_timeout), receive_timeout=20)
+        from contextlib import aclosing
+        async with aclosing(audio_chunks(request.stream(), first_timeout, report)) as chunks:
+            async for chunk in chunks:
+                if not received:
+                    received = True
+                    report('EDGE_FIRST_CHUNK', elapsed_ms=round((time.perf_counter()-started)*1000))
+                total_bytes += len(chunk['data'])
+                for packet in decoder.parse(chunk['data']):
+                    await consume(decoder.decode(packet))
         report('EDGE_DOWNLOAD_DONE', elapsed_ms=round((time.perf_counter()-started)*1000), bytes=total_bytes)
         if not received:
             raise RuntimeError('Edge TTS не вернул аудио')

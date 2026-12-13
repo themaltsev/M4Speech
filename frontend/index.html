@@ -8,6 +8,16 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+  <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute;pointer-events:none"><defs>
+    <filter id="m4-logo-accent" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer>
+        <feFuncR id="logo-tone-r" type="table" tableValues="0 .145 1"/>
+        <feFuncG id="logo-tone-g" type="table" tableValues="0 .788 1"/>
+        <feFuncB id="logo-tone-b" type="table" tableValues="0 .541 1"/>
+      </feComponentTransfer>
+    </filter>
+  </defs></svg>
   <div id="m4-startup" role="status" aria-live="polite" aria-label="Загрузка M4Speech">
     <div class="m4-startup-field" aria-hidden="true"></div>
     <div class="m4-startup-stage">
