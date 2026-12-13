@@ -85,7 +85,7 @@ import struct
 idle = indicator_icon(show_timer=False, idle_color="#32B8C7", animation_time=1)
 active = indicator_icon(playing=True, accent="#32B8C7", amplitude=1,
                         scale_level=1, animation_time=1, show_timer=False)
-assert idle.mode == active.mode == "RGBA" and idle.size == active.size == (56, 56)
+assert idle.mode == active.mode == "RGBA" and idle.size == active.size == (68, 68)
 assert idle.getpixel((0, 0))[3] == active.getpixel((0, 0))[3] == 0
 assert idle.getchannel("A").getbbox() is not None
 assert idle.tobytes() == indicator_icon(show_timer=False, idle_color="#32B8C7", animation_time=1).tobytes()
@@ -94,6 +94,22 @@ assert active.tobytes() != indicator_icon(playing=True, accent="#32B8C7", amplit
                                          scale_level=1, animation_time=1, surface_time=3,
                                          show_timer=False).tobytes()
 assert active.getchannel("A").getbbox()[0] < idle.getchannel("A").getbbox()[0]
+# Check the visible body (ignore very faint outer glow) at the actual tray size.
+from PIL import Image
+def visible_bounds(image):
+    return image.resize((48, 48), Image.Resampling.LANCZOS).getchannel("A").point(
+        lambda a: 255 if a >= 32 else 0).getbbox()
+quiet = indicator_icon(playing=True, accent="#32B8C7", amplitude=0,
+                       scale_level=0, animation_time=1, show_timer=False)
+medium = indicator_icon(playing=True, accent="#32B8C7", amplitude=0,
+                        scale_level=.5, animation_time=1, show_timer=False)
+peak = indicator_icon(playing=True, accent="#32B8C7", amplitude=0,
+                      scale_level=1, animation_time=1, show_timer=False)
+bounds = [visible_bounds(image) for image in (quiet, medium, peak)]
+widths = [b[2] - b[0] for b in bounds]
+assert widths[0] < widths[1] < widths[2], widths
+assert widths[2] >= widths[0] * 1.35, widths
+assert all(0 < b[0] < b[2] < 48 and 0 < b[1] < b[3] < 48 for b in bounds), bounds
 assert abs(_simplex3d(0, 0, 0, 101)) < 1e-8
 with TemporaryDirectory() as d:
     level_path = Path(d) / "level"

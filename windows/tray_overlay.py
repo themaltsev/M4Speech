@@ -16,7 +16,7 @@ class TrayActivityOverlay:
     """A compact non-activating window, anchored beside the tray chevron/area."""
 
     GAP = 20
-    SIZE = 36
+    SIZE = 48
     TRANSPARENT = "#010203"
 
     def __init__(self, root: tk.Misc, context_menu_callback=None):

@@ -57,6 +57,9 @@ _VARIATIONS = ((4, 10, 12, .76, .4), (-12, -12, -15, .65, .25),
                (8, -5, 15, .64, .3))
 _FACTOR = 4
 _VIEW = 56
+# Extra transparent room for the larger Windows taskbar pulse without increasing
+# the cost of the glass/noise renderer itself.
+_OUTPUT_VIEW = 68
 _SIZE = _VIEW * _FACTOR
 _CENTER = _SIZE / 2
 
@@ -314,16 +317,17 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     core = core.filter(ImageFilter.GaussianBlur(1.2 * _FACTOR))
     canvas.alpha_composite(_layer(_mix(color, (255, 255, 255), .30), core))
     canvas.alpha_composite(front)
-    # cPush scales the entire 36px scene, not its individual layers.
-    scale = 1 + scale_drive * .32
-    if not playing:
-        scale = 1 + (scale - 1) * (not cancelled)
-    if scale > 1.001:
-        scaled_size = round(_SIZE * scale)
-        scaled = canvas.resize((scaled_size, scaled_size), Image.Resampling.LANCZOS)
-        offset = (scaled_size - _SIZE) // 2
-        canvas = scaled.crop((offset, offset, offset + _SIZE, offset + _SIZE))
-    result = canvas.resize((56, 56), Image.Resampling.LANCZOS)
+    # Scale the entire scene, keeping the five membranes and fibers intact.
+    # A gentle exponent makes quiet speech visible; loud peaks reach 150%.
+    scale = 1 + .50 * scale_drive ** .8 if playing and not cancelled else 1.0
+    scaled_size = round(_SIZE * scale)
+    if scaled_size != _SIZE:
+        canvas = canvas.resize((scaled_size, scaled_size), Image.Resampling.LANCZOS)
+    output_size = _OUTPUT_VIEW * _FACTOR
+    # RGBA crop outside the source bounds pads with transparency at idle.
+    offset = (scaled_size - output_size) // 2
+    canvas = canvas.crop((offset, offset, offset + output_size, offset + output_size))
+    result = canvas.resize((_OUTPUT_VIEW, _OUTPUT_VIEW), Image.Resampling.LANCZOS)
     result.putalpha(result.getchannel("A").point(lambda value: 0 if value < 2 else value))
     if show_timer and not cancelled and not playing:
         label = str(max(0, elapsed_seconds))
@@ -335,7 +339,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                 font = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
             except OSError:
                 font = ImageFont.load_default()
-        ImageDraw.Draw(result).text((28, 28), label, font=font, anchor="mm", fill="#ffffff")
+        ImageDraw.Draw(result).text((_OUTPUT_VIEW // 2, _OUTPUT_VIEW // 2), label, font=font, anchor="mm", fill="#ffffff")
     return result
 
 
