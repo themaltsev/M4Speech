@@ -17,6 +17,7 @@ FILES = {
     "ru_RU-ruslan-medium.onnx": "72a5f88e0b20928064eb45d88e1daa21f8af62d18613580d32cbb4aed48dcf7f",
     "ru_RU-ruslan-medium.onnx.json": "706a4fb17bc304abd07809b552deae615e64dcbffbfbd09854ba37ca59e88117",
 }
+PIPER_VOICES_REVISION = "b9110752e0ab85cfcf6fc4606b9a08df4c5c1c25"
 
 
 def digest(path: Path) -> str:
@@ -34,7 +35,7 @@ def fetch(name: str, expected: str, directory: Path) -> None:
         return
     voice = name.removeprefix("ru_RU-").removesuffix("-medium.onnx.json").removesuffix("-medium.onnx")
     request = Request(
-        f"https://huggingface.co/rhasspy/piper-voices/resolve/main/ru/ru_RU/{voice}/medium/{name}",
+        f"https://huggingface.co/rhasspy/piper-voices/resolve/{PIPER_VOICES_REVISION}/ru/ru_RU/{voice}/medium/{name}",
         headers={"User-Agent": "selected-text-speech-installer"})
     fd, temporary_name = tempfile.mkstemp(prefix=f".{name}.", dir=directory)
     temporary = Path(temporary_name)
