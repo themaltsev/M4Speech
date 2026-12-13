@@ -342,12 +342,12 @@ class SettingsApi:
         return {"playing": playing, "level": read_level(AUDIO_LEVEL) if playing else 0.0}
 
     def get_orb_preview(self, accent: str = "#25C98A",
-                        idle_color: str = "#32B8C7") -> dict[str, str]:
+                        idle_color: str = "#32B8C7", demo: bool = False) -> dict[str, Any]:
         """Ask the resident tray process for a preview of its current orb frame."""
         if self.system != "Windows":
             return {"data_url": ""}
         return self._parent({"action": "get_orb_preview", "accent": accent,
-                             "idle_color": idle_color})
+                             "idle_color": idle_color, "demo": bool(demo)})
 
     def get_logs(self) -> dict[str, Any]:
         """Fetch bounded runtime and speech logs for the diagnostics panel."""
@@ -479,6 +479,8 @@ class SettingsApi:
                   "HOTKEY": str(values.get("hotkey", "alt+esc"))}
         result["MPV_PLAYBACK_VOLUME"] = str(volume)
         if system == "Windows":
+            from windows.orb_settings import normalize_orb_values
+            result.update(normalize_orb_values(values))
             result.update(PIPER_VOLUME=f"{volume / 100:.2f}",
                           HOTKEY_SUPPRESS=str(values.get("suppress") is True).lower())
         elif system == "Linux":

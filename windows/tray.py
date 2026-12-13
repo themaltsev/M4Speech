@@ -294,10 +294,12 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                    scale_level: float | None = None, accent: str | None = None,
                    idle_color: str | None = None, show_timer: bool = True,
                    ribbon_angles: tuple[float, ...] | list[float] | None = None,
-                   surface_time: float | None = None) -> Image.Image:
+                   surface_time: float | None = None, orb_settings=None) -> Image.Image:
     """Raster port of the M4Proxy cPush orb; no extra decorative wireframe."""
+    from windows.orb_settings import OrbSettings
+    orb_settings = orb_settings or OrbSettings()
     level = _clamp(amplitude)
-    drive = level ** .8
+    drive = level ** .8 * orb_settings.intensity / 100
     scale_drive = level if scale_level is None else _clamp(scale_level)
     color_hex = _indicator_color(playing, cancelled, accent, idle_color)
     color = tuple(int(color_hex[index:index + 2], 16) for index in (1, 3, 5))
@@ -319,15 +321,16 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     canvas.alpha_composite(front)
     # Scale the entire scene, keeping the five membranes and fibers intact.
     # A gentle exponent makes quiet speech visible; loud peaks reach 150%.
-    scale = 1 + .50 * scale_drive ** .8 if playing and not cancelled else 1.0
+    scale = orb_settings.scale(scale_drive) if playing and not cancelled else 1.0
     scaled_size = round(_SIZE * scale)
     if scaled_size != _SIZE:
         canvas = canvas.resize((scaled_size, scaled_size), Image.Resampling.LANCZOS)
-    output_size = _OUTPUT_VIEW * _FACTOR
+    output_view = orb_settings.frame_view
+    output_size = output_view * _FACTOR
     # RGBA crop outside the source bounds pads with transparency at idle.
     offset = (scaled_size - output_size) // 2
     canvas = canvas.crop((offset, offset, offset + output_size, offset + output_size))
-    result = canvas.resize((_OUTPUT_VIEW, _OUTPUT_VIEW), Image.Resampling.LANCZOS)
+    result = canvas.resize((output_view, output_view), Image.Resampling.LANCZOS)
     result.putalpha(result.getchannel("A").point(lambda value: 0 if value < 2 else value))
     if show_timer and not cancelled and not playing:
         label = str(max(0, elapsed_seconds))
@@ -339,7 +342,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                 font = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
             except OSError:
                 font = ImageFont.load_default()
-        ImageDraw.Draw(result).text((_OUTPUT_VIEW // 2, _OUTPUT_VIEW // 2), label, font=font, anchor="mm", fill="#ffffff")
+        ImageDraw.Draw(result).text((output_view // 2, output_view // 2), label, font=font, anchor="mm", fill="#ffffff")
     return result
 
 

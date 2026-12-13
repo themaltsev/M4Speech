@@ -62,7 +62,9 @@ if sys.platform == "win32" and getattr(sys, "frozen", False) and hasattr(os, "ad
 
 def settings() -> dict[str, str]:
     bundle_dir = Path(sys._MEIPASS) if PORTABLE else APP_DIR
+    from windows.orb_settings import ORB_DEFAULTS
     values = {
+        **ORB_DEFAULTS,
         "APP_THEME": "system",
         "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#32B8C7",
         "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5", "PLAYBACK_CUE_VOLUME": "1.0",

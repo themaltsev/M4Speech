@@ -192,3 +192,17 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 
 /* Accent-tinted raster logo: retain its luminance, alpha and metallic highlights. */
 .brand img,.toast__logo{filter:url(#m4-logo-accent) drop-shadow(0 2px 8px var(--accent-soft));}
+
+#orb-studio[hidden]{display:none}
+#orb-studio .card-head>#orb-reset{margin-left:auto}
+#orb-studio{grid-column:span 12}
+.orb-studio-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(270px,.85fr);gap:24px;align-items:start}
+.orb-studio-controls .setting-row:first-child{padding-top:0}
+.orb-studio-demo{min-width:0;display:grid;gap:12px}
+.orb-demo-taskbar{position:relative;overflow:hidden;height:140px;border:1px solid var(--border);border-radius:14px;background:var(--surface);isolation:isolate}
+.orb-demo-band{position:absolute;top:50%;height:48px;transform:translateY(-50%);left:0;right:0;background:var(--control);border-block:1px solid var(--border)}
+.orb-demo-chevron{position:absolute;right:24px;top:50%;transform:translateY(-50%);font-size:20px;color:var(--secondary)}
+#orb-studio-image{position:absolute;top:50%;right:calc(40px + var(--orb-demo-offset,44px));width:var(--orb-demo-window,48px);height:var(--orb-demo-window,48px);transform:translate(50%,-50%);object-fit:contain;pointer-events:none}
+.orb-demo-info{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--secondary)}
+#orb-demo-toggle[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+@media(max-width:900px){.orb-studio-grid{grid-template-columns:1fr}}

@@ -297,7 +297,8 @@ class Runtime:
                 self.commands.put(("overlay_debug_snapshot", f"settings-{event}"))
             return {"ok": True}
         if action == "get_state":
-            allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "PLAYBACK_CUE_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+            from windows.orb_settings import ORB_DEFAULTS
+            allowed = {*ORB_DEFAULTS, "APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "PLAYBACK_CUE_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
                        "CHECK_UPDATES_ON_STARTUP"}
             from updates import CURRENT_VERSION
@@ -311,24 +312,36 @@ class Runtime:
             import base64
             import io
             from windows.tray import indicator_icon
+            from windows.orb_settings import OrbSettings
             settings = self.current_settings()
+            orb_settings = OrbSettings.from_config(settings)
             playing = bool(self.speech.active_pid() and self.speech.PLAYING.exists())
             finishing = not playing and time.monotonic() < self.activity_finished_until
             motion_active = playing or finishing
             level = self.activity_filament_level if motion_active else 0.0
             scale_level = self.activity_scale_level if motion_active else 0.0
+            animation_time, surface_time = self.activity_animation_time, self.activity_surface_time
+            angles = tuple(self.activity_ribbon_angles)
+            if request.get("demo") and not motion_active:
+                import math
+                phase = time.monotonic() * 3.2
+                level = scale_level = .1 + .9 * (.5 + .5 * math.sin(phase)) ** 2
+                motion_active = True
+                animation_time = surface_time = time.monotonic() * orb_settings.speed / 100
+                angles = tuple(a + surface_time * 16 for a in (31, 123, 236, 308, 98))
             image = indicator_icon(
                 playing=motion_active, amplitude=level,
-                scale_level=scale_level, animation_time=self.activity_animation_time,
-                surface_time=self.activity_surface_time,
+                scale_level=scale_level, animation_time=animation_time,
+                surface_time=surface_time, orb_settings=orb_settings,
                 accent=str(request.get("accent") or settings.get("UI_ACCENT", "#25C98A")),
                 idle_color=str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7")),
-                show_timer=False, ribbon_angles=self.activity_ribbon_angles,
+                show_timer=False, ribbon_angles=angles,
             )
             buffer = io.BytesIO()
             image.save(buffer, format="PNG", optimize=False)
             encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-            return {"data_url": f"data:image/png;base64,{encoded}"}
+            return {"data_url": f"data:image/png;base64,{encoded}",
+                    "size": orb_settings.window_size, "offset": orb_settings.offset}
         if action == "apply_settings":
             values = request.get("values")
             if not isinstance(values, dict):
@@ -336,7 +349,8 @@ class Runtime:
             error = self.apply_settings({str(key): str(value) for key, value in values.items()})
             if error:
                 return {"error": error}
-            allowed = {"APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "PLAYBACK_CUE_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
+            from windows.orb_settings import ORB_DEFAULTS
+            allowed = {*ORB_DEFAULTS, "APP_THEME", "UI_ACCENT", "UI_IDLE_COLOR", "UI_SOUNDS", "UI_SOUND_VOLUME", "PLAYBACK_CUE_VOLUME", "TTS_ENGINE", "PIPER_MODEL", "EDGE_TTS_VOICE", "WINDOWS_TTS_VOICE",
                        "MPV_PLAYBACK_SPEED", "MPV_PLAYBACK_VOLUME", "PIPER_VOLUME", "HOTKEY", "HOTKEY_SUPPRESS",
                        "CHECK_UPDATES_ON_STARTUP"}
             return {"settings": {key: value for key, value in self.current_settings().items() if key in allowed}}
@@ -919,6 +933,8 @@ class Runtime:
             self.activity_finished_until = 0.0 if cancelled else monotonic_now + 1.0
         finishing = not playing and monotonic_now < self.activity_finished_until and not cancelled
         from windows.audio_level import read_level
+        from windows.orb_settings import OrbSettings
+        orb_settings = OrbSettings.from_config(self.config)
         raw_amplitude = (read_level(self.speech.AUDIO_LEVEL)
                          if playing and hasattr(self.speech, "AUDIO_LEVEL") else 0.0)
         amplitude_at = time.monotonic()
@@ -948,13 +964,14 @@ class Runtime:
                 "Activity orb meter: raw=%.3f filtered=%.3f", raw_amplitude, filament_level)
         drive = max(0.0, min(1.0, filament_level)) ** 0.8
         motion_active = playing or finishing
-        animation_rate = (1.0 + drive * 0.65) if motion_active else 0.24
+        animation_rate = ((1.0 + drive * 0.65 * orb_settings.intensity / 100) if motion_active else 0.24) * orb_settings.speed / 100
         self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * animation_rate
         # Port cPush's shared audio-reactive angular velocity and five
         # independent ribbon speed factors to the continuously rendered tray orb.
-        self.activity_surface_time = getattr(self, "activity_surface_time", 0.0) + amplitude_delta
+        animation_delta = amplitude_delta * orb_settings.speed / 100
+        self.activity_surface_time = getattr(self, "activity_surface_time", 0.0) + animation_delta
         voice_drive = amplitude ** 1.15
-        target_speed = 16.0 + voice_drive * 190.0 / 1.4
+        target_speed = 16.0 + voice_drive * 190.0 / 1.4 * orb_settings.intensity / 100
         self.activity_ribbon_speed = getattr(self, "activity_ribbon_speed", 16.0)
         self.activity_ribbon_angles = getattr(self, "activity_ribbon_angles", [31.0, 123.0, 236.0, 308.0, 98.0])
         speed_response = 1.4 if target_speed > self.activity_ribbon_speed else 0.45
@@ -966,7 +983,7 @@ class Runtime:
             from windows.tray import _simplex3d
             noise = _simplex3d(self.activity_surface_time * (0.08 + index * .004),
                                17.3 + index * 11, 39.1 + index * 7, 507)
-            self.activity_ribbon_angles[index] += self.activity_ribbon_speed * factor * (1 + .04 * noise) * amplitude_delta
+            self.activity_ribbon_angles[index] += self.activity_ribbon_speed * factor * (1 + .04 * noise) * animation_delta
         started = self.selection_started_at or self.hotkey_pressed_at
         if not started and pid:
             try:
@@ -1002,7 +1019,7 @@ class Runtime:
         key = (visible, cancelled, playing if not cancelled else False,
                round(filament_level, 2), elapsed if not cancelled else 0,
                int(time.monotonic() * (16 if motion_active else 6)) if not cancelled else 0,
-               accent_color, idle_color)
+               accent_color, idle_color, orb_settings, round(scale_level, 2))
         if key == self.activity_key:
             # Even without a new animation frame, Windows may have hidden
             # the native overlay HWND during settings minimize/close.
@@ -1030,6 +1047,7 @@ class Runtime:
         self.icon.title = f"M4Speech — {state.lower()}"
         from windows.tray import indicator_icon
         try:
+            self.activity_overlay.configure_orb(orb_settings.window_size, orb_settings.offset)
             self.activity_overlay.set_indicator(
                 indicator_icon(elapsed, (playing or finishing) and not cancelled, cancelled,
                                filament_level if (playing or finishing) and not cancelled else 0.0,
@@ -1037,7 +1055,7 @@ class Runtime:
                                accent=accent_color, idle_color=idle_color,
                                show_timer=preparing and not playing,
                                ribbon_angles=self.activity_ribbon_angles,
-                               surface_time=self.activity_surface_time), visible
+                               surface_time=self.activity_surface_time, orb_settings=orb_settings), visible
             )
         except Exception:
             self.log.exception("Activity orb render request failed mode=%s", mode)

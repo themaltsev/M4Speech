@@ -136,3 +136,8 @@ assert 'finished.wait(90)' not in Path("windows/app.py").read_text(encoding="utf
 assert 'id="m4-logo-accent"' in settings_html
 assert 'logo-tone-${channel}' in frontend
 print("Voice test status polling and accent logo contract: OK")
+
+for name in ("orb-idle-size", "orb-offset", "orb-peak-scale", "orb-intensity", "orb-speed"):
+    assert f'id="{name}"' in settings_html and name in frontend
+assert 'normalize_orb_values(values)' in python_api
+assert 'orb_settings=orb_settings' in Path("windows/app.py").read_text(encoding="utf-8")

@@ -276,12 +276,38 @@
     } catch (error) { if (generation === voiceGeneration) showToast(error?.message || "Не удалось загрузить список голосов", true); }
     finally { if (generation === voiceGeneration) { $("#voice-select").disabled = false; syncCustomSelect($("#voice-select")); } }
   }
+  const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-speed","key":"UI_ORB_SPEED","default":100,"unit":"%"}];
+  let orbDemo = false;
+  function syncOrbStudio() {
+    for (const field of orbFields) {
+      const input = $(`#${field.id}`);
+      syncRangeFill(input);
+      $(`#${field.id}-value`).value = input.value + (field.unit === "px" ? " px" : "%");
+    }
+    const size = Number($("#orb-idle-size").value);
+    const peak = Number($("#orb-peak-scale").value);
+    $("#orb-demo-size").textContent = `${size} → ${Math.round(size * peak / 100)} px`;
+    $("#orb-studio-image").style.setProperty("--orb-demo-offset", `${$("#orb-offset").value}px`);
+  }
+  for (const field of orbFields) {
+    $(`#${field.id}`).addEventListener("input", event => { syncOrbStudio(); markDirty(event); });
+  }
+  $("#orb-reset").addEventListener("click", () => {
+    for (const field of orbFields) $(`#${field.id}`).value = field.default;
+    syncOrbStudio(); markDirty();
+  });
+  $("#orb-demo-toggle").addEventListener("click", () => {
+    orbDemo = !orbDemo;
+    $("#orb-demo-toggle").setAttribute("aria-pressed", String(orbDemo));
+    $("#orb-demo-toggle").textContent = orbDemo ? "Остановить демонстрацию" : "Проверить пульсацию";
+  });
   function collect() {
     return {
       theme: document.querySelector("#theme-options .selected")?.dataset.value || "system",
       accent: getAccent(), sounds: state.sounds, sound_volume: state.soundVolume,
       playback_cue_volume: state.playbackCueVolume,
       idle_orb_color: $("#idle-orb-color").value || "#32B8C7",
+      ...Object.fromEntries(orbFields.map(field => [field.id.replaceAll("-", "_"), Number($(`#${field.id}`).value)])),
       engine: $("#engine").value, voice: $("#voice-select").value,
       speed: Number($("#speed").value), volume: Number($("#volume").value),
       hotkey: $("#hotkey").dataset.value || $("#hotkey").textContent,
@@ -314,6 +340,9 @@
       setAccent(values.UI_ACCENT || "#25C98A");
       $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#32B8C7";
       syncIdleOrbPreviewColor($("#idle-orb-color").value);
+      $("#orb-studio").hidden = state.platform !== "Windows";
+      for (const field of orbFields) $(`#${field.id}`).value = values[field.key] ?? field.default;
+      syncOrbStudio();
       state.sounds = values.UI_SOUNDS !== "false"; state.soundVolume = Math.max(0,Math.min(1,Number(values.UI_SOUND_VOLUME ?? .5)));
       state.playbackCueVolume = Math.max(0,Math.min(1,Number(values.PLAYBACK_CUE_VOLUME ?? 1)));
       $("#sound-toggle").setAttribute("aria-checked", String(state.sounds)); $("#sound-toggle").setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты");
@@ -349,7 +378,7 @@
     while (state.orbPreviewPolling) {
       if (document.visibilityState === "visible") {
         try {
-          const preview = await callApi("get_orb_preview", getAccent(), $("#idle-orb-color").value || "#32B8C7");
+          const preview = await callApi("get_orb_preview", getAccent(), $("#idle-orb-color").value || "#32B8C7", orbDemo);
           if (preview?.data_url) {
             // Decode off-DOM first. Replacing the live image on every poll can
             // briefly clear it in WebView2 (the renderer produces a fresh PNG
@@ -359,6 +388,8 @@
             await decoded.decode();
             $("#voice-test-orb-image").src = preview.data_url;
             $("#tray-orb-image").src = preview.data_url;
+            $("#orb-studio-image").src = preview.data_url;
+            $("#orb-studio-image").style.setProperty("--orb-demo-window", `${preview.size || 48}px`);
             $("#voice-test-orb").classList.add("native-orb-preview");
             $(".tray-indicator-preview").classList.add("native-orb-preview");
           }
@@ -629,7 +660,7 @@
         { func: "apply_settings", params: ["values"] },
         { func: "test_voice", params: [] },
         { func: "get_voice_test_status", params: [] },
-        { func: "get_orb_preview", params: ["accent", "idle_color"] },
+        { func: "get_orb_preview", params: ["accent", "idle_color", "demo"] },
         { func: "check_updates", params: [] },
         { func: "open_release", params: ["url"] },
         { func: "start_update", params: [] },

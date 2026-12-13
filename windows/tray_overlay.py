@@ -15,7 +15,7 @@ from PIL import ImageTk
 class TrayActivityOverlay:
     """A compact non-activating window, anchored beside the tray chevron/area."""
 
-    GAP = 20
+    OFFSET = 44
     SIZE = 48
     TRANSPARENT = "#010203"
 
@@ -358,6 +358,13 @@ class TrayActivityOverlay:
             self.log.info("Activity orb restored after fullscreen window closed")
         return False
 
+    def configure_orb(self, size: int, offset: int) -> None:
+        if (self.SIZE, self.OFFSET) == (size, offset):
+            return
+        self.SIZE, self.OFFSET = size, offset
+        if self.visible:
+            self._place()
+
     def _place_once(self) -> bool:
         if self._hide_for_fullscreen_foreground():
             return False
@@ -372,12 +379,8 @@ class TrayActivityOverlay:
         if source != self._last_anchor_source:
             self._last_anchor_source = source
             self.log.info("Activity orb placement source changed to %s", source)
-        if horizontal:
-            x = left - self.GAP - self.SIZE
-            y = top + ((bottom - top) - self.SIZE) // 2
-        else:
-            x = left + ((right - left) - self.SIZE) // 2
-            y = top - self.GAP - self.SIZE
+        from windows.orb_settings import orb_position
+        x, y = orb_position(anchor, self.SIZE, self.OFFSET, self._virtual_screen_bounds())
         self.window.geometry(f"{self.SIZE}x{self.SIZE}+{x}+{y}")
         import win32con
         import win32gui

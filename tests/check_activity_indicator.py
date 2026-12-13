@@ -29,7 +29,7 @@ with TemporaryDirectory() as d:
     state.activity_key = None
     state.config = {"UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#ffd43b"}
     state.icon = SimpleNamespace()
-    state.activity_overlay = SimpleNamespace(set_indicator=Mock(), ensure_visible=Mock())
+    state.activity_overlay = SimpleNamespace(set_indicator=Mock(), ensure_visible=Mock(), configure_orb=Mock())
     with patch('windows.tray.indicator_icon', return_value=object()):
         state._update_activity()
         assert state.activity_overlay.set_indicator.call_args.args[1]  # Idle orb stays visible.
@@ -117,3 +117,26 @@ with TemporaryDirectory() as d:
     level = write_pcm_level(level_path, struct.pack("<h", 3277) * 100)
     assert abs(level - (0.1 - .018) * 7) < .001
 print("M4Proxy orb raster and RMS contract: OK")
+
+from windows.orb_settings import OrbSettings, normalize_orb_values, orb_position
+assert OrbSettings().window_size == 48
+assert OrbSettings().scale(1) == 1.5
+custom = OrbSettings.from_config(normalize_orb_values({
+    "orb_idle_size": 40, "orb_offset": 80, "orb_peak_scale": 200,
+    "orb_intensity": 200, "orb_speed": 0,
+}))
+assert custom.idle_size == 40 and custom.offset == 80 and custom.speed == 0
+assert custom.scale(0) == 1 and custom.scale(1) == 2
+assert custom.frame_view > 68
+assert OrbSettings.from_config({"UI_ORB_IDLE_SIZE": "nan"}).idle_size == 25
+assert OrbSettings.from_config({"UI_ORB_OFFSET": "-999"}).offset == 15
+anchor = (1703, 1032, 1920, 1080, True, "tray")
+screen = (0, 0, 1920, 1080)
+assert orb_position(anchor, 48, 44, screen) == (1635, 1032)
+assert orb_position(anchor, 48, 80, screen)[0] == 1599
+assert orb_position(anchor, custom.window_size, 80, screen)[1] + custom.window_size <= 1080
+custom_image = indicator_icon(playing=True, amplitude=1, scale_level=1,
+                              orb_settings=custom, show_timer=False)
+assert custom_image.size == (custom.frame_view, custom.frame_view)
+assert custom_image.getpixel((0, 0))[3] == 0
+print("Orb Studio: settings bounds, tray placement and configurable pulse: OK")

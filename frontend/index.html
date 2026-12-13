@@ -138,6 +138,20 @@
         <div class="setting-row vertical" id="volume-row"><div class="setting-copy"><strong>Громкость</strong><small>Уровень синтезируемой речи</small></div><div class="range-control"><input id="volume" type="range" min="0" max="100" step="1" aria-label="Громкость"><output id="volume-value">100%</output></div></div>
       </section>
 
+      <section class="glass card span-12" id="orb-studio" hidden>
+        <div class="card-head"><div class="icon-box">◉</div><div class="card-title"><h2>Настройка шарика</h2><p>Размер, положение и реакция на голос в панели Windows</p></div><button id="orb-reset" class="button secondary" type="button">Сбросить</button></div>
+        <div class="orb-studio-grid"><div class="orb-studio-controls">
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Размер в ожидании</strong><small>Диаметр стеклянного шарика</small></div><div class="range-control"><input id="orb-idle-size" type="range" min="16" max="40" step="1" value="25" aria-label="Размер в ожидании"><output id="orb-idle-size-value">25px</output></div></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Положение относительно трея</strong><small>От левой границы области трея до центра шарика</small></div><div class="range-control"><input id="orb-offset" type="range" min="15" max="180" step="1" value="44" aria-label="Положение относительно трея"><output id="orb-offset-value">44px</output></div></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Максимальное расширение</strong><small>Размер на пике амплитуды относительно размера в ожидании</small></div><div class="range-control"><input id="orb-peak-scale" type="range" min="100" max="200" step="1" value="150" aria-label="Максимальное расширение"><output id="orb-peak-scale-value">150%</output></div></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Интенсивность анимации</strong><small>Сила деформации волокон и ускорения от голоса</small></div><div class="range-control"><input id="orb-intensity" type="range" min="0" max="200" step="5" value="100" aria-label="Интенсивность анимации"><output id="orb-intensity-value">100%</output></div></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Скорость анимации</strong><small>Общий темп вращения и движения мембран</small></div><div class="range-control"><input id="orb-speed" type="range" min="0" max="250" step="5" value="100" aria-label="Скорость анимации"><output id="orb-speed-value">100%</output></div></div>
+        </div><div class="orb-studio-demo">
+          <div class="orb-demo-taskbar"><div class="orb-demo-band"></div><img id="orb-studio-image" alt="Предпросмотр шарика"><span class="orb-demo-chevron" aria-hidden="true">⌃</span></div>
+          <div class="orb-demo-info"><span id="orb-demo-size">25 → 38 px</span><button id="orb-demo-toggle" class="button secondary" type="button" aria-pressed="false">Проверить пульсацию</button></div>
+          <p class="card-footnote">Демонстрация без звука. Настройки автоматически применяются к реальному шарику в трее.</p>
+        </div></div>
+      </section>
       <section class="glass card span-6" id="controls">
         <div class="card-head"><div class="icon-box">⌘</div><div class="card-title"><h2>Управление</h2><p>Запускай озвучивание одним сочетанием</p></div></div>
         <div class="setting-row"><div class="setting-copy"><strong>Глобальный хоткей</strong><small>Работает поверх других окон</small></div><div class="hotkey-control"><button id="hotkey" class="hotkey" type="button">Alt + Esc</button><span id="capture-hint">Нажми, чтобы изменить</span></div></div>
