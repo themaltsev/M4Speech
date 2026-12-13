@@ -305,6 +305,27 @@ class Runtime:
                     "engine_options": ["piper", "edge", "windows"], "autostart": enabled_at_startup(),
                     "status": self.status_text(), "startup_warning": self.startup_warning,
                     "capabilities": {"self_update": bool(self.speech.PORTABLE), "test_voice": True}}
+        if action == "get_orb_preview":
+            import base64
+            import io
+            from windows.tray import indicator_icon
+            settings = self.current_settings()
+            playing = bool(self.speech.active_pid() and self.speech.PLAYING.exists())
+            finishing = not playing and time.monotonic() < self.activity_finished_until
+            motion_active = playing or finishing
+            level = self.activity_filament_level if motion_active else 0.0
+            scale_level = self.activity_scale_level if motion_active else 0.0
+            image = indicator_icon(
+                playing=motion_active, amplitude=level,
+                scale_level=scale_level, animation_time=self.activity_animation_time,
+                accent=str(request.get("accent") or settings.get("UI_ACCENT", "#25C98A")),
+                idle_color=str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7")),
+                show_timer=False, ribbon_angles=self.activity_ribbon_angles,
+            )
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG", optimize=False)
+            encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+            return {"data_url": f"data:image/png;base64,{encoded}"}
         if action == "apply_settings":
             values = request.get("values")
             if not isinstance(values, dict):

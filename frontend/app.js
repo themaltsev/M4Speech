@@ -182,11 +182,13 @@
   }
   function animateMorph(selector) {
     const icon = $(selector + " .morph-icon");
+    if (!icon) return;
     icon.classList.remove("is-changing");
     void icon.offsetWidth;
     icon.classList.add("is-changing");
     clearTimeout(icon._morphTimer);
-    icon._morphTimer = setTimeout(() => icon.classList.remove("is-changing"), 1000);
+    const duration = selector === "#theme-toggle" ? 980 : selector === "#accent-cycle" ? 500 : 620;
+    icon._morphTimer = setTimeout(() => icon.classList.remove("is-changing"), duration);
   }
   const getAccent = () => $("#custom-accent").value || "#25C98A";
   function syncRangeFill(input) {

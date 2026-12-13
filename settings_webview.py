@@ -343,24 +343,11 @@ class SettingsApi:
 
     def get_orb_preview(self, accent: str = "#25C98A",
                         idle_color: str = "#32B8C7") -> dict[str, str]:
-        """Render the WebView preview with the exact renderer used by the tray orb."""
+        """Ask the resident tray process for a preview of its current orb frame."""
         if self.system != "Windows":
             return {"data_url": ""}
-        from windows.audio_level import read_level
-        from windows.speech import AUDIO_LEVEL, PLAYING
-        from windows.tray import indicator_icon
-
-        playing = PLAYING.exists()
-        level = read_level(AUDIO_LEVEL) if playing else 0.0
-        image = indicator_icon(
-            playing=playing, amplitude=level, scale_level=level,
-            animation_time=time.monotonic(), accent=accent,
-            idle_color=idle_color, show_timer=False,
-        )
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG", optimize=False)
-        encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
-        return {"data_url": f"data:image/png;base64,{encoded}"}
+        return self._parent({"action": "get_orb_preview", "accent": accent,
+                             "idle_color": idle_color})
 
     def get_logs(self) -> dict[str, Any]:
         """Fetch bounded runtime and speech logs for the diagnostics panel."""
