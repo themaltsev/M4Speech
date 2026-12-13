@@ -117,6 +117,7 @@
         <div class="setting-row"><div class="setting-copy"><strong>Движок озвучки</strong><small>Локально, облачно или голос системы</small></div><select id="engine" aria-label="Движок озвучки"></select></div>
         <div class="setting-row" id="voice-row"><div class="setting-copy"><strong id="voice-label">Голос</strong><small id="voice-help">Выбери голос для озвучивания</small></div><select id="voice-select" aria-label="Голос"></select></div>
         <p id="cloud-note" class="notice" hidden>Edge TTS отправляет текст во внешний сервис Microsoft.</p>
+        <div class="setting-row"><div class="setting-copy"><strong>Проверка голоса</strong><small>Воспроизвести тестовую фразу</small></div><button id="test-voice" class="button secondary" type="button" hidden>Проверить голос</button></div>
       </section>
 
       <section class="glass card span-6" id="sound">
@@ -152,7 +153,6 @@
     </details>
 
     <footer class="footer"><span><i class="status-pulse"></i><span id="runtime-status">Настройки загружаются</span></span><span>Создано для твоего рабочего процесса</span></footer>
-    <div class="save-bar glass" id="save-bar" hidden><div><strong>Есть несохранённые изменения</strong><small>Применение настроек займёт секунду</small></div><div class="save-actions"><button id="test-voice" class="button secondary" hidden>Проверить голос</button><button id="discard" class="button ghost">Отменить</button><button id="apply" class="button primary">Применить изменения</button></div></div>
   </main>
 
   <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true">

@@ -22,7 +22,13 @@ assert 'id="playback-cue-volume-row"' in settings_html
 assert 'id="voice-test-orb-image"' in settings_html
 assert 'await decoded.decode()' in frontend and 'classList.add("native-orb-preview")' in frontend
 assert "playback_cue_volume: state.playbackCueVolume" in frontend
-assert "playSaveCue();" in frontend
+assert "playSaveCue();" not in frontend
+assert 'id="save-bar"' not in settings_html
+assert 'id="test-voice"' in settings_html
+assert "savedSnapshot" in frontend and "savePromise" in frontend
+assert 'if (!await applySettings()) return;' in frontend
+for name in ("low-battery-np.mp3", "charging-np.mp3", "trusted-np.mp3"):
+    assert (Path("frontend/sounds") / name).is_file() and name in frontend
 python_api = Path("settings_webview.py").read_text(encoding="utf-8")
 assert '"PLAYBACK_CUE_VOLUME"' in python_api
 assert "    def clear_logs(self) -> dict[str, Any]:" in python_api

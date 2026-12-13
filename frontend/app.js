@@ -10,34 +10,33 @@
     if (typeof method !== "function") throw new Error(`Метод приложения недоступен: ${camel(name)}`);
     return method.apply(bridge, args);
   }
+  // Match M4Dash's header sound catalog, gain and playback rates.
   const uiSounds = {
-    tap: new Audio("sounds/m4dash-click-1.mp3"), toggle: new Audio("sounds/m4dash-click-2.mp3"), last: 0,
-    play(kind = "tap") { if (!state.sounds || state.soundVolume <= 0 || performance.now() - this.last < 55) return; this.last = performance.now(); try { const audio = this[kind] || this.tap; audio.pause(); audio.currentTime = 0; audio.volume = .3 * state.soundVolume; void audio.play().catch(() => {}); } catch {} }
+    samples: {
+      tap: ["m4dash-click-1.mp3", .30, .96], toggle: ["m4dash-click-2.mp3", .30, .96],
+      theme: ["low-battery-np.mp3", .34, 1], accent: ["charging-np.mp3", .32, 1],
+      enabled: ["trusted-np.mp3", .34, 1]
+    },
+    elements: new Map(), active: null, last: -Infinity, lastKind: "",
+    stop() { if (this.active) { this.active.pause(); this.active = null; } },
+    play(kind = "tap") {
+      const now = performance.now();
+      if (!state.sounds || state.soundVolume <= 0 || (this.lastKind === kind && now - this.last < 55)) return;
+      this.last = now; this.lastKind = kind;
+      try {
+        this.stop();
+        const [file, gain, rate] = this.samples[kind] || this.samples.tap;
+        if (!this.elements.has(kind)) {
+          const audio = new Audio("sounds/" + file); audio.preload = "auto";
+          this.elements.set(kind, audio);
+        }
+        const audio = this.elements.get(kind);
+        audio.currentTime = 0; audio.volume = gain * state.soundVolume;
+        audio.playbackRate = rate; this.active = audio;
+        void audio.play().catch(() => {});
+      } catch {}
+    }
   };
-  const saveCue = new Audio("sounds/nfcsuccess-np.mp3");
-  saveCue.preload = "auto";
-  let saveCueUnlocked = false;
-  function unlockSaveCue() {
-    if (saveCueUnlocked || !state.sounds || state.soundVolume <= 0) return Promise.resolve();
-    // WebKitGTK drops transient user activation while apply_settings awaits IPC.
-    // A muted play initiated synchronously from the Apply click unlocks this
-    // media element; the audible cue is still played only after a successful save.
-    saveCue.muted = true;
-    saveCue.currentTime = 0;
-    let attempt;
-    try { attempt = saveCue.play(); }
-    catch { saveCue.muted = false; return Promise.resolve(); }
-    return Promise.resolve(attempt).then(() => {
-      saveCue.pause(); saveCue.currentTime = 0; saveCue.muted = false; saveCueUnlocked = true;
-    }).catch(() => { saveCue.muted = false; });
-  }
-  function playSaveCue() {
-    if (!state.sounds || state.soundVolume <= 0) return;
-    try {
-      saveCue.pause(); saveCue.currentTime = 0; saveCue.muted = false; saveCue.volume = state.soundVolume;
-      void saveCue.play().catch(error => console.warn("M4Speech save cue playback failed", error));
-    } catch (error) { console.warn("M4Speech save cue playback failed", error); }
-  }
   const labels = { Windows: "Windows", Darwin: "macOS", Linux: "Ubuntu GNOME" };
   const engineLabels = { piper: "Локальная модель Piper", edge: "Облачный голос Edge TTS", windows: "Голос Windows", macos: "Встроенный голос macOS" };
   const showToast = (message, error = false) => {
@@ -211,10 +210,17 @@
     document.querySelectorAll("#accent-options button").forEach(button => button.classList.toggle("selected", button.dataset.color?.toLowerCase() === hex.toLowerCase()));
     $("#accent-cycle").style.setProperty("--swatch", hex);
     if (state.platform === "Windows") callApi("set_native_theme", effectiveTheme($(".shell").dataset.theme), hex);
-    if (play) uiSounds.play("toggle");
+    if (play) uiSounds.play("accent");
   }
   function setToggle(id, value) { const node = $(id); node.setAttribute("aria-checked", String(Boolean(value))); }
-  function markDirty() { state.dirty = true; $("#save-bar").hidden = false; }
+  let saveTimer = 0, savePromise = null, savedSnapshot = "", voiceGeneration = 0;
+  function markDirty(event) {
+    if (state.initializing) return;
+    state.dirty = true;
+    clearTimeout(saveTimer);
+    // Discrete actions save immediately; slider/color drags coalesce writes.
+    saveTimer = window.setTimeout(() => { void applySettings(); }, event?.type === "input" ? 180 : 0);
+  }
   function syncIdleOrbPreviewColor(value) {
     const color = /^#[\da-f]{6}$/i.test(value || "") ? value : "#32B8C7";
     $(".tray-indicator-preview").style.setProperty("--tray-orb-color", color);
@@ -251,9 +257,10 @@
     $("#cloud-note").hidden = select.value !== "edge";
   }
   async function loadVoices() {
-    const engine = $("#engine").value; $("#voice-select").disabled = true; syncCustomSelect($("#voice-select"));
+    const engine = $("#engine").value, generation = ++voiceGeneration; $("#voice-select").disabled = true; syncCustomSelect($("#voice-select"));
     try {
       const result = await callApi("get_voices", engine);
+      if (generation !== voiceGeneration) return;
       state.voices[engine] = result || {};
       const select = $("#voice-select"); const options = Object.entries(result || {});
       select.replaceChildren(...options.map(([label, value]) => new Option(voiceDisplayLabel(engine, label), value)));
@@ -263,8 +270,8 @@
       if (!options.length) select.add(new Option(engine === "piper" ? "Модель пока не найдена" : "Нет доступных голосов", ""));
       syncCustomSelect(select);
       $("#voice-help").textContent = engine === "piper" ? "Доступные локальные модели" : engine === "edge" ? "Русские голоса Edge TTS" : "Голоса, установленные в системе";
-    } catch (error) { showToast(error?.message || "Не удалось загрузить список голосов", true); }
-    finally { $("#voice-select").disabled = false; syncCustomSelect($("#voice-select")); }
+    } catch (error) { if (generation === voiceGeneration) showToast(error?.message || "Не удалось загрузить список голосов", true); }
+    finally { if (generation === voiceGeneration) { $("#voice-select").disabled = false; syncCustomSelect($("#voice-select")); } }
   }
   function collect() {
     return {
@@ -283,6 +290,7 @@
   async function initialize() {
     if ($("#hotkey").dataset.capturing === "true") stopHotkeyCapture();
     if (!api()) { $("#runtime-status").textContent = "Не удалось подключить интерфейс приложения"; showToast("Открой настройки из приложения M4Speech", true); hideStartup(); return; }
+    state.initializing = true;
     try {
       const data = await callApi("get_state");
       state.platform = data.platform; state.values = data.settings || {}; state.engineOptions = data.engine_options || ["piper", "edge"];
@@ -321,9 +329,10 @@
       if (state.platform === "Windows") {
         if (!state.orbPreviewPolling) { state.orbPreviewPolling = true; void watchOrbPreview(); }
       }
-      state.dirty = false;
+      state.dirty = false; savedSnapshot = JSON.stringify(collect());
       $("#runtime-status").textContent = data.startup_warning || data.status || "Настройки загружены";
     } catch (error) { $("#runtime-status").textContent = "Ошибка загрузки настроек"; showToast(error?.message || String(error), true); }
+    state.initializing = false;
     hideStartup();
   }
   function hideStartup() {
@@ -436,21 +445,37 @@
     } finally { button.disabled = false; }
   });
   async function applySettings() {
-    const audioUnlock = state.platform === "Linux" ? Promise.resolve() : unlockSaveCue();
-    const values = collect(); $("#apply").disabled = true;
-    try {
-      const result = await callApi("apply_settings", values);
-      if (result?.error) throw new Error(result.error);
-      state.dirty = false; $("#save-bar").hidden = true; state.values = result?.settings || state.values;
-      const restart = Boolean(result?.restart_required);
-      showToast(restart ? "Сохранено — перезапусти M4Speech для применения хоткея" : "Настройки применены");
-      if (state.platform !== "Linux") {
-        await audioUnlock;
-        playSaveCue();
+    clearTimeout(saveTimer);
+    if (state.initializing || $("#voice-select").disabled) return false;
+    if (savePromise) { await savePromise; return applySettings(); }
+    const values = collect(), snapshot = JSON.stringify(values);
+    if (snapshot === savedSnapshot) { state.dirty = false; return true; }
+    if (values.engine === "edge" && !values.voice) {
+      showToast("Выбери облачный голос", true); return false;
+    }
+    const operation = (async () => {
+      try {
+        const result = await callApi("apply_settings", values);
+        if (result?.error) throw new Error(result.error);
+        savedSnapshot = snapshot;
+        state.values = result?.settings || state.values;
+        state.dirty = JSON.stringify(collect()) !== snapshot;
+        const restart = Boolean(result?.restart_required);
+        $("#runtime-status").textContent = restart ? "Сохранено; новый хоткей применится после перезапуска" : "Настройки сохранены";
+        return true;
+      } catch (error) {
+        state.dirty = true;
+        showToast(error?.message || "Не удалось сохранить настройки", true);
+        $("#runtime-status").textContent = "Не удалось применить настройки";
+        return false;
       }
-      $("#runtime-status").textContent = restart ? "Сохранено; новый хоткей применится после перезапуска" : "Настройки сохранены";
-    } catch (error) { showToast(error?.message || "Не удалось сохранить настройки", true); $("#runtime-status").textContent = "Не удалось применить настройки"; }
-    finally { $("#apply").disabled = false; }
+    })();
+    savePromise = operation;
+    let ok;
+    try { ok = await operation; } finally { savePromise = null; }
+    // Serialize writes and apply the newest snapshot, not an earlier slider value.
+    if (ok && state.dirty && !$("#voice-select").disabled) return applySettings();
+    return ok;
   }
   async function watchVoiceTestOrb(orb) {
     while (state.voiceTestPolling) {
@@ -518,22 +543,21 @@
   }, true);
   $("#theme-options").addEventListener("click", event => { const button = event.target.closest("button[data-value]"); if (!button) return; $("#theme-options").querySelectorAll("button").forEach(node => node.classList.toggle("selected", node === button)); setTheme(button.dataset.value); animateMorph("#theme-toggle"); markDirty(); });
   $("#theme-toggle").addEventListener("click", () => { const next = effectiveTheme($(".shell").dataset.theme) === "light" ? "dark" : "light"; setTheme(next); animateMorph("#theme-toggle"); markDirty(); });
-  $("#accent-cycle").addEventListener("click", () => { const colors = [...document.querySelectorAll("#accent-options button[data-color]")].map(button => button.dataset.color); const current = getAccent().toLowerCase(); const index = colors.findIndex(color => color.toLowerCase() === current); setAccent(colors[(index + 1) % colors.length]); animateMorph("#accent-cycle"); markDirty(); });
+  $("#accent-cycle").addEventListener("click", () => { const colors = [...document.querySelectorAll("#accent-options button[data-color]")].map(button => button.dataset.color); const current = getAccent().toLowerCase(); const index = colors.findIndex(color => color.toLowerCase() === current); setAccent(colors[(index + 1) % colors.length], false); animateMorph("#accent-cycle"); markDirty(); });
   $("#accent-options").addEventListener("click", event => { const button = event.target.closest("button[data-color]"); if (!button) return; setAccent(button.dataset.color, true); animateMorph("#accent-cycle"); markDirty(); });
-  $("#custom-accent").addEventListener("input", event => { setAccent(event.target.value, true); animateMorph("#accent-cycle"); markDirty(); });
-  $("#idle-orb-color").addEventListener("input", event => { syncIdleOrbPreviewColor(event.target.value); markDirty(); });
-  $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); animateMorph("#sound-toggle"); if (state.sounds) uiSounds.play("toggle"); markDirty(); });
-  $("#sound-volume").addEventListener("input", event => { syncRangeFill(event.target); state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(); });
-  $("#playback-cue-volume").addEventListener("input", event => { syncRangeFill(event.target); state.playbackCueVolume = Number(event.target.value); $("#playback-cue-volume-value").value = `${Math.round(state.playbackCueVolume*100)}%`; markDirty(); });
+  $("#custom-accent").addEventListener("input", event => { setAccent(event.target.value, false); animateMorph("#accent-cycle"); markDirty(event); });
+  $("#idle-orb-color").addEventListener("input", event => { syncIdleOrbPreviewColor(event.target.value); markDirty(event); });
+  $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); animateMorph("#sound-toggle"); if (state.sounds) uiSounds.play("enabled"); else uiSounds.stop(); markDirty(); });
+  $("#sound-volume").addEventListener("input", event => { syncRangeFill(event.target); state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(event); });
+  $("#playback-cue-volume").addEventListener("input", event => { syncRangeFill(event.target); state.playbackCueVolume = Number(event.target.value); $("#playback-cue-volume-value").value = `${Math.round(state.playbackCueVolume*100)}%`; markDirty(event); });
   $("#engine").addEventListener("change", async () => { populateEngine($("#engine").value); await loadVoices(); markDirty(); });
   $("#voice-select").addEventListener("change", markDirty);
-  $("#speed").addEventListener("input", event => { syncRangeFill(event.target); $("#speed-value").value = `${Number(event.target.value).toFixed(2).replace(".", ",")}×`; markDirty(); });
-  $("#volume").addEventListener("input", event => { syncRangeFill(event.target); $("#volume-value").value = `${event.target.value}%`; markDirty(); });
+  $("#speed").addEventListener("input", event => { syncRangeFill(event.target); $("#speed-value").value = `${Number(event.target.value).toFixed(2).replace(".", ",")}×`; markDirty(event); });
+  $("#volume").addEventListener("input", event => { syncRangeFill(event.target); $("#volume-value").value = `${event.target.value}%`; markDirty(event); });
   ["#suppress", "#autostart", "#check-updates-on-startup"].forEach(selector => $(selector).addEventListener("click", event => { const node = event.currentTarget; setToggle(selector, node.getAttribute("aria-checked") !== "true"); markDirty(); }));
   $("#hotkey").addEventListener("click", captureHotkey);
+  document.addEventListener("change", event => { if (event.target.matches("input[type=range], input[type=color]")) { if (event.target.id === "custom-accent") uiSounds.play("accent"); markDirty(); } });
   window.addEventListener("beforeunload", () => { state.orbPreviewPolling = false; if ($("#hotkey").dataset.capturing === "true") callApi("set_hotkey_capture", false); });
-  $("#apply").addEventListener("click", applySettings);
-  $("#discard").addEventListener("click", initialize);
   $("#test-voice").addEventListener("click", async () => {
     if (state.voiceTestBusy) return;
     state.voiceTestBusy = true;
@@ -544,7 +568,7 @@
     state.voiceTestPolling = true;
     void watchVoiceTestOrb(orb);
     $("#runtime-status").textContent = "Проверяю выбранный голос…";
-    try { await applySettings(); const result = await callApi("test_voice"); showToast(result.message, !result.ok); $("#runtime-status").textContent = result.message; }
+    try { if (!await applySettings()) return; const result = await callApi("test_voice"); showToast(result.message, !result.ok); $("#runtime-status").textContent = result.message; }
     catch (error) { showToast(error?.message || "Ошибка теста голоса", true); }
     finally {
       state.voiceTestPolling = false;
@@ -571,7 +595,7 @@
     try { await callApi("start_update"); let done = false, finalMessage = ""; while (!done) { await new Promise(resolve => setTimeout(resolve, 500)); const progress = await callApi("update_status"); $("#update-progress").style.width = `${progress.percent || 0}%`; $("#update-progress-number").textContent = `${progress.percent || 0}%`; $("#update-progress-label").textContent = progress.message || "Загрузка обновления…"; done = Boolean(progress.done); finalMessage = progress.message || ""; if (progress.error) throw new Error(progress.error); } if (state.platform === "Linux") { $("#update-status").textContent = finalMessage; $("#check-updates").disabled = true; showToast("Обновление готово. Выйди из M4Speech через трей и открой снова."); } else { $("#update-status").textContent = "Перезапуск M4Speech…"; await callApi("close_for_update"); } }
     catch (error) { $("#update-status").textContent = "Обновление не установлено"; $("#check-updates").disabled = false; showToast(error?.message || "Не удалось установить обновление", true); }
   });
-  document.addEventListener("click", event => { const button = event.target.closest("button"); if (!button || button.disabled || button.id === "sound-toggle" || button.classList.contains("m4-select")) return; uiSounds.play(button.classList.contains("toggle") ? "toggle" : "tap"); }, true);
+  document.addEventListener("click", event => { const button = event.target.closest("button"); if (!button || button.disabled || button.id === "sound-toggle" || button.classList.contains("m4-select")) return; if (button.id === "theme-toggle") uiSounds.play("theme"); else if (button.id === "accent-cycle") uiSounds.play("accent"); else if (!button.closest("#accent-options")) uiSounds.play(button.classList.contains("toggle") ? "toggle" : "tap"); }, true);
   function initializeWhenBridgeReady() {
     const bridge = api();
     if (typeof bridge?.get_state !== "function" && typeof bridge?.getState !== "function") {

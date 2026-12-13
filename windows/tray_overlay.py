@@ -287,7 +287,7 @@ class TrayActivityOverlay:
                     rect = win32gui.GetWindowRect(tray)
                     candidate = (*rect, horizontal, "win32-tray-area")
                     if self._rect_visible_on_screen(candidate, screen_bounds):
-                        self.log.info("Activity orb Win32 tray anchor found in %.0f ms", (time.monotonic() - search_started) * 1000)
+                        self.log.debug("Activity orb Win32 tray anchor found in %.0f ms", (time.monotonic() - search_started) * 1000)
                         return self._remember_anchor(candidate, now)
                     self._warn_offscreen_anchor(candidate, screen_bounds)
                 if taskbar_rect[2] > taskbar_rect[0] and taskbar_rect[3] > taskbar_rect[1]:
@@ -323,6 +323,7 @@ class TrayActivityOverlay:
         """Hide the floating taskbar orb while another window covers a monitor."""
         try:
             import win32gui
+            import win32api
 
             foreground = win32gui.GetForegroundWindow()
             if not foreground or foreground in {
@@ -330,8 +331,8 @@ class TrayActivityOverlay:
             }:
                 fullscreen = False
             else:
-                monitor = win32gui.MonitorFromWindow(foreground, 2)  # MONITOR_DEFAULTTONEAREST
-                monitor_rect = win32gui.GetMonitorInfo(monitor)["Monitor"]
+                monitor = win32api.MonitorFromWindow(foreground, 2)  # MONITOR_DEFAULTTONEAREST
+                monitor_rect = win32api.GetMonitorInfo(monitor)["Monitor"]
                 window_rect = win32gui.GetWindowRect(foreground)
                 left, top, right, bottom = monitor_rect
                 win_left, win_top, win_right, win_bottom = window_rect

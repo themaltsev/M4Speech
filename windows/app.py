@@ -242,12 +242,12 @@ class Runtime:
                 time.sleep(0.08)
                 continue
             accept_failures = 0
-            self.log.info("IPC client connected")
+            self.log.debug("IPC client connected")
             try:
                 try:
                     command = conn.recv()
                     action = command.get("m4speech_webview") if isinstance(command, dict) else None
-                    self.log.info("IPC request received action=%s", str(action.get("action", "unknown"))[:64] if isinstance(action, dict) else command if isinstance(command, str) and command in {"settings", "background", "quit"} else "unknown")
+                    (self.log.debug if isinstance(action, dict) and action.get("action") in {"get_orb_preview", "get_logs"} else self.log.info)("IPC request received action=%s", str(action.get("action", "unknown"))[:64] if isinstance(action, dict) else command if isinstance(command, str) and command in {"settings", "background", "quit"} else "unknown")
                 except (OSError, EOFError):
                     # A client may disappear between connect/send/recv. This
                     # is per-connection failure, not a reason to stop listening.
@@ -267,7 +267,7 @@ class Runtime:
                     response = {"error": f"{type(exc).__name__}: {exc}"}
                 try:
                     conn.send(response)
-                    self.log.info("IPC response sent")
+                    self.log.debug("IPC response sent")
                 except (OSError, EOFError):
                     if not self.stop_server.is_set():
                         self.log.debug("IPC client disconnected before response", exc_info=True)
@@ -276,7 +276,7 @@ class Runtime:
                     conn.close()
                 except OSError:
                     pass
-                self.log.info("IPC client closed")
+                self.log.debug("IPC client closed")
 
     def _handle_webview_request(self, request: dict[str, object]) -> dict[str, object]:
         action = str(request.get("action", ""))
@@ -561,9 +561,12 @@ class Runtime:
         new_spec = values.get("HOTKEY", old_spec or "alt+esc")
         new_suppress = values.get("HOTKEY_SUPPRESS", "true").lower() not in {"0", "false", "no"}
         try:
-            self.hotkey.apply(new_spec, new_suppress)
+            if (new_spec, new_suppress) != (old_spec, old_suppress):
+                self.hotkey.apply(new_spec, new_suppress)
             from settings_gui import set_autostart
-            set_autostart(values.get("AUTOSTART", "false").lower() == "true")
+            new_autostart = values.get("AUTOSTART", str(old_autostart)).lower() == "true"
+            if new_autostart != old_autostart:
+                set_autostart(new_autostart)
             self._write_settings({key: value for key, value in values.items() if key != "AUTOSTART"})
             if self.icon:
                 self.icon.update_menu()
@@ -583,7 +586,14 @@ class Runtime:
     def test_voice(self, callback) -> None:
         def run():
             try:
-                result = asyncio.run(self.speech.worker("Проверка голоса M4Speech"))
+                # Test through the same isolated worker as normal hotkey speech.
+                # Do not initialize pygame/COM or share playback markers in the UI process.
+                proc = self.speech.start("Проверка голоса M4Speech", play_start=False, return_process=True)
+                try:
+                    result = proc.wait(timeout=80)
+                except subprocess.TimeoutExpired:
+                    self.speech.stop_speech(play_cancel=False)
+                    raise RuntimeError("Тест голоса превысил время ожидания")
                 message = "Тестовая фраза воспроизведена." if result == 0 else "Не получилось синтезировать тестовую фразу. Проверь журнал."
                 self.commands.put(("voice_result", (callback, result == 0, message)))
             except Exception as exc:

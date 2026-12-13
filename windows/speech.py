@@ -98,6 +98,8 @@ def settings() -> dict[str, str]:
         bundled = bundle_dir / "models" / model_path.name
         model_path = bundled if PORTABLE and bundled.is_file() else APP_DIR / model_path
     values["PIPER_MODEL"] = str(model_path)
+    if not values["EDGE_TTS_VOICE"].strip():
+        values["EDGE_TTS_VOICE"] = "ru-RU-SvetlanaNeural"
     if not values["PIPER_LENGTH_SCALE"].strip():
         values["PIPER_LENGTH_SCALE"] = str(1.0 / float(values["MPV_PLAYBACK_SPEED"]))
     return values
@@ -173,7 +175,8 @@ def _cleanup_audio_temp() -> None:
         pass
 
 
-def start(text: str, *, outlives_parent: bool = False, play_start: bool = True) -> int:
+def start(text: str, *, outlives_parent: bool = False, play_start: bool = True,
+          return_process: bool = False) -> int | subprocess.Popen:
     text = text.strip()
     if not text:
         raise ValueError("Выдели текст или передай его команде speak")
@@ -205,7 +208,7 @@ def start(text: str, *, outlives_parent: bool = False, play_start: bool = True) 
                 from windows.cues import play as play_cue
                 play_cue("speech-start", settings().get("PLAYBACK_CUE_VOLUME", "1.0"))
             console_print(f"Озвучивание запущено (PID {proc.pid})")
-            return proc.pid
+            return proc if return_process else proc.pid
         except Exception:
             PID.unlink(missing_ok=True)
             STARTED.unlink(missing_ok=True)

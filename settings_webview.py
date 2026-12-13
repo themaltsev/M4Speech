@@ -430,8 +430,15 @@ class SettingsApi:
     def get_voices(self, engine: str) -> dict[str, str]:
         if engine == "edge":
             import edge_tts
-            return {v["ShortName"]: v["ShortName"] for v in asyncio.run(edge_tts.list_voices())
-                    if v.get("Locale", "").lower().startswith("ru-")}
+            known = {name: name for name in ("ru-RU-SvetlanaNeural", "ru-RU-DmitryNeural")}
+            try:
+                voices = asyncio.run(asyncio.wait_for(edge_tts.list_voices(), timeout=8))
+                known.update({v["ShortName"]: v["ShortName"] for v in voices
+                              if v.get("Locale", "").lower().startswith("ru-")})
+            except Exception:
+                # Voice discovery is optional; synthesis can still use a known voice.
+                pass
+            return known
         if self.system == "Windows":
             import windows.speech as speech
             return speech.piper_models() if engine == "piper" else speech.windows_voices() if engine == "windows" else {}
@@ -486,7 +493,8 @@ class SettingsApi:
                 except (OSError, TypeError, ValueError):
                     pass
             result["PIPER_MODEL"] = voice
-        elif engine == "edge": result["EDGE_TTS_VOICE"] = voice
+        elif engine == "edge":
+            if voice.strip(): result["EDGE_TTS_VOICE"] = voice.strip()
         elif engine == "windows": result["WINDOWS_TTS_VOICE"] = voice
         elif engine == "macos": result["MACOS_TTS_VOICE"] = voice
         return result
@@ -533,26 +541,11 @@ class SettingsApi:
         temp = path.with_suffix(path.suffix + ".tmp")
         temp.write_text("# Настройки M4Speech\n" + "".join(f"{k}={v}\n" for k,v in merged.items()), encoding="utf-8")
         temp.replace(path)
-        set_autostart(values.get("autostart") is True)
-        if self.system == "Linux" and values.get("hotkey"):
+        if enabled_at_startup() != (values.get("autostart") is True):
+            set_autostart(values.get("autostart") is True)
+        if self.system == "Linux" and values.get("hotkey") and old_hotkey != values["hotkey"]:
             from settings_gui import apply_linux_hotkey
             apply_linux_hotkey(str(values["hotkey"]))
-        if self.system == "Linux" and normalized.get("UI_SOUNDS") == "true":
-            try:
-                cue_volume = max(0.0, min(1.0, float(normalized.get("UI_SOUND_VOLUME", "0.5"))))
-                cue = ROOT / "frontend" / "sounds" / "nfcsuccess-np.mp3"
-                if cue_volume > 0 and cue.is_file():
-                    subprocess.Popen(
-                        ["mpv", "--no-video", "--really-quiet", f"--volume={round(cue_volume * 100)}", "--", str(cue)],
-                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        start_new_session=True,
-                    )
-            except (OSError, ValueError) as exc:
-                try:
-                    with (ROOT / ".runtime" / "cues.log").open("a", encoding="utf-8") as log:
-                        log.write(f"SAVE_CUE_ERROR {type(exc).__name__}\n")
-                except OSError:
-                    pass
         return {"settings": merged, "autostart": enabled_at_startup(),
                 "restart_required": self.system == "Darwin" and old_hotkey != values.get("hotkey", old_hotkey)}
 
