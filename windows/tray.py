@@ -5,7 +5,7 @@ import ctypes
 import colorsys
 import math
 from functools import lru_cache
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 
 @lru_cache(maxsize=1)
@@ -108,26 +108,49 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     color = tuple(int(color_hex[index:index + 2], 16) for index in (1, 3, 5))
 
     orb = Image.new('RGBA', (size, size))
-    # Soft glow, dark glass edge, and a radial highlight keep the small orb legible.
+    sphere_radius = 17.2 * factor
+    sphere_mask = Image.new('L', (size, size))
+    mask_draw = ImageDraw.Draw(sphere_mask)
+    mask_draw.ellipse((center - sphere_radius, center - sphere_radius,
+                       center + sphere_radius, center + sphere_radius), fill=255)
+
+    # cPush-style glass body: a tinted radial surface, broad reflected light,
+    # and a soft breathing core. Avoid a hard center spot at taskbar scale.
     glow = Image.new('RGBA', (size, size))
     glow_draw = ImageDraw.Draw(glow)
-    halo_radius = (18.5 + level * 2.5) * factor
+    halo_radius = (19.5 + level * 2.5) * factor
     glow_draw.ellipse((center - halo_radius, center - halo_radius,
-                       center + halo_radius, center + halo_radius), fill=color + (76,))
+                       center + halo_radius, center + halo_radius), fill=color + (92,))
     orb.alpha_composite(glow.filter(ImageFilter.GaussianBlur(3.8 * factor)))
+
     draw = ImageDraw.Draw(orb)
-    sphere_radius = 16.8 * factor
     draw.ellipse((center - sphere_radius, center - sphere_radius,
-                  center + sphere_radius, center + sphere_radius), fill=color + (120,))
-    for step in range(12, 0, -1):
-        radius = sphere_radius * step / 12
-        highlight = 8 if step > 8 else 16
-        draw.ellipse((center - radius * 0.92, center - radius,
-                      center + radius * 0.92, center + radius),
-                     fill=color + (min(170, 104 + (12 - step) * highlight),))
-    draw.ellipse((center - 11.5 * factor, center - 14.0 * factor,
-                  center + 5.0 * factor, center + 1.0 * factor),
-                 fill=(236, 255, 249, 30 + int(level * 22)))
+                  center + sphere_radius, center + sphere_radius), fill=color + (224,))
+    # Layered translucent highlights create a smooth radial falloff after downsampling.
+    for step in range(30, 0, -1):
+        radius = sphere_radius * step / 30
+        amount = max(0, 30 - step) / 30
+        highlight_color = tuple(round(channel + (255 - channel) * amount * 0.42)
+                                for channel in color)
+        offset_x, offset_y = -2.0 * factor * amount, -3.0 * factor * amount
+        draw.ellipse((center - radius * 0.94 + offset_x, center - radius + offset_y,
+                      center + radius * 0.94 + offset_x, center + radius + offset_y),
+                     fill=highlight_color + (round(18 + amount * 30),))
+
+    # Wide blurred reflections (not a dot) move with the cPush breathing phase.
+    core = Image.new('RGBA', (size, size))
+    core_draw = ImageDraw.Draw(core)
+    reflection_phase = math.sin(animation_time * 1.1)
+    core_draw.ellipse((center - 9 * factor + reflection_phase * factor,
+                       center - 9 * factor, center + 3 * factor + reflection_phase * factor,
+                       center + 4 * factor), fill=(218, 255, 249, 42 + int(level * 18)))
+    core_draw.ellipse((center - 2 * factor, center - 2 * factor,
+                       center + 8 * factor, center + 8 * factor),
+                      fill=tuple(round(channel * .68 + 255 * .32) for channel in color) + (26,))
+    core = core.filter(ImageFilter.GaussianBlur(3.6 * factor))
+    core.putalpha(ImageChops.multiply(core.getchannel('A'), sphere_mask))
+    orb.alpha_composite(core)
+    orb.putalpha(ImageChops.multiply(orb.getchannel('A'), sphere_mask))
 
     # Port of M4Proxy cPush's five animated, bent membrane surfaces. The
     # taskbar uses a raster overlay rather than SVG, but keeps the same
@@ -181,17 +204,32 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                     points.append((px, py))
                     depth_total += depth
             depth = depth_total / len(points)
-            shade_scale = max(0.62, min(1.30, 0.94 + depth * 0.018 + (0.16 - abs(y0)) * 0.12))
-            lit = tuple(max(0, min(255, round(channel * shade_scale))) for channel in shade)
-            alpha = int((52 + drive * 42) * (0.64 + (layer % 2) * 0.1))
+            midpoint_x = sum(point[0] for point in points) / len(points)
+            midpoint_y = sum(point[1] for point in points) / len(points)
+            light_distance = math.hypot(midpoint_x - (center - 5 * factor),
+                                        midpoint_y - (center - 6 * factor)) / (24 * factor)
+            reflected = math.exp(-light_distance * light_distance * 1.7)
+            shade_scale = max(0.62, min(1.42, 0.88 + depth * 0.026 + (0.16 - abs(y0)) * 0.12))
+            lit = tuple(max(0, min(255, round(
+                channel * shade_scale + (255 - channel) * min(0.82, reflected * (0.42 + max(0, depth) * 0.22))
+            ))) for channel in shade)
+            alpha = int((106 + drive * 66) * (0.68 + (layer % 2) * 0.12))
             surface_draw.polygon(points, fill=lit + (alpha,))
         edge = [project(math.cos(step / 128 * math.tau), math.sin(step / 128 * math.tau))
                 for step in range(128)]
         edge_points = [(point[0], point[1]) for point in edge]
         edge_alpha = 27 + int(drive * 34)
-        surface_draw.line(edge_points + [edge_points[0]], fill=shade + (edge_alpha,),
+        surface_draw.line(edge_points + [edge_points[0]], fill=shade + (edge_alpha + 24,),
                           width=max(1, factor // 3), joint='curve')
-        orb.alpha_composite(surface)
+        # CSS mix-blend-mode:screen from cPush, constrained to the glass sphere.
+        surface_mask = ImageChops.multiply(surface.getchannel('A'), sphere_mask)
+        surface_mask = surface_mask.point(lambda value: min(220, round(value * 0.82)))
+        base_rgb = orb.convert('RGB')
+        screened = ImageChops.screen(base_rgb, surface.convert('RGB'))
+        mixed = Image.composite(screened, base_rgb, surface_mask)
+        mixed_rgba = mixed.convert('RGBA')
+        mixed_rgba.putalpha(orb.getchannel('A'))
+        orb = mixed_rgba
 
     # Two very fine front/back fibers add the signature cPush depth without
     # the sharp, over-amplified wobble of the previous sine-wave polygons.
@@ -222,11 +260,48 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
         for step, current in enumerate(vertices):
             following = vertices[(step + 1) % len(vertices)]
             is_front = (current[2] + following[2]) >= 0.0
-            alpha = (34 + int(drive * 30)) if not is_front else (105 + int(drive * 95))
+            alpha = (62 + int(drive * 48)) if not is_front else (150 + int(drive * 90))
             glow_draw.line((current[0], current[1], following[0], following[1]),
-                           fill=line_color + (alpha,), width=max(1, factor // 2))
+                           fill=line_color + (alpha,), width=max(2, factor))
         orb.alpha_composite(glow_line.filter(ImageFilter.GaussianBlur(0.55 * factor)))
         orb.alpha_composite(glow_line)
+
+    # The taskbar raster is much smaller than cPush's DOM orb. Preserve its
+    # signature flowing membranes as tapered, voice-driven ribbons instead of
+    # letting their translucent sheet edges disappear during the 56px downscale.
+    for layer in range(5):
+        angle_degrees = (ribbon_angles[layer] if ribbon_angles and layer < len(ribbon_angles)
+                         else math.degrees(animation_time * (0.17 + drive * 0.12) + layer * 1.37))
+        turn = math.radians(angle_degrees)
+        ct, st = math.cos(turn), math.sin(turn)
+        phase = layer * 1.37 + animation_time * (0.22 + layer * 0.015)
+        shade = _membrane_color(color, layer)
+        highlight = tuple(round(channel * .48 + 255 * .52) for channel in shade)
+        ribbon_layer = Image.new('RGBA', (size, size))
+        ribbon_draw = ImageDraw.Draw(ribbon_layer)
+        prior = None
+        for step in range(97):
+            t = -0.96 + step * 1.92 / 96
+            edge = math.sqrt(max(0.0, 1.0 - t * t))
+            wave = (math.sin(t * 2.55 + phase) * 0.26
+                    + math.sin(t * 4.1 - phase * 0.62) * 0.08)
+            x = t * 0.98
+            y = (wave + (layer - 2) * 0.095) * edge
+            x, y = x * ct - y * st, x * st + y * ct
+            perspective = 1.0 / max(0.5, 1.0 - math.sqrt(max(0.0, 1.0 - t * t - y * y)) * 0.11)
+            point = (center + x * sphere_radius * perspective,
+                     center + y * sphere_radius * perspective)
+            if prior is not None:
+                taper = max(0.22, edge)
+                width = max(2, round(factor * (2.0 + level * 0.58) * taper))
+                opacity = round((104 + drive * 70) * (0.72 + (layer % 3) * 0.08) * taper)
+                ribbon_draw.line((prior, point), fill=shade + (opacity,), width=width)
+                ribbon_draw.line((prior, point), fill=highlight + (min(220, opacity + 34),),
+                                 width=max(1, round(width * 0.34)))
+            prior = point
+        ribbon_layer.putalpha(ImageChops.multiply(ribbon_layer.getchannel('A'), sphere_mask))
+        orb.alpha_composite(ribbon_layer.filter(ImageFilter.GaussianBlur(0.9 * factor)))
+        orb.alpha_composite(ribbon_layer)
 
     # Keep transparent room around the orb so its audio-driven expansion is
     # not clipped by the fixed tray image bounds. The tray window is 36px.
