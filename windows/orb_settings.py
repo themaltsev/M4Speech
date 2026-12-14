@@ -12,6 +12,7 @@ ORB_FIELDS = {
     "orb_idle_speed": ("UI_ORB_IDLE_SPEED", 100, 0, 250),
     "orb_speech_speed": ("UI_ORB_SPEECH_SPEED", 100, 0, 250),
     "orb_timer_size": ("UI_ORB_TIMER_SIZE", 14, 8, 28),
+    "orb_transition_ms": ("UI_ORB_TRANSITION_MS", 350, 0, 1500),
 }
 ORB_DEFAULTS = {key: str(default) for key, default, _, _ in ORB_FIELDS.values()}
 ORB_DEFAULTS["UI_ORB_TIMER_COLOR"] = "#FFFFFF"
@@ -56,6 +57,7 @@ class OrbSettings:
     idle_speed: int = 100
     speech_speed: int = 100
     timer_size: int = 14
+    transition_ms: int = 350
     timer_color: str = "#FFFFFF"
 
     @classmethod

@@ -197,3 +197,26 @@ from windows.orb_settings import active_color
 assert active_color({"UI_ACCENT": "#438EFF"}) == "#438EFF"
 assert active_color({"UI_ACCENT": "#438EFF", "UI_ORB_ACTIVE_COLOR": "#F45D85"}) == "#F45D85"
 assert normalize_orb_values({"orb_active_color": "#aabbcc"})["UI_ORB_ACTIVE_COLOR"] == "#AABBCC"
+
+from windows.orb_transition import Transition
+assert OrbSettings().transition_ms == 350
+assert normalize_orb_values({"orb_transition_ms": 9999})["UI_ORB_TRANSITION_MS"] == "1500"
+transition = Transition()
+assert transition.update(1, 10.0, 400) == 0
+assert abs(transition.value(10.2) - .5) < 1e-8
+assert abs(transition.update(0, 10.2, 400) - .5) < 1e-8
+assert abs(transition.value(10.4) - .25) < 1e-8
+assert transition.value(10.61) == 0
+assert transition.update(1, 11.0, 0) == 1
+# Endpoint and intermediate frames; use cached endpoint glass textures only.
+from windows.tray import _glass_assets
+base_frame = indicator_icon(show_timer=False, idle_color="#32B8C7", accent="#FF5656", active_mix=0)
+active_frame = indicator_icon(show_timer=False, idle_color="#32B8C7", accent="#FF5656", active_mix=1)
+cache_before = _glass_assets.cache_info().misses
+mid_frame = indicator_icon(show_timer=False, idle_color="#32B8C7", accent="#FF5656", active_mix=.5)
+assert _glass_assets.cache_info().misses == cache_before
+assert mid_frame.tobytes() not in (base_frame.tobytes(), active_frame.tobytes())
+timer_mid = indicator_icon(12, show_timer=True, timer_opacity=.5)
+assert timer_mid.tobytes() != indicator_icon(12, show_timer=True, timer_opacity=0).tobytes()
+assert timer_mid.tobytes() != indicator_icon(12, show_timer=True, timer_opacity=1).tobytes()
+print("Orb transitions: easing, reversal, instant mode and cached color blending: OK")

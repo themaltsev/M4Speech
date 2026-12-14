@@ -152,3 +152,5 @@ assert settings_html.count('id="orb-timer-color"') == 1
 assert settings_html.index('class="orb-palette"') < settings_html.index('id="orb-windows-controls"')
 assert 'orb_active_color: $("#orb-active-color").value' in frontend
 assert 'callApi("get_orb_preview", $("#orb-active-color").value' in frontend
+
+assert 'id="orb-transition-ms"' in settings_html and "UI_ORB_TRANSITION_MS" in frontend

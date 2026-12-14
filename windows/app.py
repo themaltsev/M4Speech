@@ -330,30 +330,50 @@ class Runtime:
             orb_settings = OrbSettings.from_config(settings)
             playing = bool(self.speech.active_pid() and self.speech.PLAYING.exists())
             finishing = not playing and time.monotonic() < self.activity_finished_until
+            from windows.orb_transition import Transition
+            import math
             motion_active = playing or finishing
-            level = self.activity_filament_level if motion_active else 0.0
-            scale_level = self.activity_scale_level if motion_active else 0.0
+            live_mix = getattr(self, "orb_visual_mix", float(playing))
+            level = self.activity_filament_level * live_mix
+            scale_level = self.activity_scale_level
+            active_mix = live_mix
+            timer_opacity = getattr(self, "orb_visual_timer", 0.0)
+            timer_label = getattr(self, "orb_timer_label", 0)
             animation_time, surface_time = self.activity_animation_time, self.activity_surface_time
             angles = tuple(self.activity_ribbon_angles)
             demo_now = time.monotonic()
-            if request.get("demo") is True and not motion_active:
-                import math
+            if not hasattr(self, "orb_preview_transition"):
+                self.orb_preview_transition = Transition()
+                self.orb_preview_timer_transition = Transition()
+            demo_mix = self.orb_preview_transition.update(
+                float(request.get("demo") is True and not playing), demo_now, orb_settings.transition_ms)
+            demo_timer = self.orb_preview_timer_transition.update(
+                float(request.get("demo") == "timer" and not playing), demo_now, orb_settings.transition_ms)
+            if demo_mix > 0 or request.get("demo") is True:
                 if self.orb_demo_at is not None:
                     self.orb_demo_time += min(.25, max(0, demo_now - self.orb_demo_at)) * orb_settings.speech_speed / 100
                 self.orb_demo_at = demo_now
-                phase = demo_now * 3.2
-                level = scale_level = .1 + .9 * (.5 + .5 * math.sin(phase)) ** 2
-                motion_active = True
-                animation_time = surface_time = self.orb_demo_time
-                angles = tuple(a + surface_time * 16 for a in (31, 123, 236, 308, 98))
+                pulse = .1 + .9 * (.5 + .5 * math.sin(demo_now * 3.2)) ** 2
+                level += (pulse - level) * demo_mix
+                scale_level += (pulse - scale_level) * demo_mix
+                active_mix += (1 - active_mix) * demo_mix
+                # Fade the additional demo motion into and out of the live phase.
+                extra = math.sin(self.orb_demo_time * 2) * demo_mix
+                animation_time += extra
+                surface_time += extra
+                angles = tuple(a + extra * 32 for a in angles)
             else:
                 self.orb_demo_at = None
+                self.orb_demo_time = 0.0
+            timer_opacity = max(timer_opacity, demo_timer) * (1 - demo_mix)
+            if demo_timer > 0:
+                timer_label = 12
             accent = str(request.get("accent") or active_color(settings))
             idle_color = str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7"))
             cached = self.orb_last_frame
             # Reuse the presented CPU frame instead of rendering a duplicate
             # whenever the normal preview is in the same visual state.
-            if (not request.get("demo") and cached and cached[0][0] == ("playing" if playing else "idle")
+            if (not request.get("demo") and demo_mix == 0 and demo_timer == 0 and cached and cached[0][0] == ("playing" if playing else "idle")
                     and not finishing and cached[0][1:4] == (orb_settings, accent, idle_color)):
                 image = cached[1]
             else:
@@ -362,8 +382,8 @@ class Runtime:
                     scale_level=scale_level, animation_time=animation_time,
                     surface_time=surface_time, orb_settings=orb_settings,
                     accent=accent, idle_color=idle_color,
-                    show_timer=request.get("demo") == "timer" and not motion_active,
-                    ribbon_angles=angles, elapsed_seconds=12,
+                    show_timer=timer_opacity > 0, active_mix=active_mix, timer_opacity=timer_opacity,
+                    ribbon_angles=angles, elapsed_seconds=timer_label,
                 )
             buffer = io.BytesIO()
             image.save(buffer, format="PNG", optimize=False)
@@ -980,7 +1000,13 @@ class Runtime:
             self.activity_finished_until = 0.0 if cancelled else monotonic_now + 1.0
         finishing = not playing and monotonic_now < self.activity_finished_until and not cancelled
         from windows.orb_settings import OrbSettings, active_color
+        from windows.orb_transition import Transition
         orb_settings = OrbSettings.from_config(self.config)
+        if not hasattr(self, "orb_active_transition"):
+            self.orb_active_transition = Transition()
+            self.orb_timer_transition = Transition()
+            self.orb_timer_label = 0
+        active_mix = self.orb_active_transition.update(float(playing and not cancelled), monotonic_now, orb_settings.transition_ms)
         raw_amplitude = raw
         amplitude_at = time.monotonic()
         current_amplitude = getattr(self, "activity_amplitude", 0.0)
@@ -999,7 +1025,7 @@ class Runtime:
         scale_level = getattr(self, "activity_scale_level", 0.0)
         scale_target = raw_amplitude if playing else 0.0
         # Fast attack captures syllable peaks; soft release avoids jitter.
-        scale_response = 0.065 if scale_target > scale_level else 0.19
+        scale_response = 0.065 if scale_target > scale_level else (0.19 if playing else max(.065, orb_settings.transition_ms / 3000))
         scale_level += (scale_target - scale_level) * (1.0 - math.exp(-amplitude_delta / scale_response))
         self.activity_scale_level = scale_level
         last_meter_log_at = getattr(self, "last_orb_meter_log_at", 0.0)
@@ -1009,8 +1035,8 @@ class Runtime:
                 "Activity orb meter: raw=%.3f filtered=%.3f", raw_amplitude, filament_level)
         drive = max(0.0, min(1.0, filament_level)) ** 0.8
         motion_active = playing or finishing
-        speed_factor = (orb_settings.speech_speed if motion_active else orb_settings.idle_speed) / 100
-        animation_rate = ((1.0 + drive * 0.65 * orb_settings.intensity / 100) if motion_active else 0.24) * speed_factor
+        speed_factor = (orb_settings.idle_speed + (orb_settings.speech_speed - orb_settings.idle_speed) * active_mix) / 100
+        animation_rate = (.24 + (.76 + drive * .65 * orb_settings.intensity / 100) * active_mix) * speed_factor
         self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * animation_rate
         # Port cPush's shared audio-reactive angular velocity and five
         # independent ribbon speed factors to the continuously rendered tray orb.
@@ -1060,13 +1086,20 @@ class Runtime:
             self.activity_finished_elapsed = 0
             if pid is None:
                 self.selection_started_at = 0.0
+        timer_visible = preparing and not playing and not cancelled
+        timer_opacity = self.orb_timer_transition.update(float(timer_visible), monotonic_now, orb_settings.transition_ms)
+        if timer_visible:
+            self.orb_timer_label = elapsed
+        self.orb_visual_mix = active_mix
+        self.orb_visual_timer = timer_opacity
         accent_color = active_color(self.config)
         idle_color = self.config.get("UI_IDLE_COLOR", "#32B8C7")
-        frame_phase = round(self.activity_surface_time, 6) if not cancelled and speed_factor else 0
+        frame_phase = round(self.activity_surface_time, 6) if speed_factor else 0
         key = (visible, cancelled, playing if not cancelled else False,
                round(filament_level, 3), elapsed if not cancelled else 0,
                frame_phase,
-               accent_color, idle_color, orb_settings, round(scale_level, 3), preparing)
+               accent_color, idle_color, orb_settings, round(scale_level, 3), preparing,
+               round(active_mix, 5), round(timer_opacity, 5), self.orb_timer_label)
         if key == self.activity_key:
             # Even without a new animation frame, Windows may have hidden
             # the native overlay HWND during settings minimize/close.
@@ -1097,13 +1130,14 @@ class Runtime:
         from windows.tray import indicator_icon
         try:
             self.activity_overlay.configure_orb(orb_settings.window_size, orb_settings.offset)
-            args = (elapsed, (playing or finishing) and not cancelled, cancelled,
-                    filament_level if (playing or finishing) and not cancelled else 0.0,
+            args = (self.orb_timer_label, (playing or finishing) and not cancelled, cancelled,
+                    filament_level * active_mix,
                     self.activity_animation_time, scale_level)
             kwargs = dict(accent=accent_color, idle_color=idle_color,
                           show_timer=preparing and not playing,
                           ribbon_angles=tuple(self.activity_ribbon_angles),
-                          surface_time=self.activity_surface_time, orb_settings=orb_settings)
+                          surface_time=self.activity_surface_time, orb_settings=orb_settings,
+                          active_mix=active_mix, timer_opacity=timer_opacity)
             renderer = getattr(self, "orb_renderer", None)
             if renderer is None:
                 self.activity_overlay.set_indicator(indicator_icon(*args, **kwargs), visible)

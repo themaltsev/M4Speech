@@ -305,17 +305,33 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                    scale_level: float | None = None, accent: str | None = None,
                    idle_color: str | None = None, show_timer: bool = True,
                    ribbon_angles: tuple[float, ...] | list[float] | None = None,
-                   surface_time: float | None = None, orb_settings=None) -> Image.Image:
+                   surface_time: float | None = None, orb_settings=None,
+                   active_mix: float | None = None, timer_opacity: float | None = None) -> Image.Image:
     """Raster port of the M4Proxy cPush orb; no extra decorative wireframe."""
     from windows.orb_settings import OrbSettings
     orb_settings = orb_settings or OrbSettings()
     level = _clamp(amplitude)
     drive = level ** .8 * orb_settings.intensity / 100
     scale_drive = level if scale_level is None else _clamp(scale_level)
-    color_hex = _indicator_color(playing, cancelled, accent, idle_color)
-    color = tuple(int(color_hex[index:index + 2], 16) for index in (1, 3, 5))
-    glass, gradients = _glass_assets(color)
-    canvas = glass.copy()
+    def rgb(value):
+        return tuple(int(value[index:index + 2], 16) for index in (1, 3, 5))
+    idle_rgb = rgb(_indicator_color(False, False, accent, idle_color))
+    active_rgb = rgb(_indicator_color(True, False, accent, idle_color))
+    mix = _clamp(active_mix) if active_mix is not None else float(playing and not cancelled)
+    color = _mix(idle_rgb, active_rgb, mix)
+    # Cache only the endpoint gradients. Rebuilding the radial textures for
+    # every intermediate RGB would stall the CPU renderer during transitions.
+    if mix <= 0 or idle_rgb == active_rgb:
+        glass, gradients = _glass_assets(idle_rgb)
+        canvas = glass.copy()
+    elif mix >= 1:
+        glass, gradients = _glass_assets(active_rgb)
+        canvas = glass.copy()
+    else:
+        idle_glass, idle_gradients = _glass_assets(idle_rgb)
+        active_glass, active_gradients = _glass_assets(active_rgb)
+        canvas = Image.blend(idle_glass, active_glass, mix)
+        gradients = tuple(Image.blend(a, b, mix) for a, b in zip(idle_gradients, active_gradients))
     back, front = _fibers(color, animation_time, drive)
     canvas.alpha_composite(back)
     time = animation_time if surface_time is None else surface_time
@@ -332,7 +348,7 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     canvas.alpha_composite(front)
     # Scale the entire scene, keeping the five membranes and fibers intact.
     # A gentle exponent makes quiet speech visible; loud peaks reach 150%.
-    scale = orb_settings.scale(scale_drive) if playing and not cancelled else 1.0
+    scale = orb_settings.scale(scale_drive * mix)
     scaled_size = round(_SIZE * scale)
     if scaled_size != _SIZE:
         canvas = canvas.resize((scaled_size, scaled_size), Image.Resampling.LANCZOS)
@@ -343,14 +359,19 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     canvas = canvas.crop((offset, offset, offset + output_size, offset + output_size))
     result = canvas.resize((output_view, output_view), Image.Resampling.LANCZOS)
     result.putalpha(result.getchannel("A").point(lambda value: 0 if value < 2 else value))
-    if show_timer and not cancelled and not playing:
+    opacity = _clamp(timer_opacity) if timer_opacity is not None else float(show_timer and not cancelled and not playing)
+    if opacity > 0:
         label = str(max(0, elapsed_seconds))
         # User sets the physical font size, independent of orb diameter.
         physical_size = orb_settings.timer_size * min(1.0, 2 / len(label))
         font_size = max(1, round(physical_size * output_view / orb_settings.window_size))
         font = _timer_font(font_size)
-        ImageDraw.Draw(result).text((output_view // 2, output_view // 2), label,
-                                   font=font, anchor="mm", fill=orb_settings.timer_color)
+        timer_layer = Image.new("RGBA", result.size)
+        ImageDraw.Draw(timer_layer).text((output_view // 2, output_view // 2), label,
+                                        font=font, anchor="mm", fill=orb_settings.timer_color)
+        if opacity < 1:
+            timer_layer.putalpha(_opacity(timer_layer.getchannel("A"), opacity))
+        result.alpha_composite(timer_layer)
     return result
 
 
