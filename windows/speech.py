@@ -25,6 +25,9 @@ CONFIG = ROOT / "config.env" if PORTABLE else Path(os.environ.get("APPDATA", Pat
 PID = STATE / "worker.pid"
 TRAY_PID = STATE / "tray.pid"
 STARTED = STATE / "started-at"
+# Keep this timestamp file between workers. The UI reads it while a worker is
+# active; deleting it during that read can raise WinError 32 on Windows. The
+# next start overwrites it, and readers only consult it while a PID is active.
 PLAYING = STATE / "playing"
 AUDIO_LEVEL = STATE / "audio-level"
 LOG = STATE / "tts.log"
@@ -167,7 +170,6 @@ def stop_speech(*, play_cancel: bool = True) -> bool:
     _cleanup_audio_temp()
     PLAYING.unlink(missing_ok=True)
     AUDIO_LEVEL.unlink(missing_ok=True)
-    STARTED.unlink(missing_ok=True)
     if play_cancel:
         from windows.cues import play as play_cue
         play_cue("speech-cancel", settings().get("PLAYBACK_CUE_VOLUME", "1.0"))
@@ -223,7 +225,6 @@ def start(text: str, *, outlives_parent: bool = False, play_start: bool = True,
             return proc if return_process else proc.pid
         except Exception:
             PID.unlink(missing_ok=True)
-            STARTED.unlink(missing_ok=True)
             raise
         finally:
             START_LOCK.unlink(missing_ok=True)
@@ -539,7 +540,6 @@ def main() -> int:
                 pass
             PLAYING.unlink(missing_ok=True)
             AUDIO_LEVEL.unlink(missing_ok=True)
-            STARTED.unlink(missing_ok=True)
             _cleanup_audio_temp()
     if args == ["stop"]:
         stopped = stop_speech()
