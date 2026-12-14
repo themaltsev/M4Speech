@@ -41,8 +41,8 @@ Source: "uninstall-windows.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные значки:"; Flags: unchecked
 
 [Icons]
-Name: "{userprograms}\M4Speech"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
-Name: "{autodesktop}\M4Speech"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{userprograms}\M4Speech"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; AppUserModelID: "M4Speech.Desktop"; IconFilename: "{app}\{#AppExe}"
+Name: "{autodesktop}\M4Speech"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon; AppUserModelID: "M4Speech.Desktop"; IconFilename: "{app}\{#AppExe}"
 Name: "{userprograms}\Uninstall M4Speech"; Filename: "{sys}\cmd.exe"; Parameters: "/c ""{app}\uninstall-windows.cmd"""; WorkingDir: "{app}"
 
 [Run]

@@ -276,8 +276,9 @@
     } catch (error) { if (generation === voiceGeneration) showToast(error?.message || "Не удалось загрузить список голосов", true); }
     finally { if (generation === voiceGeneration) { $("#voice-select").disabled = false; syncCustomSelect($("#voice-select")); } }
   }
-  const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"}];
+  const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"},{"id":"orb-timer-size","key":"UI_ORB_TIMER_SIZE","default":14,"unit":"px"}];
   let orbDemo = false;
+  let orbTimerDemo = false;
   function syncOrbStudio() {
     for (const field of orbFields) {
       const input = $(`#${field.id}`);
@@ -295,20 +296,32 @@
   $("#orb-reset").addEventListener("click", () => {
     for (const field of orbFields) $(`#${field.id}`).value = field.default;
     $("#idle-orb-color").value = "#32B8C7";
+    $("#orb-timer-color").value = "#FFFFFF";
     syncIdleOrbPreviewColor($("#idle-orb-color").value);
     syncOrbStudio(); markDirty();
   });
   $("#orb-demo-toggle").addEventListener("click", () => {
     orbDemo = !orbDemo;
+    orbTimerDemo = false;
+    $("#orb-timer-demo").setAttribute("aria-pressed", "false");
     $("#orb-demo-toggle").setAttribute("aria-pressed", String(orbDemo));
     $("#orb-demo-toggle").textContent = orbDemo ? "Остановить демонстрацию" : "Проверить пульсацию";
   });
+  $("#orb-timer-demo").addEventListener("click", () => {
+    orbTimerDemo = !orbTimerDemo;
+    orbDemo = false;
+    $("#orb-timer-demo").setAttribute("aria-pressed", String(orbTimerDemo));
+    $("#orb-demo-toggle").setAttribute("aria-pressed", "false");
+    $("#orb-demo-toggle").textContent = "Проверить пульсацию";
+  });
+  $("#orb-timer-color").addEventListener("input", markDirty);
   function collect() {
     return {
       theme: document.querySelector("#theme-options .selected")?.dataset.value || "system",
       accent: getAccent(), sounds: state.sounds, sound_volume: state.soundVolume,
       playback_cue_volume: state.playbackCueVolume,
       idle_orb_color: $("#idle-orb-color").value || "#32B8C7",
+      orb_timer_color: $("#orb-timer-color").value || "#FFFFFF",
       ...Object.fromEntries(orbFields.map(field => [field.id.replaceAll("-", "_"), Number($(`#${field.id}`).value)])),
       engine: $("#engine").value, voice: $("#voice-select").value,
       speed: Number($("#speed").value), volume: Number($("#volume").value),
@@ -341,6 +354,7 @@
       setTheme((values.APP_THEME || "system").toLowerCase());
       setAccent(values.UI_ACCENT || "#25C98A");
       $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#32B8C7";
+      $("#orb-timer-color").value = values.UI_ORB_TIMER_COLOR || "#FFFFFF";
       syncIdleOrbPreviewColor($("#idle-orb-color").value);
       $("#orb-studio").hidden = false;
       $("#orb-windows-controls").hidden = state.platform !== "Windows";
@@ -382,7 +396,7 @@
     while (state.orbPreviewPolling) {
       if (document.visibilityState === "visible") {
         try {
-          const preview = await callApi("get_orb_preview", getAccent(), $("#idle-orb-color").value || "#32B8C7", orbDemo);
+          const preview = await callApi("get_orb_preview", getAccent(), $("#idle-orb-color").value || "#32B8C7", orbTimerDemo ? "timer" : orbDemo);
           if (preview?.data_url) {
             // Decode off-DOM first. Replacing the live image on every poll can
             // briefly clear it in WebView2 (the renderer produces a fresh PNG

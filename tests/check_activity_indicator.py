@@ -154,3 +154,13 @@ custom_image = indicator_icon(playing=True, amplitude=1, scale_level=1,
 assert custom_image.size == (custom.frame_view, custom.frame_view)
 assert custom_image.getpixel((0, 0))[3] == 0
 print("Orb Studio: settings bounds, tray placement and configurable pulse: OK")
+
+from windows.orb_frames import next_frame_delay, LatestFrameRenderer
+from windows.orb_settings import normalize_orb_values
+assert OrbSettings.from_config({"UI_ORB_TIMER_SIZE": "999"}).timer_size == 28
+assert OrbSettings.from_config({"UI_ORB_TIMER_COLOR": "bad"}).timer_color == "#FFFFFF"
+assert normalize_orb_values({"orb_timer_color": "#12ab34"})["UI_ORB_TIMER_COLOR"] == "#12AB34"
+assert 6 <= next_frame_delay(1.0, 1.0, 144)[1] <= 8
+assert 16 <= next_frame_delay(1.0, 1.0, 60)[1] <= 17
+timer = OrbSettings.from_config({"UI_ORB_TIMER_COLOR": "#FF0000", "UI_ORB_TIMER_SIZE": "18"})
+assert indicator_icon(12, show_timer=True, orb_settings=timer).tobytes() != indicator_icon(12, show_timer=True).tobytes()

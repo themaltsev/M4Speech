@@ -132,6 +132,15 @@ class Runtime:
         self.hotkey_pressed_at = 0.0
         self.activity_ready = threading.Event()
         self.activity_key = None
+        self.orb_renderer = None
+        self.orb_frame_tag = None
+        self.orb_refresh_hz = 60
+        self.orb_refresh_check = 0.0
+        self.orb_frame_deadline = time.perf_counter()
+        self.orb_presented = 0
+        self.orb_measure_at = time.monotonic()
+        self.orb_timer_resolution = False
+        self.orb_state_sample = None
         self.cancel_flash_until = 0.0
         self.frozen_elapsed = None
         self.activity_was_playing = False
@@ -322,7 +331,7 @@ class Runtime:
             scale_level = self.activity_scale_level if motion_active else 0.0
             animation_time, surface_time = self.activity_animation_time, self.activity_surface_time
             angles = tuple(self.activity_ribbon_angles)
-            if request.get("demo") and not motion_active:
+            if request.get("demo") is True and not motion_active:
                 import math
                 phase = time.monotonic() * 3.2
                 level = scale_level = .1 + .9 * (.5 + .5 * math.sin(phase)) ** 2
@@ -335,7 +344,8 @@ class Runtime:
                 surface_time=surface_time, orb_settings=orb_settings,
                 accent=str(request.get("accent") or settings.get("UI_ACCENT", "#25C98A")),
                 idle_color=str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7")),
-                show_timer=False, ribbon_angles=angles,
+                show_timer=request.get("demo") == "timer" and not motion_active, ribbon_angles=angles,
+                elapsed_seconds=12,
             )
             buffer = io.BytesIO()
             image.save(buffer, format="PNG", optimize=False)
@@ -499,6 +509,11 @@ class Runtime:
         finally:
             menu.grab_release()
 
+    def _notify(self, message, title="M4Speech"):
+        from windows.notifications import notify
+        logo = Path(getattr(sys, "_MEIPASS", self.speech.APP_DIR)) / "resources/m4-speech.png"
+        notify(title, message, logo, self.log, self.icon.notify)
+
     def _make_tray(self) -> None:
         import pystray
         from PIL import Image
@@ -526,6 +541,9 @@ class Runtime:
         self.icon = pystray.Icon("m4-speech", image, "M4Speech", menu)
         from windows.tray_overlay import TrayActivityOverlay
         self.activity_overlay = TrayActivityOverlay(self.root, self._show_orb_context_menu)
+        from windows.orb_frames import LatestFrameRenderer
+        from windows.tray import indicator_icon
+        self.orb_renderer = LatestFrameRenderer(indicator_icon)
         self.activity_ready.set()
         self.log.info("Activity orb runtime initialized; tray icon object created")
         self.icon_waiting = image
@@ -872,18 +890,18 @@ class Runtime:
                     if self.icon:
                         self.log.info("Native notification requested: selection is empty")
                         try:
-                            self.icon.notify(
-                                "Выдели текст и снова нажми Ctrl+Space",
+                            self._notify(
+                                f"Выдели текст и снова нажми {self.hotkey.spec or 'горячую клавишу'}",
                                 "Текст не выделен",
                             )
                         except Exception:
                             self.log.exception("Native empty-selection notification failed")
                 elif command == "notify_error":
                     if self.icon:
-                        self.icon.notify("Не удалось начать озвучивание. Проверь журнал.", "M4Speech")
+                        self._notify("Не удалось начать озвучивание. Проверь журнал.", "M4Speech")
                 elif command == "startup_update_available":
                     if self.icon:
-                        self.icon.notify(f"Доступна версия {payload}. Открой настройки, чтобы посмотреть обновление.", "M4Speech")
+                        self._notify(f"Доступна версия {payload}. Открой настройки, чтобы посмотреть обновление.", "M4Speech")
                 elif command == "update_result":
                     window, result, error = payload
                     window.finish_update_check(result, error)
@@ -919,8 +937,18 @@ class Runtime:
             return
         import math
 
-        pid = self.speech.active_pid()
-        playing = bool(pid and self.speech.PLAYING.exists())
+        # Do not probe process/file state at the full display refresh rate.
+        sample = getattr(self, "orb_state_sample", None)
+        sampled_now = time.monotonic()
+        if sample is None or sampled_now - sample[0] >= .025:
+            pid = self.speech.active_pid()
+            playing = bool(pid and self.speech.PLAYING.exists())
+            from windows.audio_level import read_level
+            raw = read_level(self.speech.AUDIO_LEVEL) if playing and hasattr(self.speech, "AUDIO_LEVEL") else 0.0
+            if getattr(self, "orb_renderer", None) is not None:
+                self.orb_state_sample = (sampled_now, pid, playing, raw)
+        else:
+            _, pid, playing, raw = sample
         preparing = self.selection_pending or pid is not None or bool(self.hotkey_pressed_at)
         monotonic_now = time.monotonic()
         cancelled = monotonic_now < self.cancel_flash_until
@@ -932,15 +960,13 @@ class Runtime:
             self.activity_was_playing = False
             self.activity_finished_until = 0.0 if cancelled else monotonic_now + 1.0
         finishing = not playing and monotonic_now < self.activity_finished_until and not cancelled
-        from windows.audio_level import read_level
         from windows.orb_settings import OrbSettings
         orb_settings = OrbSettings.from_config(self.config)
-        raw_amplitude = (read_level(self.speech.AUDIO_LEVEL)
-                         if playing and hasattr(self.speech, "AUDIO_LEVEL") else 0.0)
+        raw_amplitude = raw
         amplitude_at = time.monotonic()
         current_amplitude = getattr(self, "activity_amplitude", 0.0)
         previous_at = getattr(self, "activity_amplitude_at", amplitude_at)
-        amplitude_delta = min(0.1, max(0.001, amplitude_at - previous_at))
+        amplitude_delta = min(0.25, max(0.001, amplitude_at - previous_at))
         response_time = 0.055 if raw_amplitude > current_amplitude else 0.12
         self.activity_amplitude = current_amplitude + (raw_amplitude - current_amplitude) * (
             1.0 - math.exp(-amplitude_delta / response_time)
@@ -1017,10 +1043,11 @@ class Runtime:
                 self.selection_started_at = 0.0
         accent_color = self.config.get("UI_ACCENT", "#25C98A")
         idle_color = self.config.get("UI_IDLE_COLOR", "#32B8C7")
+        frame_phase = round(self.activity_surface_time, 6) if not cancelled and speed_factor else 0
         key = (visible, cancelled, playing if not cancelled else False,
-               round(filament_level, 2), elapsed if not cancelled else 0,
-               int(time.monotonic() * (16 if motion_active else 6)) if not cancelled else 0,
-               accent_color, idle_color, orb_settings, round(scale_level, 2))
+               round(filament_level, 3), elapsed if not cancelled else 0,
+               frame_phase,
+               accent_color, idle_color, orb_settings, round(scale_level, 3), preparing)
         if key == self.activity_key:
             # Even without a new animation frame, Windows may have hidden
             # the native overlay HWND during settings minimize/close.
@@ -1045,30 +1072,57 @@ class Runtime:
             self.last_activity_mode = mode
             getattr(self, "log", logging.getLogger("m4speech")).info(
                 "Activity orb state changed: %s", mode)
-        self.icon.title = f"M4Speech — {state.lower()}"
+        title = f"M4Speech — {state.lower()}"
+        if getattr(self.icon, "title", None) != title:
+            self.icon.title = title
         from windows.tray import indicator_icon
         try:
             self.activity_overlay.configure_orb(orb_settings.window_size, orb_settings.offset)
-            self.activity_overlay.set_indicator(
-                indicator_icon(elapsed, (playing or finishing) and not cancelled, cancelled,
-                               filament_level if (playing or finishing) and not cancelled else 0.0,
-                               self.activity_animation_time, scale_level,
-                               accent=accent_color, idle_color=idle_color,
-                               show_timer=preparing and not playing,
-                               ribbon_angles=self.activity_ribbon_angles,
-                               surface_time=self.activity_surface_time, orb_settings=orb_settings), visible
-            )
+            args = (elapsed, (playing or finishing) and not cancelled, cancelled,
+                    filament_level if (playing or finishing) and not cancelled else 0.0,
+                    self.activity_animation_time, scale_level)
+            kwargs = dict(accent=accent_color, idle_color=idle_color,
+                          show_timer=preparing and not playing,
+                          ribbon_angles=tuple(self.activity_ribbon_angles),
+                          surface_time=self.activity_surface_time, orb_settings=orb_settings)
+            renderer = getattr(self, "orb_renderer", None)
+            if renderer is None:
+                self.activity_overlay.set_indicator(indicator_icon(*args, **kwargs), visible)
+            else:
+                tag = (mode, orb_settings, accent_color, idle_color, visible)
+                self.orb_frame_tag = tag
+                renderer.submit(tag, args, kwargs)
         except Exception:
             self.log.exception("Activity orb render request failed mode=%s", mode)
 
     def _refresh_tray(self) -> None:
+        from windows.orb_frames import monitor_refresh_rate, next_frame_delay
         self.last_refresh_at = time.monotonic()
         try:
+            if self.activity_overlay and self.last_refresh_at >= self.orb_refresh_check:
+                hz = monitor_refresh_rate(self.activity_overlay._window_hwnd)
+                if hz != self.orb_refresh_hz:
+                    self.log.info("Orb display target changed: %s Hz", hz)
+                    self.orb_refresh_hz = hz
+                self.orb_refresh_check = self.last_refresh_at + 2
             self._update_activity()
+            if self.orb_renderer:
+                frame = self.orb_renderer.take()
+                if frame and frame[0] == self.orb_frame_tag:
+                    self.activity_overlay.set_indicator(frame[1], frame[0][-1])
+                    self.orb_presented += 1
+            if self.last_refresh_at - self.orb_measure_at >= 5:
+                self.log.debug("Orb presented FPS=%.1f target=%d backend=CPU",
+                               self.orb_presented / (self.last_refresh_at - self.orb_measure_at),
+                               self.orb_refresh_hz)
+                self.orb_presented = 0
+                self.orb_measure_at = self.last_refresh_at
         except Exception:
             self.log.exception("Tray status update failed")
         if not self.closing:
-            self.root.after(60, self._refresh_tray)
+            self.orb_frame_deadline, delay = next_frame_delay(
+                self.orb_frame_deadline, time.perf_counter(), self.orb_refresh_hz)
+            self.root.after(delay, self._refresh_tray)
 
     def _diagnostic_heartbeat(self) -> None:
         while not self.diagnostic_stop.wait(5):
@@ -1081,6 +1135,11 @@ class Runtime:
         self.closing = True
         self.output_monitor_stop.set()
         self.diagnostic_stop.set()
+        if self.orb_renderer:
+            self.orb_renderer.close()
+        if self.orb_timer_resolution:
+            ctypes.windll.winmm.timeEndPeriod(1)
+            self.orb_timer_resolution = False
         try:
             if self.window:
                 self.window.close()
@@ -1110,6 +1169,8 @@ class Runtime:
     def run(self) -> int:
         import tkinter as tk
         self.log.info("M4Speech runtime starting pid=%s initially_hidden=%s", os.getpid(), self.hidden)
+        from windows.notifications import set_process_identity
+        set_process_identity(self.log)
         self.root = tk.Tk()
         self.root.report_callback_exception = lambda typ, value, tb: self.log.error(
             "GUI callback failed", exc_info=(typ, value, tb)
@@ -1135,7 +1196,9 @@ class Runtime:
         threading.Thread(target=self._serve_ipc, name="m4speech-ipc", daemon=True).start()
         threading.Thread(target=self._diagnostic_heartbeat, name="m4speech-diagnostics", daemon=True).start()
         self.root.after(60, self._dispatch)
-        self.root.after(60, self._refresh_tray)
+        self.orb_timer_resolution = ctypes.windll.winmm.timeBeginPeriod(1) == 0
+        self.orb_frame_deadline = time.perf_counter()
+        self.root.after(1, self._refresh_tray)
         if not self.hidden:
             self.show()
         try:

@@ -143,3 +143,6 @@ assert 'normalize_orb_values(values)' in python_api
 assert 'orb_settings=orb_settings' in Path("windows/app.py").read_text(encoding="utf-8")
 
 assert settings_html.index('id="orb-studio"') < settings_html.index('id="idle-orb-color"') < settings_html.index('id="orb-windows-controls"')
+
+for name in ("orb-timer-size", "orb-timer-color", "orb-timer-demo"):
+    assert f'id="{name}"' in settings_html and name in frontend

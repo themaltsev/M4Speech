@@ -1,6 +1,7 @@
 """Numeric contract for Windows Orb Studio."""
 from __future__ import annotations
 import math
+import re
 from dataclasses import dataclass
 
 ORB_FIELDS = {
@@ -10,8 +11,14 @@ ORB_FIELDS = {
     "orb_intensity": ("UI_ORB_INTENSITY", 100, 0, 200),
     "orb_idle_speed": ("UI_ORB_IDLE_SPEED", 100, 0, 250),
     "orb_speech_speed": ("UI_ORB_SPEECH_SPEED", 100, 0, 250),
+    "orb_timer_size": ("UI_ORB_TIMER_SIZE", 14, 8, 28),
 }
 ORB_DEFAULTS = {key: str(default) for key, default, _, _ in ORB_FIELDS.values()}
+ORB_DEFAULTS["UI_ORB_TIMER_COLOR"] = "#FFFFFF"
+
+
+def timer_color(value):
+    return value.upper() if isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value) else "#FFFFFF"
 
 def _bounded(value, default, low, high):
     try:
@@ -23,8 +30,11 @@ def _bounded(value, default, low, high):
     return default
 
 def normalize_orb_values(values):
-    return {key: str(_bounded(values[field], default, low, high))
-            for field, (key, default, low, high) in ORB_FIELDS.items() if field in values}
+    result = {key: str(_bounded(values[field], default, low, high))
+              for field, (key, default, low, high) in ORB_FIELDS.items() if field in values}
+    if "orb_timer_color" in values:
+        result["UI_ORB_TIMER_COLOR"] = timer_color(values["orb_timer_color"])
+    return result
 
 @dataclass(frozen=True)
 class OrbSettings:
@@ -34,11 +44,14 @@ class OrbSettings:
     intensity: int = 100
     idle_speed: int = 100
     speech_speed: int = 100
+    timer_size: int = 14
+    timer_color: str = "#FFFFFF"
 
     @classmethod
     def from_config(cls, config):
         return cls(*(_bounded(config.get(key, config.get("UI_ORB_SPEED") if key in {"UI_ORB_IDLE_SPEED", "UI_ORB_SPEECH_SPEED"} else None), default, low, high)
-                     for key, default, low, high in ORB_FIELDS.values()))
+                     for key, default, low, high in ORB_FIELDS.values()),
+                   timer_color=timer_color(config.get("UI_ORB_TIMER_COLOR")))
 
     @property
     def frame_view(self):

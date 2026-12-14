@@ -55,7 +55,7 @@ def indicator_svg(elapsed_seconds: int = 0, playing: bool = False, cancelled: bo
 _VARIATIONS = ((4, 10, 12, .76, .4), (-12, -12, -15, .65, .25),
                (12, 15, 5, .72, .35), (-8, 8, -10, .8, .2),
                (8, -5, 15, .64, .3))
-_FACTOR = 4
+_FACTOR = 3
 _VIEW = 56
 # Extra transparent room for the larger Windows taskbar pulse without increasing
 # the cost of the glass/noise renderer itself.
@@ -266,12 +266,13 @@ def _membrane(base, color, index, angle, time, gradient):
                       (tx * sr + ty * cr) * radius * perspective)
     mask = _mask()
     draw = ImageDraw.Draw(mask)
-    # One compound coverage mask, matching the SVG's seamless 32 x 24 fill.
+    # At tray resolution a 16 x 12 mesh resolves the same curved silhouette
+    # without projecting thousands of subpixel vertices every frame.
     rows = []
-    for row in range(33):
-        y = -1 + row / 16
+    for row in range(17):
+        y = -1 + row / 8
         half = math.sqrt(max(0, 1 - y*y))
-        rows.append([project(half * (-1 + step / 12), y) for step in range(25)])
+        rows.append([project(half * (-1 + step / 6), y) for step in range(13)])
     for a, b in zip(rows, rows[1:]):
         draw.polygon(a + b[::-1], fill=255)
     shade = _membrane_color(color, index)
@@ -287,6 +288,16 @@ def _membrane(base, color, index, angle, time, gradient):
     shadow = _layer(shade, surface.getchannel("A").filter(ImageFilter.GaussianBlur(glow * _FACTOR)))
     _screen(base, shadow)
     _screen(base, surface)
+
+
+@lru_cache(maxsize=32)
+def _timer_font(size):
+    for name in ("arialbd.ttf", "DejaVuSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            pass
+    return ImageFont.load_default()
 
 
 def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: bool = False,
@@ -334,15 +345,12 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     result.putalpha(result.getchannel("A").point(lambda value: 0 if value < 2 else value))
     if show_timer and not cancelled and not playing:
         label = str(max(0, elapsed_seconds))
-        font_size = 20 if len(label) <= 2 else 16 if len(label) == 3 else 12
-        try:
-            font = ImageFont.truetype("arialbd.ttf", font_size)
-        except OSError:
-            try:
-                font = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
-            except OSError:
-                font = ImageFont.load_default()
-        ImageDraw.Draw(result).text((output_view // 2, output_view // 2), label, font=font, anchor="mm", fill="#ffffff")
+        # User sets the physical font size, independent of orb diameter.
+        physical_size = orb_settings.timer_size * min(1.0, 2 / len(label))
+        font_size = max(1, round(physical_size * output_view / orb_settings.window_size))
+        font = _timer_font(font_size)
+        ImageDraw.Draw(result).text((output_view // 2, output_view // 2), label,
+                                   font=font, anchor="mm", fill=orb_settings.timer_color)
     return result
 
 

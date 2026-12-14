@@ -342,12 +342,12 @@ class SettingsApi:
         return {"playing": playing, "level": read_level(AUDIO_LEVEL) if playing else 0.0}
 
     def get_orb_preview(self, accent: str = "#25C98A",
-                        idle_color: str = "#32B8C7", demo: bool = False) -> dict[str, Any]:
+                        idle_color: str = "#32B8C7", demo: bool | str = False) -> dict[str, Any]:
         """Ask the resident tray process for a preview of its current orb frame."""
         if self.system != "Windows":
             return {"data_url": ""}
         return self._parent({"action": "get_orb_preview", "accent": accent,
-                             "idle_color": idle_color, "demo": bool(demo)})
+                             "idle_color": idle_color, "demo": demo if demo == "timer" else bool(demo)})
 
     def get_logs(self) -> dict[str, Any]:
         """Fetch bounded runtime and speech logs for the diagnostics panel."""
