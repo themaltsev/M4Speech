@@ -123,9 +123,9 @@ assert OrbSettings().window_size == 48
 assert OrbSettings().scale(1) == 1.5
 custom = OrbSettings.from_config(normalize_orb_values({
     "orb_idle_size": 40, "orb_offset": 80, "orb_peak_scale": 200,
-    "orb_intensity": 200, "orb_speed": 0,
+    "orb_intensity": 200, "orb_idle_speed": 0, "orb_speech_speed": 175,
 }))
-assert custom.idle_size == 40 and custom.offset == 80 and custom.speed == 0
+assert custom.idle_size == 40 and custom.offset == 80 and custom.idle_speed == 0 and custom.speech_speed == 175
 assert custom.scale(0) == 1 and custom.scale(1) == 2
 assert custom.frame_view > 68
 assert OrbSettings.from_config({"UI_ORB_IDLE_SIZE": "nan"}).idle_size == 25
@@ -134,7 +134,21 @@ anchor = (1703, 1032, 1920, 1080, True, "tray")
 screen = (0, 0, 1920, 1080)
 assert orb_position(anchor, 48, 44, screen) == (1635, 1032)
 assert orb_position(anchor, 48, 80, screen)[0] == 1599
-assert orb_position(anchor, custom.window_size, 80, screen)[1] + custom.window_size <= 1080
+# A large transparent frame must stay centered even when extending off-screen.
+for size in (32, 48, 80, 112):
+    x, y = orb_position(anchor, size, 80, screen)
+    assert y + size / 2 == 1056
+    assert x + size / 2 == 1623
+# The notification area can be shorter than the taskbar.
+different = (1703, 1040, 1920, 1070, True, "tray", (0, 1032, 1920, 1080))
+assert orb_position(different, 80, 44, screen)[1] == 1016
+top_bar = (1703, 0, 1920, 48, True, "tray", (0, 0, 1920, 48))
+assert orb_position(top_bar, 80, 44, screen)[1] == -16
+vertical = (0, 900, 48, 1080, False, "tray", (0, 0, 48, 1080))
+assert orb_position(vertical, 80, 44, screen)[0] == -16
+legacy = OrbSettings.from_config({"UI_ORB_SPEED": "135"})
+assert legacy.idle_speed == legacy.speech_speed == 135
+assert OrbSettings.from_config({"UI_ORB_SPEED": "135", "UI_ORB_IDLE_SPEED": "0"}).idle_speed == 0
 custom_image = indicator_icon(playing=True, amplitude=1, scale_level=1,
                               orb_settings=custom, show_timer=False)
 assert custom_image.size == (custom.frame_view, custom.frame_view)

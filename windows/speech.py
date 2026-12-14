@@ -82,6 +82,7 @@ def settings() -> dict[str, str]:
         "API_RETRY_MAX_SECONDS": "8", "MPV_PATH": "mpv",
         "HOTKEY": "alt+esc", "CHECK_UPDATES_ON_STARTUP": "false",
     }
+    explicit_keys = set()
     try:
         config_path = CONFIG
         if PORTABLE and not config_path.exists():
@@ -93,9 +94,17 @@ def settings() -> dict[str, str]:
             if line and not line.startswith("#") and "=" in line:
                 key, value = line.split("=", 1)
                 values[key.strip()] = value.strip().strip("\"'")
+                explicit_keys.add(key.strip())
     except FileNotFoundError:
         pass
-    values.update({k: v for k, v in os.environ.items() if k in values})
+    env = {k: v for k, v in os.environ.items() if k in values or k == "UI_ORB_SPEED"}
+    values.update(env)
+    explicit_keys.update(env)
+    # Preserve the previous speed until each new slider is saved.
+    if "UI_ORB_SPEED" in values:
+        for key in ("UI_ORB_IDLE_SPEED", "UI_ORB_SPEECH_SPEED"):
+            if key not in explicit_keys:
+                values[key] = values["UI_ORB_SPEED"]
     model_path = Path(values["PIPER_MODEL"]).expanduser()
     if not model_path.is_absolute():
         bundled = bundle_dir / "models" / model_path.name

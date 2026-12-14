@@ -187,7 +187,7 @@ class TrayActivityOverlay:
 
     def _remember_anchor(self, rect, now):
         previous = self._last_anchor_signature
-        signature = (tuple(rect[:5]), rect[5])
+        signature = (tuple(rect[:5]), rect[5], tuple(rect[6]) if len(rect) > 6 else None)
         self._last_rect = rect
         self._last_rect_at = now
         self._last_anchor_signature = signature
@@ -285,7 +285,7 @@ class TrayActivityOverlay:
                 tray = win32gui.FindWindowEx(taskbar, 0, "TrayNotifyWnd", None)
                 if tray:
                     rect = win32gui.GetWindowRect(tray)
-                    candidate = (*rect, horizontal, "win32-tray-area")
+                    candidate = (*rect, horizontal, "win32-tray-area", taskbar_rect)
                     if self._rect_visible_on_screen(candidate, screen_bounds):
                         self.log.debug("Activity orb Win32 tray anchor found in %.0f ms", (time.monotonic() - search_started) * 1000)
                         return self._remember_anchor(candidate, now)
@@ -297,11 +297,11 @@ class TrayActivityOverlay:
                     if horizontal:
                         fallback = (taskbar_rect[2] - 40, taskbar_rect[1],
                                     taskbar_rect[2], taskbar_rect[3], horizontal,
-                                    "win32-taskbar-edge")
+                                    "win32-taskbar-edge", taskbar_rect)
                     else:
                         fallback = (taskbar_rect[0], taskbar_rect[3] - 40,
                                     taskbar_rect[2], taskbar_rect[3], horizontal,
-                                    "win32-taskbar-edge")
+                                    "win32-taskbar-edge", taskbar_rect)
                     self.log.info("Activity orb Win32 taskbar-edge fallback selected")
                     return self._remember_anchor(fallback, now)
         except Exception:
@@ -375,13 +375,16 @@ class TrayActivityOverlay:
                 self._last_anchor_failure_at = now
                 self.log.warning("Activity orb placement failed; previous_rect=%s", self._screen_rect)
             return False
-        left, top, right, bottom, horizontal, source = anchor
+        left, top, right, bottom, horizontal, source = anchor[:6]
         if source != self._last_anchor_source:
             self._last_anchor_source = source
             self.log.info("Activity orb placement source changed to %s", source)
         from windows.orb_settings import orb_position
         x, y = orb_position(anchor, self.SIZE, self.OFFSET, self._virtual_screen_bounds())
-        self.window.geometry(f"{self.SIZE}x{self.SIZE}+{x}+{y}")
+        # Tk interprets negative coordinates relative to the screen edge.
+        # Size in Tk; position in physical pixels only through SetWindowPos.
+        self.window.geometry(f"{self.SIZE}x{self.SIZE}")
+        self.window.update_idletasks()
         import win32con
         import win32gui
 
@@ -630,8 +633,9 @@ class TrayActivityOverlay:
                 ctypes.memmove(bits.value, pixels, len(pixels))
                 source = Point(0, 0)
                 blend, size = BlendFunction(0, 0, 255, 1), Size(width, height)
+                destination = Point(*self._screen_rect[:2]) if self._screen_rect else None
                 updated = bool(user32.UpdateLayeredWindow(
-                    hwnd, screen_dc, None, ctypes.byref(size),
+                    hwnd, screen_dc, ctypes.byref(destination) if destination is not None else None, ctypes.byref(size),
                     memory_dc, ctypes.byref(source), 0, ctypes.byref(blend), 2,
                 ))
                 if os.environ.get("M4SPEECH_DEBUG") == "1":

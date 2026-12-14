@@ -137,7 +137,9 @@ assert 'id="m4-logo-accent"' in settings_html
 assert 'logo-tone-${channel}' in frontend
 print("Voice test status polling and accent logo contract: OK")
 
-for name in ("orb-idle-size", "orb-offset", "orb-peak-scale", "orb-intensity", "orb-speed"):
+for name in ("orb-idle-size", "orb-offset", "orb-peak-scale", "orb-intensity", "orb-idle-speed", "orb-speech-speed"):
     assert f'id="{name}"' in settings_html and name in frontend
 assert 'normalize_orb_values(values)' in python_api
 assert 'orb_settings=orb_settings' in Path("windows/app.py").read_text(encoding="utf-8")
+
+assert settings_html.index('id="orb-studio"') < settings_html.index('id="idle-orb-color"') < settings_html.index('id="orb-windows-controls"')

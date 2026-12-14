@@ -327,7 +327,7 @@ class Runtime:
                 phase = time.monotonic() * 3.2
                 level = scale_level = .1 + .9 * (.5 + .5 * math.sin(phase)) ** 2
                 motion_active = True
-                animation_time = surface_time = time.monotonic() * orb_settings.speed / 100
+                animation_time = surface_time = time.monotonic() * orb_settings.speech_speed / 100
                 angles = tuple(a + surface_time * 16 for a in (31, 123, 236, 308, 98))
             image = indicator_icon(
                 playing=motion_active, amplitude=level,
@@ -964,11 +964,12 @@ class Runtime:
                 "Activity orb meter: raw=%.3f filtered=%.3f", raw_amplitude, filament_level)
         drive = max(0.0, min(1.0, filament_level)) ** 0.8
         motion_active = playing or finishing
-        animation_rate = ((1.0 + drive * 0.65 * orb_settings.intensity / 100) if motion_active else 0.24) * orb_settings.speed / 100
+        speed_factor = (orb_settings.speech_speed if motion_active else orb_settings.idle_speed) / 100
+        animation_rate = ((1.0 + drive * 0.65 * orb_settings.intensity / 100) if motion_active else 0.24) * speed_factor
         self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * animation_rate
         # Port cPush's shared audio-reactive angular velocity and five
         # independent ribbon speed factors to the continuously rendered tray orb.
-        animation_delta = amplitude_delta * orb_settings.speed / 100
+        animation_delta = amplitude_delta * speed_factor
         self.activity_surface_time = getattr(self, "activity_surface_time", 0.0) + animation_delta
         voice_drive = amplitude ** 1.15
         target_speed = 16.0 + voice_drive * 190.0 / 1.4 * orb_settings.intensity / 100

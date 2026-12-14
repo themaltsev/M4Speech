@@ -276,7 +276,7 @@
     } catch (error) { if (generation === voiceGeneration) showToast(error?.message || "Не удалось загрузить список голосов", true); }
     finally { if (generation === voiceGeneration) { $("#voice-select").disabled = false; syncCustomSelect($("#voice-select")); } }
   }
-  const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-speed","key":"UI_ORB_SPEED","default":100,"unit":"%"}];
+  const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"}];
   let orbDemo = false;
   function syncOrbStudio() {
     for (const field of orbFields) {
@@ -294,6 +294,8 @@
   }
   $("#orb-reset").addEventListener("click", () => {
     for (const field of orbFields) $(`#${field.id}`).value = field.default;
+    $("#idle-orb-color").value = "#32B8C7";
+    syncIdleOrbPreviewColor($("#idle-orb-color").value);
     syncOrbStudio(); markDirty();
   });
   $("#orb-demo-toggle").addEventListener("click", () => {
@@ -340,7 +342,9 @@
       setAccent(values.UI_ACCENT || "#25C98A");
       $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#32B8C7";
       syncIdleOrbPreviewColor($("#idle-orb-color").value);
-      $("#orb-studio").hidden = state.platform !== "Windows";
+      $("#orb-studio").hidden = false;
+      $("#orb-windows-controls").hidden = state.platform !== "Windows";
+      $("#orb-reset").hidden = state.platform !== "Windows";
       for (const field of orbFields) $(`#${field.id}`).value = values[field.key] ?? field.default;
       syncOrbStudio();
       state.sounds = values.UI_SOUNDS !== "false"; state.soundVolume = Math.max(0,Math.min(1,Number(values.UI_SOUND_VOLUME ?? .5)));

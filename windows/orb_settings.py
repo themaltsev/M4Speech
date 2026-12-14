@@ -8,7 +8,8 @@ ORB_FIELDS = {
     "orb_offset": ("UI_ORB_OFFSET", 44, 15, 180),
     "orb_peak_scale": ("UI_ORB_PEAK_SCALE", 150, 100, 200),
     "orb_intensity": ("UI_ORB_INTENSITY", 100, 0, 200),
-    "orb_speed": ("UI_ORB_SPEED", 100, 0, 250),
+    "orb_idle_speed": ("UI_ORB_IDLE_SPEED", 100, 0, 250),
+    "orb_speech_speed": ("UI_ORB_SPEECH_SPEED", 100, 0, 250),
 }
 ORB_DEFAULTS = {key: str(default) for key, default, _, _ in ORB_FIELDS.values()}
 
@@ -31,11 +32,12 @@ class OrbSettings:
     offset: int = 44
     peak_scale: int = 150
     intensity: int = 100
-    speed: int = 100
+    idle_speed: int = 100
+    speech_speed: int = 100
 
     @classmethod
     def from_config(cls, config):
-        return cls(*(_bounded(config.get(key), default, low, high)
+        return cls(*(_bounded(config.get(key, config.get("UI_ORB_SPEED") if key in {"UI_ORB_IDLE_SPEED", "UI_ORB_SPEECH_SPEED"} else None), default, low, high)
                      for key, default, low, high in ORB_FIELDS.values()))
 
     @property
@@ -52,12 +54,21 @@ class OrbSettings:
         return 1 + (self.peak_scale / 100 - 1) * level ** .8
 
 def orb_position(anchor, size, offset, bounds):
-    left, top, right, bottom, horizontal, *_ = anchor
+    left, top, right, bottom, horizontal, *extra = anchor
+    # Across the bar, center on Shell_TrayWnd, not TrayNotifyWnd.
+    bar = extra[1] if len(extra) > 1 else (left, top, right, bottom)
     if horizontal:
         x = left - offset - size // 2
-        y = (top + bottom - size) // 2
+        y = (bar[1] + bar[3] - size) // 2
     else:
-        x = (left + right - size) // 2
+        x = (bar[0] + bar[2] - size) // 2
         y = top - offset - size // 2
-    bx, by, br, bb = bounds
-    return (max(bx, min(x, br - size)), max(by, min(y, bb - size)))
+    # Clip only along the taskbar axis. Transparent margins can extend
+    # past the screen edge without moving the visual center of the orb.
+    if bounds is not None:
+        bx, by, br, bb = bounds
+        if horizontal:
+            x = max(bx, min(x, br - size))
+        else:
+            y = max(by, min(y, bb - size))
+    return x, y
