@@ -138,6 +138,10 @@ class Runtime:
         self.orb_refresh_check = 0.0
         self.orb_frame_deadline = time.perf_counter()
         self.orb_presented = 0
+        self.orb_actual_fps = 0.0
+        self.orb_last_frame = None
+        self.orb_demo_time = 0.0
+        self.orb_demo_at = None
         self.orb_measure_at = time.monotonic()
         self.orb_timer_resolution = False
         self.orb_state_sample = None
@@ -331,27 +335,42 @@ class Runtime:
             scale_level = self.activity_scale_level if motion_active else 0.0
             animation_time, surface_time = self.activity_animation_time, self.activity_surface_time
             angles = tuple(self.activity_ribbon_angles)
+            demo_now = time.monotonic()
             if request.get("demo") is True and not motion_active:
                 import math
-                phase = time.monotonic() * 3.2
+                if self.orb_demo_at is not None:
+                    self.orb_demo_time += min(.25, max(0, demo_now - self.orb_demo_at)) * orb_settings.speech_speed / 100
+                self.orb_demo_at = demo_now
+                phase = demo_now * 3.2
                 level = scale_level = .1 + .9 * (.5 + .5 * math.sin(phase)) ** 2
                 motion_active = True
-                animation_time = surface_time = time.monotonic() * orb_settings.speech_speed / 100
+                animation_time = surface_time = self.orb_demo_time
                 angles = tuple(a + surface_time * 16 for a in (31, 123, 236, 308, 98))
-            image = indicator_icon(
-                playing=motion_active, amplitude=level,
-                scale_level=scale_level, animation_time=animation_time,
-                surface_time=surface_time, orb_settings=orb_settings,
-                accent=str(request.get("accent") or settings.get("UI_ACCENT", "#25C98A")),
-                idle_color=str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7")),
-                show_timer=request.get("demo") == "timer" and not motion_active, ribbon_angles=angles,
-                elapsed_seconds=12,
-            )
+            else:
+                self.orb_demo_at = None
+            accent = str(request.get("accent") or settings.get("UI_ACCENT", "#25C98A"))
+            idle_color = str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7"))
+            cached = self.orb_last_frame
+            # Reuse the presented CPU frame instead of rendering a duplicate
+            # whenever the normal preview is in the same visual state.
+            if (not request.get("demo") and cached and cached[0][0] == ("playing" if playing else "idle")
+                    and not finishing and cached[0][1:4] == (orb_settings, accent, idle_color)):
+                image = cached[1]
+            else:
+                image = indicator_icon(
+                    playing=motion_active, amplitude=level,
+                    scale_level=scale_level, animation_time=animation_time,
+                    surface_time=surface_time, orb_settings=orb_settings,
+                    accent=accent, idle_color=idle_color,
+                    show_timer=request.get("demo") == "timer" and not motion_active,
+                    ribbon_angles=angles, elapsed_seconds=12,
+                )
             buffer = io.BytesIO()
             image.save(buffer, format="PNG", optimize=False)
             encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
             return {"data_url": f"data:image/png;base64,{encoded}",
-                    "size": orb_settings.window_size, "offset": orb_settings.offset}
+                    "size": orb_settings.window_size, "offset": orb_settings.offset,
+                    "fps": round(self.orb_actual_fps, 1), "target_hz": self.orb_refresh_hz}
         if action == "apply_settings":
             values = request.get("values")
             if not isinstance(values, dict):
@@ -1110,11 +1129,12 @@ class Runtime:
                 frame = self.orb_renderer.take()
                 if frame and frame[0] == self.orb_frame_tag:
                     self.activity_overlay.set_indicator(frame[1], frame[0][-1])
+                    self.orb_last_frame = frame
                     self.orb_presented += 1
-            if self.last_refresh_at - self.orb_measure_at >= 5:
-                self.log.debug("Orb presented FPS=%.1f target=%d backend=CPU",
-                               self.orb_presented / (self.last_refresh_at - self.orb_measure_at),
-                               self.orb_refresh_hz)
+            if self.last_refresh_at - self.orb_measure_at >= 2:
+                self.orb_actual_fps = self.orb_presented / (self.last_refresh_at - self.orb_measure_at)
+                self.log.debug("Orb submitted FPS=%.1f target=%d backend=CPU",
+                               self.orb_actual_fps, self.orb_refresh_hz)
                 self.orb_presented = 0
                 self.orb_measure_at = self.last_refresh_at
         except Exception:

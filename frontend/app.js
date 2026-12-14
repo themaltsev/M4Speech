@@ -408,6 +408,9 @@
             $("#tray-orb-image").src = preview.data_url;
             $("#orb-studio-image").src = preview.data_url;
             $("#orb-studio-image").style.setProperty("--orb-demo-window", `${preview.size || 48}px`);
+            if (Number.isFinite(preview.fps) && Number.isFinite(preview.target_hz)) {
+              $("#orb-fps-status").textContent = `CPU · ${preview.fps.toFixed(1)} FPS / ${preview.target_hz} Гц · передача кадров Windows`;
+            }
             $("#voice-test-orb").classList.add("native-orb-preview");
             $(".tray-indicator-preview").classList.add("native-orb-preview");
           }

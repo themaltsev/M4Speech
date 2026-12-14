@@ -164,3 +164,31 @@ assert 6 <= next_frame_delay(1.0, 1.0, 144)[1] <= 8
 assert 16 <= next_frame_delay(1.0, 1.0, 60)[1] <= 17
 timer = OrbSettings.from_config({"UI_ORB_TIMER_COLOR": "#FF0000", "UI_ORB_TIMER_SIZE": "18"})
 assert indicator_icon(12, show_timer=True, orb_settings=timer).tobytes() != indicator_icon(12, show_timer=True).tobytes()
+
+# A slow frame must not accumulate a backlog of obsolete animation states.
+import threading
+started = threading.Event()
+release = threading.Event()
+def slow_render(value):
+    if value == 1:
+        started.set()
+        assert release.wait(2)
+    return value
+renderer = LatestFrameRenderer(slow_render)
+try:
+    renderer.submit("orb", (1,), {})
+    assert started.wait(2)
+    for value in (2, 3, 4):
+        renderer.submit("orb", (value,), {})
+    release.set()
+    deadline = time.monotonic() + 2
+    latest = None
+    while time.monotonic() < deadline:
+        latest = renderer.take() or latest
+        if latest == ("orb", 4):
+            break
+        time.sleep(.005)
+    assert latest == ("orb", 4)
+finally:
+    release.set()
+    renderer.close()

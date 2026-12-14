@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 
@@ -70,4 +71,4 @@ def next_frame_delay(deadline, now, hz):
     interval = 1 / max(1, hz)
     if deadline <= now:
         deadline += (int((now - deadline) / interval) + 1) * interval
-    return deadline, max(1, round((deadline - now) * 1000))
+    return deadline, max(1, math.ceil((deadline - now) * 1000))
