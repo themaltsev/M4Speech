@@ -50,8 +50,18 @@ def read_level(path: Path) -> float:
 
 
 def clear_level(path: Path) -> None:
-    path.unlink(missing_ok=True)
-    path.with_suffix(".tmp").unlink(missing_ok=True)
+    # The GUI may have the sample open while a worker finishes. Windows can
+    # briefly reject deletion with WinError 32; cleanup must not mask the
+    # worker's real result or crash its finally/exception handlers.
+    for candidate in (path, path.with_suffix(".tmp")):
+        for attempt in range(8):
+            try:
+                candidate.unlink(missing_ok=True)
+                break
+            except PermissionError:
+                if attempt == 7:
+                    break  # A stale level is harmless; the next write replaces it.
+                time.sleep(0.005)
 
 
 def monitor_system_output(path: Path, playing_path: Path, stop: threading.Event,

@@ -43,6 +43,11 @@ def console_print(*args: object, file=None, **kwargs: object) -> None:
         print(*args, file=stream, **kwargs)
 
 
+def _clear_audio_level() -> None:
+    from windows.audio_level import clear_level
+    clear_level(AUDIO_LEVEL)
+
+
 def read_config_text(path: Path) -> str:
     """Read current UTF-8 configs and legacy Russian Inno Setup ANSI configs."""
     raw = path.read_bytes()
@@ -169,7 +174,7 @@ def stop_speech(*, play_cancel: bool = True) -> bool:
     PID.unlink(missing_ok=True)
     _cleanup_audio_temp()
     PLAYING.unlink(missing_ok=True)
-    AUDIO_LEVEL.unlink(missing_ok=True)
+    _clear_audio_level()
     if play_cancel:
         from windows.cues import play as play_cue
         play_cue("speech-cancel", settings().get("PLAYBACK_CUE_VOLUME", "1.0"))
@@ -334,8 +339,7 @@ def windows_speech(text: str, cfg: dict[str, str]) -> None:
                 output_stream.Close()
             except Exception:
                 pass
-        from windows.audio_level import clear_level
-        clear_level(AUDIO_LEVEL)
+        _clear_audio_level()
         PLAYING.unlink(missing_ok=True)
         AUDIO_PATH.unlink(missing_ok=True)
         audio_path.unlink(missing_ok=True)
@@ -405,7 +409,7 @@ async def worker(text: str) -> int:
             return 0
         except Exception as exc:
             PLAYING.unlink(missing_ok=True)
-            AUDIO_LEVEL.unlink(missing_ok=True)
+            _clear_audio_level()
             if pygame is not None:
                 try:
                     pygame.mixer.quit()
@@ -426,7 +430,7 @@ async def worker(text: str) -> int:
                 audio_path.unlink(missing_ok=True)
                 AUDIO_PATH.unlink(missing_ok=True)
             PLAYING.unlink(missing_ok=True)
-            AUDIO_LEVEL.unlink(missing_ok=True)
+            _clear_audio_level()
     return 1
 
 
@@ -539,7 +543,7 @@ def main() -> int:
             except (OSError, ValueError):
                 pass
             PLAYING.unlink(missing_ok=True)
-            AUDIO_LEVEL.unlink(missing_ok=True)
+            _clear_audio_level()
             _cleanup_audio_temp()
     if args == ["stop"]:
         stopped = stop_speech()
