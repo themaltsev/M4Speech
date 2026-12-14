@@ -348,7 +348,7 @@ class Runtime:
             demo_mix = self.orb_preview_transition.update(
                 float(request.get("demo") is True and not playing), demo_now, orb_settings.transition_ms)
             demo_timer = self.orb_preview_timer_transition.update(
-                float(request.get("demo") == "timer" and not playing), demo_now, orb_settings.transition_ms)
+                float(request.get("demo") == "timer" and not playing), demo_now, orb_settings.timer_transition_ms)
             if demo_mix > 0 or request.get("demo") is True:
                 if self.orb_demo_at is not None:
                     self.orb_demo_time += min(.25, max(0, demo_now - self.orb_demo_at)) * orb_settings.speech_speed / 100
@@ -1087,7 +1087,7 @@ class Runtime:
             if pid is None:
                 self.selection_started_at = 0.0
         timer_visible = preparing and not playing and not cancelled
-        timer_opacity = self.orb_timer_transition.update(float(timer_visible), monotonic_now, orb_settings.transition_ms)
+        timer_opacity = self.orb_timer_transition.update(float(timer_visible), monotonic_now, orb_settings.timer_transition_ms)
         if timer_visible:
             self.orb_timer_label = elapsed
         self.orb_visual_mix = active_mix

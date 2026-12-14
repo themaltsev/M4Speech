@@ -276,7 +276,7 @@
     } catch (error) { if (generation === voiceGeneration) showToast(error?.message || "Не удалось загрузить список голосов", true); }
     finally { if (generation === voiceGeneration) { $("#voice-select").disabled = false; syncCustomSelect($("#voice-select")); } }
   }
-  const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"},{"id":"orb-timer-size","key":"UI_ORB_TIMER_SIZE","default":14,"unit":"px"},{"id":"orb-transition-ms","key":"UI_ORB_TRANSITION_MS","default":350,"unit":"ms"}];
+  const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"},{"id":"orb-timer-size","key":"UI_ORB_TIMER_SIZE","default":14,"unit":"px"},{"id":"orb-transition-ms","key":"UI_ORB_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-transition-ms","key":"UI_ORB_TIMER_TRANSITION_MS","default":350,"unit":"ms"}];
   let orbDemo = false;
   let orbTimerDemo = false;
   function syncOrbPalette() {
