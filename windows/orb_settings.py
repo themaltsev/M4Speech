@@ -15,6 +15,15 @@ ORB_FIELDS = {
 }
 ORB_DEFAULTS = {key: str(default) for key, default, _, _ in ORB_FIELDS.values()}
 ORB_DEFAULTS["UI_ORB_TIMER_COLOR"] = "#FFFFFF"
+# Empty means inherit the existing interface accent on older installations.
+ORB_DEFAULTS["UI_ORB_ACTIVE_COLOR"] = ""
+
+
+def active_color(config):
+    for value in (config.get("UI_ORB_ACTIVE_COLOR"), config.get("UI_ACCENT")):
+        if isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
+            return value.upper()
+    return "#25C98A"
 
 
 def timer_color(value):
@@ -34,6 +43,8 @@ def normalize_orb_values(values):
               for field, (key, default, low, high) in ORB_FIELDS.items() if field in values}
     if "orb_timer_color" in values:
         result["UI_ORB_TIMER_COLOR"] = timer_color(values["orb_timer_color"])
+    if "orb_active_color" in values:
+        result["UI_ORB_ACTIVE_COLOR"] = active_color({"UI_ORB_ACTIVE_COLOR": values["orb_active_color"], "UI_ACCENT": values.get("accent")})
     return result
 
 @dataclass(frozen=True)

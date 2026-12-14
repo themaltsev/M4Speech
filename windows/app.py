@@ -325,7 +325,7 @@ class Runtime:
             import base64
             import io
             from windows.tray import indicator_icon
-            from windows.orb_settings import OrbSettings
+            from windows.orb_settings import OrbSettings, active_color
             settings = self.current_settings()
             orb_settings = OrbSettings.from_config(settings)
             playing = bool(self.speech.active_pid() and self.speech.PLAYING.exists())
@@ -348,7 +348,7 @@ class Runtime:
                 angles = tuple(a + surface_time * 16 for a in (31, 123, 236, 308, 98))
             else:
                 self.orb_demo_at = None
-            accent = str(request.get("accent") or settings.get("UI_ACCENT", "#25C98A"))
+            accent = str(request.get("accent") or active_color(settings))
             idle_color = str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7"))
             cached = self.orb_last_frame
             # Reuse the presented CPU frame instead of rendering a duplicate
@@ -979,7 +979,7 @@ class Runtime:
             self.activity_was_playing = False
             self.activity_finished_until = 0.0 if cancelled else monotonic_now + 1.0
         finishing = not playing and monotonic_now < self.activity_finished_until and not cancelled
-        from windows.orb_settings import OrbSettings
+        from windows.orb_settings import OrbSettings, active_color
         orb_settings = OrbSettings.from_config(self.config)
         raw_amplitude = raw
         amplitude_at = time.monotonic()
@@ -1060,7 +1060,7 @@ class Runtime:
             self.activity_finished_elapsed = 0
             if pid is None:
                 self.selection_started_at = 0.0
-        accent_color = self.config.get("UI_ACCENT", "#25C98A")
+        accent_color = active_color(self.config)
         idle_color = self.config.get("UI_IDLE_COLOR", "#32B8C7")
         frame_phase = round(self.activity_surface_time, 6) if not cancelled and speed_factor else 0
         key = (visible, cancelled, playing if not cancelled else False,

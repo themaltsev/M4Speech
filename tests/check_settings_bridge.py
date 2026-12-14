@@ -146,3 +146,9 @@ assert settings_html.index('id="orb-studio"') < settings_html.index('id="idle-or
 
 for name in ("orb-timer-size", "orb-timer-color", "orb-timer-demo"):
     assert f'id="{name}"' in settings_html and name in frontend
+
+assert settings_html.count('id="orb-active-color"') == 1
+assert settings_html.count('id="orb-timer-color"') == 1
+assert settings_html.index('class="orb-palette"') < settings_html.index('id="orb-windows-controls"')
+assert 'orb_active_color: $("#orb-active-color").value' in frontend
+assert 'callApi("get_orb_preview", $("#orb-active-color").value' in frontend

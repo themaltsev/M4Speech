@@ -76,10 +76,10 @@
           <div class="icon-box voice-test-orb" id="voice-test-orb" aria-hidden="true"><img class="voice-test-orb__image" id="voice-test-orb-image" alt=""><span class="voice-test-orb__mark">◈</span><span class="voice-test-orb__core"></span></div>
           <div class="card-title">
             <h2>Голос и оформление</h2>
-            <p>Акцентный цвет меняет оттенок шарика в трее во время речи</p>
+            <p>Настрой голос и внешний вид приложения</p>
           </div>
-          <div class="tray-indicator-preview" role="img" aria-label="Шарик-ассистент M4Speech в трее" title="Акцентный цвет меняет оттенок шарика во время речи">
-            <span>В трее</span>
+          <div class="tray-indicator-preview" role="img" aria-label="Предпросмотр индикатора">
+            <span>Предпросмотр</span>
             <img class="tray-orb-image" id="tray-orb-image" alt="">
             <svg class="tray-orb" viewBox="-20 -20 40 40" aria-hidden="true">
               <defs>
@@ -138,22 +138,44 @@
       </section>
 
       <section class="glass card span-12" id="orb-studio" hidden>
-        <div class="card-head"><div class="icon-box">◉</div><div class="card-title"><h2>Настройка шарика</h2><p>Размер, положение и реакция на голос в панели Windows</p></div><button id="orb-reset" class="button secondary" type="button">Сбросить</button></div>
-        <label class="setting-row idle-orb-setting"><div class="setting-copy"><strong>Цвет шарика в ожидании</strong><small>Показывает, что M4Speech запущен и готов</small></div><input id="idle-orb-color" class="idle-orb-color" type="color" aria-label="Цвет шарика в ожидании" value="#32B8C7"></label>
+        <div class="card-head"><div class="icon-box">◉</div><div class="card-title"><h2>Индикатор</h2><p>Размер, цвет и динамика</p></div><button id="orb-reset" class="button secondary" type="button">Сбросить</button></div>
+        <div class="orb-palette">
+          <div class="orb-section-heading"><h3>Цветовая палитра</h3><span>Три состояния · независимые цвета</span></div>
+          <div class="orb-palette-grid">
+            <label class="orb-color-card idle-orb-setting" style="--orb-swatch:#32B8C7">
+              <span class="orb-color-mark" aria-hidden="true"></span>
+              <span class="orb-color-copy"><strong>Ожидание</strong><small>Базовый цвет</small><span class="orb-color-hex" id="orb-idle-hex">#32B8C7</span></span>
+              <input id="idle-orb-color" class="orb-color-input" type="color" value="#32B8C7" aria-label="Цвет в ожидании">
+            </label>
+            <label class="orb-color-card" id="orb-active-card" style="--orb-swatch:#25C98A">
+              <span class="orb-color-mark orb-color-mark--active" aria-hidden="true"></span>
+              <span class="orb-color-copy"><strong>Озвучивание</strong><small>Активный цвет</small><span class="orb-color-hex" id="orb-active-hex">#25C98A</span></span>
+              <input id="orb-active-color" class="orb-color-input" type="color" value="#25C98A" aria-label="Активный цвет">
+            </label>
+            <label class="orb-color-card" id="orb-timer-card" style="--orb-swatch:#FFFFFF">
+              <span class="orb-color-mark orb-color-mark--timer" aria-hidden="true">12</span>
+              <span class="orb-color-copy"><strong>Таймер</strong><small>Цвет цифр</small><span class="orb-color-hex" id="orb-timer-hex">#FFFFFF</span></span>
+              <input id="orb-timer-color" class="orb-color-input" type="color" value="#FFFFFF" aria-label="Цвет таймера">
+            </label>
+          </div>
+        </div>
         <div class="orb-studio-grid" id="orb-windows-controls"><div class="orb-studio-controls">
-          <div class="setting-row vertical"><div class="setting-copy"><strong>Размер в ожидании</strong><small>Диаметр стеклянного шарика</small></div><div class="range-control"><input id="orb-idle-size" type="range" min="16" max="40" step="1" value="25" aria-label="Размер в ожидании"><output id="orb-idle-size-value">25px</output></div></div>
-          <div class="setting-row vertical"><div class="setting-copy"><strong>Положение относительно трея</strong><small>От левой границы области трея до центра шарика</small></div><div class="range-control"><input id="orb-offset" type="range" min="15" max="180" step="1" value="44" aria-label="Положение относительно трея"><output id="orb-offset-value">44px</output></div></div>
-          <div class="setting-row vertical"><div class="setting-copy"><strong>Максимальное расширение</strong><small>Размер на пике амплитуды относительно размера в ожидании</small></div><div class="range-control"><input id="orb-peak-scale" type="range" min="100" max="200" step="1" value="150" aria-label="Максимальное расширение"><output id="orb-peak-scale-value">150%</output></div></div>
-          <div class="setting-row vertical"><div class="setting-copy"><strong>Интенсивность анимации</strong><small>Сила деформации волокон и ускорения от голоса</small></div><div class="range-control"><input id="orb-intensity" type="range" min="0" max="200" step="5" value="100" aria-label="Интенсивность анимации"><output id="orb-intensity-value">100%</output></div></div>
-          <div class="setting-row vertical"><div class="setting-copy"><strong>Скорость анимации в ожидании</strong><small>Темп движения шарика без речи; 0% — неподвижно</small></div><div class="range-control"><input id="orb-idle-speed" type="range" min="0" max="250" step="5" value="100" aria-label="Скорость анимации в ожидании"><output id="orb-idle-speed-value">100%</output></div></div>
-          <div class="setting-row vertical"><div class="setting-copy"><strong>Скорость анимации при речи</strong><small>Темп вращения и движения мембран во время озвучивания</small></div><div class="range-control"><input id="orb-speech-speed" type="range" min="0" max="250" step="5" value="100" aria-label="Скорость анимации при речи"><output id="orb-speech-speed-value">100%</output></div></div>
-          <div class="setting-row vertical"><div class="setting-copy"><strong>Размер шрифта таймера</strong><small>Размер цифр в физических пикселях</small></div><div class="range-control"><input id="orb-timer-size" type="range" min="8" max="28" step="1" value="14" aria-label="Размер шрифта таймера"><output id="orb-timer-size-value">14 px</output></div></div>
-          <label class="setting-row"><div class="setting-copy"><strong>Цвет текста таймера</strong><small>Цвет секунд ожидания озвучивания</small></div><input id="orb-timer-color" class="idle-orb-color" type="color" value="#FFFFFF" aria-label="Цвет текста таймера"></label>
+          <div class="orb-section-heading"><h3>Геометрия</h3></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Базовый размер</strong><small>Диаметр в спокойном состоянии</small></div><div class="range-control"><input id="orb-idle-size" type="range" min="16" max="40" step="1" value="25" aria-label="Базовый размер"><output id="orb-idle-size-value">25px</output></div></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Горизонтальное смещение</strong><small>Расстояние влево от системной стрелки</small></div><div class="range-control"><input id="orb-offset" type="range" min="15" max="180" step="1" value="44" aria-label="Горизонтальное смещение"><output id="orb-offset-value">44px</output></div></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Предел масштабирования</strong><small>Максимальный размер при озвучивании</small></div><div class="range-control"><input id="orb-peak-scale" type="range" min="100" max="200" step="1" value="150" aria-label="Предел масштабирования"><output id="orb-peak-scale-value">150%</output></div></div>
+          <div class="orb-section-heading orb-group-heading"><h3>Динамика</h3></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Интенсивность</strong><small>Выразительность реакции на голос</small></div><div class="range-control"><input id="orb-intensity" type="range" min="0" max="200" step="5" value="100" aria-label="Интенсивность"><output id="orb-intensity-value">100%</output></div></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Скорость в ожидании</strong><small>Темп движения в спокойном состоянии</small></div><div class="range-control"><input id="orb-idle-speed" type="range" min="0" max="250" step="5" value="100" aria-label="Скорость в ожидании"><output id="orb-idle-speed-value">100%</output></div></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Скорость при озвучивании</strong><small>Темп движения в активном состоянии</small></div><div class="range-control"><input id="orb-speech-speed" type="range" min="0" max="250" step="5" value="100" aria-label="Скорость при озвучивании"><output id="orb-speech-speed-value">100%</output></div></div>
+          <div class="orb-section-heading orb-group-heading"><h3>Типографика</h3></div>
+          <div class="setting-row vertical"><div class="setting-copy"><strong>Размер цифр</strong><small>Размер текста таймера</small></div><div class="range-control"><input id="orb-timer-size" type="range" min="8" max="28" step="1" value="14" aria-label="Размер цифр"><output id="orb-timer-size-value">14 px</output></div></div>
         </div><div class="orb-studio-demo">
-          <div class="orb-demo-taskbar"><div class="orb-demo-band"></div><img id="orb-studio-image" alt="Предпросмотр шарика"><svg class="orb-demo-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-          <div class="orb-demo-info"><span id="orb-demo-size">25 → 38 px</span><button id="orb-demo-toggle" class="button secondary" type="button" aria-pressed="false">Проверить пульсацию</button><button id="orb-timer-demo" class="button secondary" type="button" aria-pressed="false">Таймер</button></div>
+          <div class="orb-section-heading"><h3>Предпросмотр</h3><span>В реальном времени</span></div>
+          <div class="orb-demo-taskbar"><div class="orb-demo-band"></div><img id="orb-studio-image" alt="Предпросмотр индикатора"><svg class="orb-demo-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="orb-demo-info"><span id="orb-demo-size">25 → 38 px</span><div class="orb-demo-actions"><button id="orb-demo-toggle" class="button secondary" type="button" aria-pressed="false">Проверить пульсацию</button><button id="orb-timer-demo" class="button secondary" type="button" aria-pressed="false">Таймер</button></div></div>
           <p class="card-footnote" id="orb-fps-status">CPU · измерение FPS…</p>
-          <p class="card-footnote">Демонстрация без звука. Настройки автоматически применяются к реальному шарику в трее.</p>
+          <p class="card-footnote">Демонстрация без звука. Изменения сохраняются автоматически.</p>
         </div></div>
       </section>
       <section class="glass card span-6" id="controls">

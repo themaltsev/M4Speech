@@ -192,3 +192,8 @@ try:
 finally:
     release.set()
     renderer.close()
+
+from windows.orb_settings import active_color
+assert active_color({"UI_ACCENT": "#438EFF"}) == "#438EFF"
+assert active_color({"UI_ACCENT": "#438EFF", "UI_ORB_ACTIVE_COLOR": "#F45D85"}) == "#F45D85"
+assert normalize_orb_values({"orb_active_color": "#aabbcc"})["UI_ORB_ACTIVE_COLOR"] == "#AABBCC"

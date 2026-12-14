@@ -279,7 +279,15 @@
   const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"},{"id":"orb-timer-size","key":"UI_ORB_TIMER_SIZE","default":14,"unit":"px"}];
   let orbDemo = false;
   let orbTimerDemo = false;
+  function syncOrbPalette() {
+    for (const [id, hexId] of [["idle-orb-color","orb-idle-hex"],["orb-active-color","orb-active-hex"],["orb-timer-color","orb-timer-hex"]]) {
+      const input = $(`#${id}`);
+      input.closest(".orb-color-card").style.setProperty("--orb-swatch", input.value);
+      $(`#${hexId}`).textContent = input.value.toUpperCase();
+    }
+  }
   function syncOrbStudio() {
+    syncOrbPalette();
     for (const field of orbFields) {
       const input = $(`#${field.id}`);
       syncRangeFill(input);
@@ -297,6 +305,7 @@
     for (const field of orbFields) $(`#${field.id}`).value = field.default;
     $("#idle-orb-color").value = "#32B8C7";
     $("#orb-timer-color").value = "#FFFFFF";
+    $("#orb-active-color").value = getAccent();
     syncIdleOrbPreviewColor($("#idle-orb-color").value);
     syncOrbStudio(); markDirty();
   });
@@ -314,7 +323,9 @@
     $("#orb-demo-toggle").setAttribute("aria-pressed", "false");
     $("#orb-demo-toggle").textContent = "Проверить пульсацию";
   });
-  $("#orb-timer-color").addEventListener("input", markDirty);
+  for (const id of ["orb-active-color", "orb-timer-color"]) {
+    $(`#${id}`).addEventListener("input", event => { syncOrbPalette(); markDirty(event); });
+  }
   function collect() {
     return {
       theme: document.querySelector("#theme-options .selected")?.dataset.value || "system",
@@ -322,6 +333,7 @@
       playback_cue_volume: state.playbackCueVolume,
       idle_orb_color: $("#idle-orb-color").value || "#32B8C7",
       orb_timer_color: $("#orb-timer-color").value || "#FFFFFF",
+      orb_active_color: $("#orb-active-color").value || getAccent(),
       ...Object.fromEntries(orbFields.map(field => [field.id.replaceAll("-", "_"), Number($(`#${field.id}`).value)])),
       engine: $("#engine").value, voice: $("#voice-select").value,
       speed: Number($("#speed").value), volume: Number($("#volume").value),
@@ -355,6 +367,9 @@
       setAccent(values.UI_ACCENT || "#25C98A");
       $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#32B8C7";
       $("#orb-timer-color").value = values.UI_ORB_TIMER_COLOR || "#FFFFFF";
+      $("#orb-active-color").value = values.UI_ORB_ACTIVE_COLOR || getAccent();
+      $("#orb-active-card").hidden = state.platform !== "Windows";
+      $("#orb-timer-card").hidden = state.platform !== "Windows";
       syncIdleOrbPreviewColor($("#idle-orb-color").value);
       $("#orb-studio").hidden = false;
       $("#orb-windows-controls").hidden = state.platform !== "Windows";
@@ -396,7 +411,7 @@
     while (state.orbPreviewPolling) {
       if (document.visibilityState === "visible") {
         try {
-          const preview = await callApi("get_orb_preview", getAccent(), $("#idle-orb-color").value || "#32B8C7", orbTimerDemo ? "timer" : orbDemo);
+          const preview = await callApi("get_orb_preview", $("#orb-active-color").value, $("#idle-orb-color").value || "#32B8C7", orbTimerDemo ? "timer" : orbDemo);
           if (preview?.data_url) {
             // Decode off-DOM first. Replacing the live image on every poll can
             // briefly clear it in WebView2 (the renderer produces a fresh PNG
@@ -601,7 +616,7 @@
   $("#accent-cycle").addEventListener("click", () => { const colors = [...document.querySelectorAll("#accent-options button[data-color]")].map(button => button.dataset.color); const current = getAccent().toLowerCase(); const index = colors.findIndex(color => color.toLowerCase() === current); setAccent(colors[(index + 1) % colors.length], false); animateMorph("#accent-cycle"); markDirty(); });
   $("#accent-options").addEventListener("click", event => { const button = event.target.closest("button[data-color]"); if (!button) return; setAccent(button.dataset.color, true); animateMorph("#accent-cycle"); markDirty(); });
   $("#custom-accent").addEventListener("input", event => { setAccent(event.target.value, false); animateMorph("#accent-cycle"); markDirty(event); });
-  $("#idle-orb-color").addEventListener("input", event => { syncIdleOrbPreviewColor(event.target.value); markDirty(event); });
+  $("#idle-orb-color").addEventListener("input", event => { syncIdleOrbPreviewColor(event.target.value); syncOrbPalette(); markDirty(event); });
   $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); animateMorph("#sound-toggle"); if (state.sounds) uiSounds.play("enabled"); else uiSounds.stop(); markDirty(); });
   $("#sound-volume").addEventListener("input", event => { syncRangeFill(event.target); state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(event); });
   $("#playback-cue-volume").addEventListener("input", event => { syncRangeFill(event.target); state.playbackCueVolume = Number(event.target.value); $("#playback-cue-volume-value").value = `${Math.round(state.playbackCueVolume*100)}%`; markDirty(event); });
