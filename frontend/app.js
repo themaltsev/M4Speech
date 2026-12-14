@@ -3,7 +3,7 @@
   const startupShownAt = performance.now();
   let startupHideTimer = 0;
   const api = () => window.pywebview?.api;
-  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, logsTimer: 0, sounds: true, soundVolume: .5, playbackCueVolume: 1, initializing: false, voiceTestPolling: false, voiceTestBusy: false, orbPreviewPolling: false };
+  const state = { platform: "", values: {}, dirty: false, voices: {}, update: null, toastTimer: 0, captureTimer: 0, logsTimer: 0, sounds: true, soundVolume: .5, playbackCueVolume: 1, initializing: false, voiceTestBusy: false, orbPreviewPolling: false };
   const camel = name => name.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
   function callApi(name, ...args) {
     const bridge = api(); const method = bridge?.[name] || bridge?.[camel(name)];
@@ -224,10 +224,6 @@
     // Discrete actions save immediately; slider/color drags coalesce writes.
     saveTimer = window.setTimeout(() => { void applySettings(); }, event?.type === "input" ? 180 : 0);
   }
-  function syncIdleOrbPreviewColor(value) {
-    const color = /^#[\da-f]{6}$/i.test(value || "") ? value : "#32B8C7";
-    $(".tray-indicator-preview").style.setProperty("--tray-orb-color", color);
-  }
   const windowsVoiceLabels = {
     "microsoft irina desktop - russian": "Ирина — русский",
     "microsoft zira desktop - english (united states)": "Зира — английский (США)",
@@ -306,7 +302,6 @@
     $("#idle-orb-color").value = "#32B8C7";
     $("#orb-timer-color").value = "#FFFFFF";
     $("#orb-active-color").value = getAccent();
-    syncIdleOrbPreviewColor($("#idle-orb-color").value);
     syncOrbStudio(); markDirty();
   });
   $("#orb-demo-toggle").addEventListener("click", () => {
@@ -370,7 +365,6 @@
       $("#orb-active-color").value = values.UI_ORB_ACTIVE_COLOR || getAccent();
       $("#orb-active-card").hidden = state.platform !== "Windows";
       $("#orb-timer-card").hidden = state.platform !== "Windows";
-      syncIdleOrbPreviewColor($("#idle-orb-color").value);
       $("#orb-studio").hidden = false;
       $("#orb-windows-controls").hidden = state.platform !== "Windows";
       $("#orb-reset").hidden = state.platform !== "Windows";
@@ -415,24 +409,17 @@
           if (preview?.data_url) {
             // Decode off-DOM first. Replacing the live image on every poll can
             // briefly clear it in WebView2 (the renderer produces a fresh PNG
-            // each frame), making both orb slots appear empty/flicker.
+            // each frame), making the preview appear empty/flicker.
             const decoded = new Image();
             decoded.src = preview.data_url;
             await decoded.decode();
-            $("#voice-test-orb-image").src = preview.data_url;
-            $("#tray-orb-image").src = preview.data_url;
             $("#orb-studio-image").src = preview.data_url;
             $("#orb-studio-image").style.setProperty("--orb-demo-window", `${preview.size || 48}px`);
             if (Number.isFinite(preview.fps) && Number.isFinite(preview.target_hz)) {
               $("#orb-fps-status").textContent = `CPU · ${preview.fps.toFixed(1)} FPS / ${preview.target_hz} Гц · передача кадров Windows`;
             }
-            $("#voice-test-orb").classList.add("native-orb-preview");
-            $(".tray-indicator-preview").classList.add("native-orb-preview");
           }
-        } catch {
-          $("#voice-test-orb").classList.remove("native-orb-preview");
-          $(".tray-indicator-preview").classList.remove("native-orb-preview");
-        }
+        } catch {}
       }
       await new Promise(resolve => setTimeout(resolve, 120));
     }
@@ -547,17 +534,6 @@
     if (ok && state.dirty && !$("#voice-select").disabled) return applySettings();
     return ok;
   }
-  async function watchVoiceTestOrb(orb) {
-    while (state.voiceTestPolling) {
-      try {
-        const activity = await callApi("get_audio_activity");
-        orb.classList.toggle("is-playing", Boolean(activity.playing));
-        const level = Math.max(0, Math.min(1, Number(activity.level) || 0));
-        orb.style.setProperty("--orb-scale", String(.62 + level * .78));
-      } catch { orb.classList.remove("is-playing"); }
-      if (state.voiceTestPolling) await new Promise(resolve => setTimeout(resolve, 70));
-    }
-  }
   function captureHotkey() {
     const button = $("#hotkey"); button.dataset.capturing = "true"; button.textContent = "Нажми сочетание…"; $("#capture-hint").textContent = "Нажми клавиши одновременно · Esc — отмена"; button.focus();
     if (state.platform === "Windows") {
@@ -616,7 +592,7 @@
   $("#accent-cycle").addEventListener("click", () => { const colors = [...document.querySelectorAll("#accent-options button[data-color]")].map(button => button.dataset.color); const current = getAccent().toLowerCase(); const index = colors.findIndex(color => color.toLowerCase() === current); setAccent(colors[(index + 1) % colors.length], false); animateMorph("#accent-cycle"); markDirty(); });
   $("#accent-options").addEventListener("click", event => { const button = event.target.closest("button[data-color]"); if (!button) return; setAccent(button.dataset.color, true); animateMorph("#accent-cycle"); markDirty(); });
   $("#custom-accent").addEventListener("input", event => { setAccent(event.target.value, false); animateMorph("#accent-cycle"); markDirty(event); });
-  $("#idle-orb-color").addEventListener("input", event => { syncIdleOrbPreviewColor(event.target.value); syncOrbPalette(); markDirty(event); });
+  $("#idle-orb-color").addEventListener("input", event => { syncOrbPalette(); markDirty(event); });
   $("#sound-toggle").addEventListener("click", event => { state.sounds = !state.sounds; const node = event.currentTarget; node.setAttribute("aria-checked", String(state.sounds)); node.setAttribute("aria-label", state.sounds ? "Выключить звуковые эффекты" : "Включить звуковые эффекты"); animateMorph("#sound-toggle"); if (state.sounds) uiSounds.play("enabled"); else uiSounds.stop(); markDirty(); });
   $("#sound-volume").addEventListener("input", event => { syncRangeFill(event.target); state.soundVolume = Number(event.target.value); $("#sound-volume-value").value = `${Math.round(state.soundVolume*100)}%`; markDirty(event); });
   $("#playback-cue-volume").addEventListener("input", event => { syncRangeFill(event.target); state.playbackCueVolume = Number(event.target.value); $("#playback-cue-volume-value").value = `${Math.round(state.playbackCueVolume*100)}%`; markDirty(event); });
@@ -633,10 +609,6 @@
     state.voiceTestBusy = true;
     const testButton = $("#test-voice");
     testButton.disabled = true;
-    const orb = $("#voice-test-orb");
-    orb.classList.add("is-active");
-    state.voiceTestPolling = true;
-    void watchVoiceTestOrb(orb);
     $("#runtime-status").textContent = "Проверяю выбранный голос…";
     try {
       if (!await applySettings()) return;
@@ -653,11 +625,8 @@
     }
     catch (error) { showToast(error?.message || "Ошибка теста голоса", true); }
     finally {
-      state.voiceTestPolling = false;
       state.voiceTestBusy = false;
       testButton.disabled = false;
-      orb.classList.remove("is-playing");
-      window.setTimeout(() => { if (!state.voiceTestPolling) orb.classList.remove("is-active", "is-playing"); }, 450);
     }
   });
   async function checkUpdates() {
