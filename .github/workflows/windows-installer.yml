@@ -157,6 +157,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Verify Linux update and indicator contracts
+        run: |
+          PYTHONPATH=. python3 tests/check_linux_updates.py
+          PYTHONPATH=. python3 tests/check_linux_orb.py
+          bash -n install-linux.sh
       - name: Build Ubuntu GNOME package
         run: |
           version="${GITHUB_REF_NAME#v}"

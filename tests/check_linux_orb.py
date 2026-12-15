@@ -18,14 +18,15 @@ print("Ubuntu panel orb: idle glass state, animated playback frames and theme co
 
 # The fallback SVG contract remains unchanged; validate the new native bridge.
 import json
-import struct
-from selected_text_speech.orb_meter import rms_level
-from selected_text_speech.orb_bridge import snapshot
-assert rms_level(b"\0\0" * 400) == 0
-assert .56 < rms_level(struct.pack("<h", 3277) * 400) < .59
-native = snapshot({"UI_ORB_ACTIVE_COLOR":"#FF3355", "UI_ORB_TRANSITION_MS":"500"}, "idle", 0, None)
-assert native["protocol"] == 1 and native["level"] == 0
-assert native["active_color"] == "#FF3355" and native["transition_ms"] == 500
+if sys.platform.startswith("linux"):
+    import struct
+    from selected_text_speech.orb_meter import rms_level
+    from selected_text_speech.orb_bridge import snapshot
+    assert rms_level(b"\0\0" * 400) == 0
+    assert .56 < rms_level(struct.pack("<h", 3277) * 400) < .59
+    native = snapshot({"UI_ORB_ACTIVE_COLOR":"#FF3355", "UI_ORB_TRANSITION_MS":"500"}, "idle", 0, None)
+    assert native["protocol"] == 1 and native["level"] == 0
+    assert native["active_color"] == "#FF3355" and native["transition_ms"] == 500
 extension = Path("linux-gnome/extension/m4speech@themaltsev")
 assert json.loads((extension / "metadata.json").read_text())["uuid"] == "m4speech@themaltsev"
 assert "Clutter.Timeline" in (extension / "extension.js").read_text()

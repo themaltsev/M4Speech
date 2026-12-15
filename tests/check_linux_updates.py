@@ -88,10 +88,54 @@ with tempfile.TemporaryDirectory() as root:
     api.update_state = {"release": release}
     with patch("settings_webview.download_linux_update", return_value=package), \
          patch("settings_webview.shutil.which", return_value="/usr/bin/tool"), \
+         patch("settings_webview.Path.is_file", return_value=True), \
          patch("settings_webview.subprocess.run", return_value=type("Result", (), {"returncode": 0})()) as run:
         api._download_update()
-    assert run.call_args.args[0][1:5] == ["/usr/bin/tool", "install", "-y", "--reinstall"]
+    assert run.call_args_list[0].args[0][1:5] == ["/usr/bin/tool", "install", "-y", "--reinstall"]
+    assert run.call_args_list[1].args[0] == ["/usr/lib/m4speech/setup-user", "--no-launch"]
     assert api.update_state["done"] is True
-    assert "перезапускаю M4Speech" in api.update_state["message"]
+    assert "Перезапускаю" in api.update_state["message"]
     assert not package_dir.exists()
 print("Ubuntu updater: exact .deb asset selection, checksum and URL validation: OK")
+
+# Restart only after a successful install, with no arbitrary parent signal.
+with patch("linux_update_restart.request_restart") as restart:
+    assert api.restart_after_update() is True
+    assert api.restart_after_update() is True
+    restart.assert_called_once()
+failed = SettingsApi()
+failed.system = "Linux"
+failed.update_state = {"done": True, "error": "cancelled"}
+with patch("linux_update_restart.request_restart") as restart:
+    try:
+        failed.restart_after_update()
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("Restart accepted after failed update")
+    restart.assert_not_called()
+
+if __import__("sys").platform.startswith("linux"):
+    import os, time, fcntl
+    from linux_update_restart import tray_matches, consume_reopen
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        proc = root / "proc"
+        entry = proc / "12345"
+        entry.mkdir(parents=True)
+        (entry / "cmdline").write_bytes(b"python\0-m\0selected_text_speech.tray\0")
+        (entry / "environ").write_bytes(b"PYTHONPATH=" + os.fsencode(root / "linux-gnome/src") + b"\0")
+        assert tray_matches(12345, root, proc)
+        (entry / "cmdline").write_bytes(b"bash\0")
+        assert not tray_matches(12345, root, proc)
+        runtime = root / ".runtime"
+        runtime.mkdir()
+        marker = runtime / "reopen-after-update.json"
+        marker.write_text(json.dumps({"at":time.monotonic(),"settings_pid":os.getpid()}))
+        with (runtime / "settings-gui.lock").open("a+") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert not consume_reopen(root)
+            assert marker.exists()
+        assert consume_reopen(root)
+        assert not marker.exists()
+print("Ubuntu updater: verified restart target, successful-only handoff and settings lock: OK")

@@ -643,6 +643,8 @@ class SettingsApi:
                         raise RuntimeError("Установка отменена или не удалось получить системные права.")
                     raise RuntimeError(f"Системный установщик завершился с кодом {result.returncode}.")
                 setup_user = Path("/usr/lib/m4speech/setup-user")
+                if not setup_user.is_file():
+                    raise RuntimeError("Пакет установлен, но отсутствует программа настройки пользователя.")
                 if setup_user.is_file():
                     self.update_state.update(
                         percent=85, message="Системный пакет обновлён. Обновляю файлы приложения и голоса…"
@@ -689,11 +691,15 @@ class SettingsApi:
     def restart_after_update(self) -> bool:
         if self.system != "Linux":
             return False
-        try:
-            os.kill(os.getppid(), signal.SIGUSR1)
-        except (ProcessLookupError, PermissionError) as error:
-            raise RuntimeError("Не удалось перезапустить M4Speech автоматически.") from error
+        if not self.update_state.get("done") or self.update_state.get("error"):
+            raise RuntimeError("Обновление ещё не завершено успешно.")
+        if getattr(self, "_linux_restart_requested", False):
+            return True
+        from linux_update_restart import request_restart
+        request_restart(ROOT)
+        self._linux_restart_requested = True
         if self._window:
+            self.allow_window_close = True
             threading.Timer(.3, self._window.destroy).start()
         return True
 
