@@ -367,8 +367,12 @@
       $("#orb-timer-card").hidden = state.platform === "Darwin";
       $("#orb-timer-size-setting").hidden = state.platform === "Darwin";
       $("#orb-studio").hidden = false;
-      $("#orb-windows-controls").hidden = state.platform !== "Windows";
-      $("#orb-reset").hidden = state.platform !== "Windows";
+      $("#orb-windows-controls").hidden = state.platform === "Darwin";
+      $("#orb-offset").closest(".setting-row").hidden = state.platform === "Linux";
+      $(".orb-demo-chevron").style.display = state.platform === "Linux" ? "none" : "";
+      $("#orb-studio").classList.toggle("gnome-orb", state.platform === "Linux");
+      if (state.platform === "Linux") $("#orb-fps-status").textContent = "GNOME · нативный индикатор при включённом расширении · размер ограничен высотой панели";
+      $("#orb-reset").hidden = state.platform === "Darwin";
       for (const field of orbFields) $(`#${field.id}`).value = values[field.key] ?? field.default;
       syncOrbStudio();
       state.sounds = values.UI_SOUNDS !== "false"; state.soundVolume = Math.max(0,Math.min(1,Number(values.UI_SOUND_VOLUME ?? .5)));
@@ -386,7 +390,7 @@
       setToggle("#suppress", values.HOTKEY_SUPPRESS !== "false"); setToggle("#autostart", data.autostart);
       setToggle("#check-updates-on-startup", values.CHECK_UPDATES_ON_STARTUP === "true");
       await loadVoices();
-      if (state.platform === "Windows") {
+      if (state.platform === "Windows" || state.platform === "Linux") {
         if (!state.orbPreviewPolling) { state.orbPreviewPolling = true; void watchOrbPreview(); }
       }
       state.dirty = false; savedSnapshot = JSON.stringify(collect());

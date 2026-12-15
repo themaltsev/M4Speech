@@ -35,6 +35,8 @@ if (( install_system_packages )); then
     curl \
     python3-venv \
     python3-gi \
+    python3-pil \
+    pulseaudio-utils \
     python3-tk \
     python3-webview \
     wl-clipboard \
@@ -108,6 +110,34 @@ indicator_extension="ubuntu-appindicators@ubuntu.com"
 if [[ -d "/usr/share/gnome-shell/extensions/$indicator_extension" ]] && command -v gnome-extensions >/dev/null; then
   if ! gnome-extensions enable "$indicator_extension"; then
     echo "Предупреждение: не удалось включить AppIndicator extension; проверь GNOME Extensions." >&2
+  fi
+fi
+
+# Native panel extension for GNOME Shell 45+. The ordinary AppIndicator stays
+# installed and will be used until the native extension has drawn a frame.
+extension_uuid="m4speech@themaltsev"
+shell_major="$(gnome-shell --version 2>/dev/null | sed -n 's/^GNOME Shell \([0-9][0-9]*\).*/\1/p' || true)"
+if [[ "$shell_major" =~ ^(45|46|47|48|49|50)$ ]] && command -v gnome-extensions >/dev/null; then
+  extension_source="$repo_dir/linux-gnome/extension/$extension_uuid"
+  extension_target="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$extension_uuid"
+  mkdir -p "$extension_target"
+  for name in metadata.json extension.js orb.js stylesheet.css; do
+    install -m 0644 "$extension_source/$name" "$extension_target/$name"
+  done
+  if ! gnome-extensions enable "$extension_uuid" 2>/dev/null; then
+    # Newly installed extensions may not be discovered until the next login.
+    # Preserve all unrelated extension IDs.
+    python3 - "$extension_uuid" <<'PY' || echo "M4Speech: включи расширение вручную после повторного входа." >&2
+import ast, subprocess, sys
+schema = "org.gnome.shell"
+raw = subprocess.check_output(["gsettings", "get", schema, "enabled-extensions"], text=True).strip()
+if raw.startswith("@as"): raw = raw[3:].strip()
+items = ast.literal_eval(raw)
+if sys.argv[1] not in items:
+    items.append(sys.argv[1])
+    subprocess.run(["gsettings", "set", schema, "enabled-extensions", repr(items)], check=True)
+PY
+    echo "M4Speech: новое расширение GNOME будет доступно после повторного входа в сеанс."
   fi
 fi
 

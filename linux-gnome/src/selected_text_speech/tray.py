@@ -22,6 +22,7 @@ from .config import Config
 from .controller import stop_speech
 from .orb import render_orb_svg
 from .runtime import state_dir, worker_pid
+from . import orb_bridge
 
 ROOT = Path(__file__).resolve().parents[3]
 IDLE_ICON = ROOT / "resources/m4-speech.svg"
@@ -38,6 +39,11 @@ active_frame = -1
 icon_mode = ""
 active_seconds = 0
 restart_requested = False
+native_ready = False
+orb_config = {}
+orb_pid = None
+frozen_seconds = 0
+last_config_at = 0.0
 indicator = AyatanaAppIndicator3.Indicator.new(
     "m4-speech", str(IDLE_ICON), AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS
 )
@@ -116,6 +122,7 @@ def _set_orb(mode: str, frame: int, description: str) -> None:
 
 
 def _read_ui_colors() -> tuple[str, str, str, int]:
+    global orb_config
     root = str(ROOT)
     if root not in sys.path:
         sys.path.insert(0, root)
@@ -124,6 +131,7 @@ def _read_ui_colors() -> tuple[str, str, str, int]:
         values = current_values(config_path())
     except Exception:
         values = {}
+    orb_config = values
     accent = values.get("UI_ORB_ACTIVE_COLOR") or values.get("UI_ACCENT", "#25C98A")
     idle = values.get("UI_IDLE_COLOR", "#32B8C7")
     timer = values.get("UI_ORB_TIMER_COLOR", "#FFFFFF")
@@ -172,14 +180,20 @@ def _refresh_orb_icons(mode: str, seconds: int) -> bool:
 
 def update() -> bool:
     global active_mode, active_seconds, orb_accent, orb_idle_color, orb_timer_color, orb_timer_size
+    global orb_pid, frozen_seconds, native_ready, last_config_at
     pid = worker_pid()
+    if pid != orb_pid:
+        frozen_seconds = 0
+    orb_pid = pid
     stop_item.set_sensitive(pid is not None)
-    config = Config.load()
-    orb_accent, orb_idle_color, orb_timer_color, orb_timer_size = _read_ui_colors()
-    engine = config.engine
-    engine_label = {"piper": "Piper · локально", "edge": "Edge TTS · облако"}.get(engine, engine)
-    engine_item.set_label(f"Движок: {engine_label}")
-    hotkey_item.set_label(f"Хоткей: {os.environ.get('HOTKEY', 'super+escape')}")
+    if time.monotonic() - last_config_at >= .5:
+        last_config_at = time.monotonic()
+        config = Config.load()
+        orb_accent, orb_idle_color, orb_timer_color, orb_timer_size = _read_ui_colors()
+        engine = config.engine
+        engine_label = {"piper": "Piper · локально", "edge": "Edge TTS · облако"}.get(engine, engine)
+        engine_item.set_label(f"Движок: {engine_label}")
+        hotkey_item.set_label(f"Хоткей: {orb_config.get('HOTKEY', 'super+escape')}")
     if pid is None:
         mode = "idle"
         elapsed = 0
@@ -192,10 +206,14 @@ def update() -> bool:
         except OSError:
             elapsed = 0
         mode = "playing" if (state_dir() / "first-audio.marker").exists() else "preparing"
-        active_seconds = elapsed
+        if mode == "preparing" or active_mode != "playing":
+            frozen_seconds = elapsed
+        active_seconds = frozen_seconds if mode == "playing" else elapsed
         description = (f"Идёт озвучивание — {elapsed} с" if mode == "playing"
                        else f"Подготовка озвучивания — {elapsed} с")
-    if mode != active_mode:
+    if native_ready:
+        active_mode = mode
+    elif mode != active_mode:
         active_mode = mode
         _refresh_orb_icons(mode, elapsed)
         _set_orb(mode, 0, f"M4Speech — {description.lower()}")
@@ -207,9 +225,26 @@ def update() -> bool:
 
 
 def animate() -> bool:
-    if active_mode == "playing":
+    if not native_ready and active_mode == "playing":
         frame = int(time.monotonic() * 8) % 16
         _set_orb("playing", frame, f"M4Speech — идёт озвучивание, {active_seconds} с")
+    return GLib.SOURCE_CONTINUE
+
+
+def native_tick() -> bool:
+    global native_ready
+    orb_bridge.publish(orb_bridge.snapshot(orb_config, active_mode, active_seconds, orb_pid))
+    ready = orb_bridge.extension_ready()
+    if ready != native_ready:
+        native_ready = ready
+        indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.PASSIVE if ready else AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+        if not ready:
+            _refresh_orb_icons(active_mode, active_seconds)
+            _set_orb(active_mode, 0, "M4Speech")
+    action = orb_bridge.command()
+    if action == "settings": open_gui()
+    elif action == "stop": stop_speech()
+    elif action == "quit": quit_tray()
     return GLib.SOURCE_CONTINUE
 
 
@@ -250,9 +285,11 @@ def main() -> int:
     Config.load()
     update()
     check_startup_updates()
-    GLib.timeout_add_seconds(1, update)
+    GLib.timeout_add(100, update)
+    GLib.timeout_add(40, native_tick)
     GLib.timeout_add(125, animate)
     Gtk.main()
+    orb_bridge.cleanup()
     if icon_temp is not None:
         icon_temp.cleanup()
     if restart_requested:

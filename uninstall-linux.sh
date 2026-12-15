@@ -84,6 +84,14 @@ else
   echo "gsettings не найден; пропускаю удаление GNOME-хоткея." >&2
 fi
 
+if command -v gnome-extensions >/dev/null; then
+  gnome-extensions disable m4speech@themaltsev >/dev/null 2>&1 || true
+fi
+if [[ -d "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/m4speech@themaltsev" ]]; then
+  rm -f -- "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/m4speech@themaltsev/"{metadata.json,extension.js,orb.js,stylesheet.css}
+  rmdir -- "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/m4speech@themaltsev" 2>/dev/null || true
+fi
+
 if [[ "$runtime_mode" == prompt ]]; then
   if [[ -r /dev/tty ]]; then
     runtime_mode=keep

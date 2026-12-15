@@ -204,3 +204,6 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 .orb-studio-demo .card-footnote{margin:0}
 @media(max-width:900px){.orb-studio-demo{position:static}.orb-palette-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.orb-color-card{gap:9px;padding:10px}.orb-color-mark{width:32px;height:32px;flex-basis:32px}}
 @media(max-width:620px){.orb-studio-controls{grid-template-columns:1fr}.orb-palette-grid{grid-template-columns:1fr}.orb-section-heading>span{font-size:10px}.orb-color-card{padding:12px}}
+
+.gnome-orb #orb-offset[hidden],.gnome-orb .setting-row[hidden]{display:none}
+.gnome-orb #orb-studio-image{right:50%}

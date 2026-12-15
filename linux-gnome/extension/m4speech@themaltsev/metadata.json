@@ -1,0 +1,14 @@
+{
+  "uuid": "m4speech@themaltsev",
+  "name": "M4Speech",
+  "description": "Audio-reactive glass indicator",
+  "version": 1,
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50"
+  ]
+}

@@ -113,6 +113,8 @@ def _run_stream(text: str, config: Config, tick: subprocess.Popen[bytes], attemp
             raise
         finally:
             streamer.stdout.close()
+        from .orb_meter import start_meter
+        start_meter(player, os.getpid())
         try:
             streamer.stdin.write(text.encode("utf-8"))
             streamer.stdin.close()

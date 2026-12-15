@@ -346,6 +346,34 @@ class SettingsApi:
     def get_orb_preview(self, accent: str = "#25C98A",
                         idle_color: str = "#32B8C7", demo: bool | str = False) -> dict[str, Any]:
         """Ask the resident tray process for a preview of its current orb frame."""
+        if self.system == "Linux":
+            from settings_gui import config_path, current_values
+            from windows.orb_settings import OrbSettings
+            from windows.tray import indicator_icon
+            import base64, io, math
+            cfg = OrbSettings.from_config(current_values(config_path()))
+            now = time.monotonic()
+            if not hasattr(self, "_linux_orb_preview_at"):
+                self._linux_orb_preview_at = now
+            t = now - self._linux_orb_preview_at
+            from windows.orb_transition import Transition
+            if not hasattr(self, "_linux_orb_mix"):
+                self._linux_orb_mix, self._linux_orb_timer = Transition(), Transition()
+                self._linux_orb_phase = 0.
+                self._linux_orb_frame_at = now
+            mix = self._linux_orb_mix.update(float(demo is True), now, cfg.transition_ms)
+            opacity = self._linux_orb_timer.update(float(demo == "timer"), now, cfg.timer_transition_ms)
+            dt = min(.25, max(0., now - self._linux_orb_frame_at))
+            self._linux_orb_frame_at = now
+            self._linux_orb_phase += dt * (cfg.idle_speed + (cfg.speech_speed-cfg.idle_speed)*mix)/100
+            pulse = .1 + .9 * (.5 + .5 * math.sin(t * 3.2)) ** 2
+            image = indicator_icon(12, playing=demo is True, amplitude=pulse*mix, scale_level=pulse,
+                                   animation_time=self._linux_orb_phase, active_mix=mix, timer_opacity=opacity,
+                                   accent=accent, idle_color=idle_color, show_timer=demo == "timer", orb_settings=cfg)
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            return {"data_url": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"),
+                    "size": cfg.window_size}
         if self.system != "Windows":
             return {"data_url": ""}
         return self._parent({"action": "get_orb_preview", "accent": accent,
@@ -487,16 +515,8 @@ class SettingsApi:
                           HOTKEY_SUPPRESS=str(values.get("suppress") is True).lower())
         elif system == "Linux":
             result["CUE_VOLUME"] = str(round(playback_cue_volume * 100))
-            active = str(values.get("orb_active_color", accent))
-            timer = str(values.get("orb_timer_color", "#FFFFFF"))
-            if not re.fullmatch(r"#[0-9a-fA-F]{6}", active): active = accent
-            if not re.fullmatch(r"#[0-9a-fA-F]{6}", timer): timer = "#FFFFFF"
-            try:
-                timer_size = max(8, min(28, int(float(values.get("orb_timer_size", 14)))))
-            except (TypeError, ValueError, OverflowError):
-                timer_size = 14
-            result.update(UI_ORB_ACTIVE_COLOR=active.upper(), UI_ORB_TIMER_COLOR=timer.upper(),
-                          UI_ORB_TIMER_SIZE=str(timer_size))
+            from windows.orb_settings import normalize_orb_values
+            result.update(normalize_orb_values(values))
         if engine == "piper":
             if system == "Windows" and getattr(sys, "frozen", False):
                 try:
