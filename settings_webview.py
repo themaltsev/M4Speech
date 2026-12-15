@@ -372,8 +372,14 @@ class SettingsApi:
                                    accent=accent, idle_color=idle_color, show_timer=demo == "timer", orb_settings=cfg)
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
+            native = False
+            try:
+                heartbeat = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "m4speech-orb/extension-heartbeat"
+                native = 0 <= time.monotonic() - float(heartbeat.read_text()) < 1.5
+            except (OSError, ValueError):
+                pass
             return {"data_url": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"),
-                    "size": cfg.window_size}
+                    "size": cfg.window_size, "backend": "gnome-native" if native else "appindicator-glass"}
         if self.system != "Windows":
             return {"data_url": ""}
         return self._parent({"action": "get_orb_preview", "accent": accent,

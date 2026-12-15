@@ -420,6 +420,9 @@
             await decoded.decode();
             $("#orb-studio-image").src = preview.data_url;
             $("#orb-studio-image").style.setProperty("--orb-demo-window", `${preview.size || 48}px`);
+            if (state.platform === "Linux" && preview.backend) {
+              $("#orb-fps-status").textContent = preview.backend === "gnome-native" ? "GNOME Native · кадровый цикл панели" : "AppIndicator · общий стеклянный рендерер · до 10 FPS";
+            }
             if (Number.isFinite(preview.fps) && Number.isFinite(preview.target_hz)) {
               $("#orb-fps-status").textContent = `CPU · ${preview.fps.toFixed(1)} FPS / ${preview.target_hz} Гц · передача кадров Windows`;
             }

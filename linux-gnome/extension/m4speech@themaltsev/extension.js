@@ -53,7 +53,7 @@ export default class M4SpeechExtension extends Extension{
                 if(this._area.width!==width||this._area.height!==height)this._area.set_size(width,height);
                 if(!this._button.visible){this._painted=false;this._button.show();this._timeline.start();this._area.queue_repaint();}
                 if(this._painted&&now()-this._heartbeatAt>.5){file('extension-heartbeat').replace_contents(encoder.encode(String(now())),null,false,Gio.FileCreateFlags.PRIVATE,null);this._heartbeatAt=now();}
-            }catch(_error){/* Missing runtime is normal until the app launches. */}
+            }catch(error){if(!error.matches?.(Gio.IOErrorEnum,Gio.IOErrorEnum.NOT_FOUND)&&!error.matches?.(Gio.IOErrorEnum,Gio.IOErrorEnum.CANCELLED)&&!this._readErrorLogged){this._readErrorLogged=true;console.error('M4Speech native orb state:',error);}}
         });
     }
     _command(command){try{file('command').replace_contents(encoder.encode(command),null,false,Gio.FileCreateFlags.PRIVATE,null);}catch(e){console.error(e);}}

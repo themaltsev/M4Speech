@@ -20,7 +20,6 @@ from gi.repository import AyatanaAppIndicator3, Gdk, GLib, Gtk
 
 from .config import Config
 from .controller import stop_speech
-from .orb import render_orb_svg
 from .runtime import state_dir, worker_pid
 from . import orb_bridge
 
@@ -28,8 +27,11 @@ ROOT = Path(__file__).resolve().parents[3]
 IDLE_ICON = ROOT / "resources/m4-speech.svg"
 icon_temp: tempfile.TemporaryDirectory[str] | None = None
 icon_directory: Path | None = None
-orb_icons: dict[str, tuple[Path, ...]] = {}
-orb_icon_keys: dict[str, tuple[str, str, str, int, int | None]] = {}
+fallback_renderer = None
+fallback_motion = None
+fallback_paths = []
+fallback_serial = 0
+fallback_error = False
 orb_accent = "#25C98A"
 orb_idle_color = "#32B8C7"
 orb_timer_color = "#FFFFFF"
@@ -108,19 +110,6 @@ menu.show_all()
 indicator.set_menu(menu)
 
 
-def _set_orb(mode: str, frame: int, description: str) -> None:
-    global active_frame, icon_mode
-    frames = orb_icons.get(mode) or orb_icons.get("idle", ())
-    if not frames:
-        return
-    frame %= len(frames)
-    if mode == icon_mode and frame == active_frame:
-        return
-    indicator.set_icon_full(str(frames[frame]), description)
-    icon_mode = mode
-    active_frame = frame
-
-
 def _read_ui_colors() -> tuple[str, str, str, int]:
     global orb_config
     root = str(ROOT)
@@ -146,36 +135,6 @@ def _read_ui_colors() -> tuple[str, str, str, int]:
     except (TypeError, ValueError, OverflowError):
         size = 14
     return accent.upper(), idle.upper(), timer.upper(), size
-
-
-def _refresh_orb_icons(mode: str, seconds: int) -> bool:
-    """Regenerate the current indicator frames when its color or timer changes."""
-    global active_frame, icon_mode
-    if icon_directory is None:
-        return False
-    timer = None if mode == "idle" else max(0, seconds)
-    key = (orb_accent, orb_idle_color, orb_timer_color, orb_timer_size, timer)
-    if orb_icon_keys.get(mode) == key:
-        return False
-    for old_path in orb_icons.get(mode, ()):
-        old_path.unlink(missing_ok=True)
-    frames = range(16) if mode == "playing" else range(1)
-    # AppIndicator/GNOME may cache icons by path, so changed SVG contents need
-    # a new path as well (especially for the non-animated idle icon).
-    color_tag = f"{orb_accent[1:]}-{orb_idle_color[1:]}-{orb_timer_color[1:]}-{orb_timer_size}"
-    paths = tuple(icon_directory / f"{mode}-{color_tag}-{timer if timer is not None else 'idle'}-{frame:02d}.svg"
-                  for frame in frames)
-    for frame, path in enumerate(paths):
-        path.write_text(
-            render_orb_svg(frame, mode != "idle", orb_accent, orb_idle_color, timer,
-                           orb_timer_color, orb_timer_size),
-            encoding="utf-8",
-        )
-    orb_icons[mode] = paths
-    orb_icon_keys[mode] = key
-    active_frame = -1
-    icon_mode = ""
-    return True
 
 
 def update() -> bool:
@@ -211,23 +170,35 @@ def update() -> bool:
         active_seconds = frozen_seconds if mode == "playing" else elapsed
         description = (f"Идёт озвучивание — {elapsed} с" if mode == "playing"
                        else f"Подготовка озвучивания — {elapsed} с")
-    if native_ready:
-        active_mode = mode
-    elif mode != active_mode:
-        active_mode = mode
-        _refresh_orb_icons(mode, elapsed)
-        _set_orb(mode, 0, f"M4Speech — {description.lower()}")
-    elif _refresh_orb_icons(mode, elapsed):
-        _set_orb(mode, 0, f"M4Speech — {description.lower()}")
+    active_mode = mode
     status.set_label(description)
     indicator.set_title(description)
     return GLib.SOURCE_CONTINUE
 
 
 def animate() -> bool:
-    if not native_ready and active_mode == "playing":
-        frame = int(time.monotonic() * 8) % 16
-        _set_orb("playing", frame, f"M4Speech — идёт озвучивание, {active_seconds} с")
+    global fallback_serial, fallback_error
+    if native_ready or fallback_renderer is None or icon_directory is None:
+        return GLib.SOURCE_CONTINUE
+    tag = (active_mode, active_seconds, tuple(sorted(orb_config.items())))
+    frame = fallback_renderer.take()
+    if frame and frame[0] == tag:
+        fallback_serial += 1
+        path = icon_directory / f"glass-{fallback_serial:08d}.png"
+        try:
+            frame[1].save(path, format="PNG")
+            indicator.set_icon_full(str(path), "M4Speech")
+            fallback_paths.append(path)
+            # Unique paths defeat icon caches; retain recent files for
+            # asynchronous shell loading, with a fixed storage bound.
+            if len(fallback_paths) > 24:
+                fallback_paths.pop(0).unlink(missing_ok=True)
+        except OSError as error:
+            if not fallback_error:
+                print(f"M4Speech fallback frame: {error}", file=sys.stderr, flush=True)
+                fallback_error = True
+    fallback_renderer.submit(tag, (fallback_motion, dict(orb_config), active_mode,
+                                    active_seconds, orb_bridge.level_for(orb_pid), time.monotonic()), {})
     return GLib.SOURCE_CONTINUE
 
 
@@ -238,9 +209,9 @@ def native_tick() -> bool:
     if ready != native_ready:
         native_ready = ready
         indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.PASSIVE if ready else AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+        print("M4Speech orb backend: " + ("GNOME native" if ready else "shared glass AppIndicator"), flush=True)
         if not ready:
-            _refresh_orb_icons(active_mode, active_seconds)
-            _set_orb(active_mode, 0, "M4Speech")
+            animate()
     action = orb_bridge.command()
     if action == "settings": open_gui()
     elif action == "stop": stop_speech()
@@ -269,7 +240,7 @@ def check_startup_updates() -> None:
 
 
 def main() -> int:
-    global icon_temp, icon_directory, orb_icons, restart_requested
+    global icon_temp, icon_directory, restart_requested, fallback_renderer, fallback_motion
     signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
     signal.signal(signal.SIGINT, lambda *_: Gtk.main_quit())
 
@@ -285,12 +256,18 @@ def main() -> int:
     orb_bridge.atomic(pid_path, str(os.getpid()))
     icon_temp = tempfile.TemporaryDirectory(prefix="m4speech-orb-", dir=state_dir())
     icon_directory = Path(icon_temp.name)
+    from windows.orb_frames import LatestFrameRenderer
+    from .orb_fallback import FallbackMotion, render_frame
+    fallback_motion = FallbackMotion()
+    fallback_renderer = LatestFrameRenderer(render_frame)
+    print('M4Speech orb backend: shared glass AppIndicator (waiting for GNOME native)', flush=True)
     Config.load()
     update()
     check_startup_updates()
     GLib.timeout_add(100, update)
     GLib.timeout_add(40, native_tick)
-    GLib.timeout_add(125, animate)
+    animate()
+    GLib.timeout_add(100, animate)
     from linux_update_restart import consume_reopen
     def reopen_settings():
         if consume_reopen(ROOT):
@@ -302,6 +279,8 @@ def main() -> int:
     GLib.timeout_add(250, reopen_settings)
     Gtk.main()
     orb_bridge.cleanup()
+    if fallback_renderer is not None:
+        fallback_renderer.close()
     if icon_temp is not None:
         icon_temp.cleanup()
     pid_path.unlink(missing_ok=True)

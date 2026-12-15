@@ -32,3 +32,16 @@ assert json.loads((extension / "metadata.json").read_text(encoding="utf-8"))["uu
 assert "Clutter.Timeline" in (extension / "extension.js").read_text(encoding="utf-8")
 assert "monitor-stream" in Path("linux-gnome/src/selected_text_speech/orb_meter.py").read_text(encoding="utf-8")
 print("GNOME orb native bridge, audio RMS, and fallback contract: OK")
+
+# The compatibility backend renders the exact shared glass geometry instead of
+# the old SVG. Its frames animate in idle and preserve alpha on icon boundaries.
+from selected_text_speech.orb_fallback import FallbackMotion, render_frame
+motion = FallbackMotion()
+cfg = {"UI_IDLE_COLOR":"#32B8C7", "UI_ORB_IDLE_SPEED":"250"}
+first = render_frame(motion,cfg,"idle",0,0.,1.)
+second = render_frame(motion,cfg,"idle",0,0.,1.2)
+assert first.size == second.size == (48,48)
+assert first.tobytes() != second.tobytes()
+assert first.getpixel((0,0))[3] == 0
+assert "render_orb_svg" not in Path("linux-gnome/src/selected_text_speech/tray.py").read_text(encoding="utf-8")
+print("Linux AppIndicator: shared glass renderer and animated idle: OK")
