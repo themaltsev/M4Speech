@@ -28,7 +28,7 @@ if sys.platform.startswith("linux"):
     assert native["protocol"] == 1 and native["level"] == 0
     assert native["active_color"] == "#FF3355" and native["transition_ms"] == 500
 extension = Path("linux-gnome/extension/m4speech@themaltsev")
-assert json.loads((extension / "metadata.json").read_text())["uuid"] == "m4speech@themaltsev"
-assert "Clutter.Timeline" in (extension / "extension.js").read_text()
-assert "monitor-stream" in Path("linux-gnome/src/selected_text_speech/orb_meter.py").read_text()
+assert json.loads((extension / "metadata.json").read_text(encoding="utf-8"))["uuid"] == "m4speech@themaltsev"
+assert "Clutter.Timeline" in (extension / "extension.js").read_text(encoding="utf-8")
+assert "monitor-stream" in Path("linux-gnome/src/selected_text_speech/orb_meter.py").read_text(encoding="utf-8")
 print("GNOME orb native bridge, audio RMS, and fallback contract: OK")

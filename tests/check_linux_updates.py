@@ -92,7 +92,8 @@ with tempfile.TemporaryDirectory() as root:
          patch("settings_webview.subprocess.run", return_value=type("Result", (), {"returncode": 0})()) as run:
         api._download_update()
     assert run.call_args_list[0].args[0][1:5] == ["/usr/bin/tool", "install", "-y", "--reinstall"]
-    assert run.call_args_list[1].args[0] == ["/usr/lib/m4speech/setup-user", "--no-launch"]
+    assert Path(run.call_args_list[1].args[0][0]) == Path("/usr/lib/m4speech/setup-user")
+    assert run.call_args_list[1].args[0][1:] == ["--no-launch"]
     assert api.update_state["done"] is True
     assert "Перезапускаю" in api.update_state["message"]
     assert not package_dir.exists()
