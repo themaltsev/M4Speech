@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from windows.orb_settings import OrbSettings, active_color
-from .runtime import state_dir
 
 def directory():
     root = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
@@ -32,6 +31,8 @@ def level_for(pid):
     if not pid:
         return 0.0
     try:
+        from .runtime import state_dir
+
         sample = json.loads((state_dir() / "orb-level.json").read_text())
         if sample["worker"] == pid and 0 <= time.monotonic() - sample["at"] < .25:
             return max(0., min(1., float(sample["level"])))

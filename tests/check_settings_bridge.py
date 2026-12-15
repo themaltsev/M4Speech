@@ -20,7 +20,7 @@ assert 'id="copy-logs"' in Path("frontend/index.html").read_text(encoding="utf-8
 assert 'id="playback-cue-volume"' in settings_html
 assert 'id="playback-cue-volume-row"' in settings_html
 assert 'id="orb-studio-image"' in settings_html
-assert 'await decoded.decode()' in frontend and 'classList.add("native-orb-preview")' in frontend
+assert 'await decoded.decode()' in frontend and '$("#orb-studio-image").src = preview.data_url;' in frontend
 assert "playback_cue_volume: state.playbackCueVolume" in frontend
 assert "playSaveCue();" not in frontend
 assert 'id="save-bar"' not in settings_html
