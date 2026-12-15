@@ -53,11 +53,22 @@ def publish(state):
         pass
 
 def extension_ready():
+    return extension_status() is not None
+
+def extension_status():
     try:
-        age = time.monotonic() - float((directory() / "extension-heartbeat").read_text())
-        return 0 <= age < 1.5
-    except (OSError, ValueError):
-        return False
+        raw = (directory() / "extension-heartbeat").read_text()
+        try:
+            state = json.loads(raw)
+        except json.JSONDecodeError:
+            # Read legacy releases during an in-place upgrade.
+            state = {"at": float(raw)}
+        if not isinstance(state, dict):
+            return None
+        age = time.monotonic() - float(state["at"])
+        return state if 0 <= age < 1.5 else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 def command():
     try:

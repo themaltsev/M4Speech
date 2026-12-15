@@ -165,7 +165,9 @@ jobs:
           python3 -m pip install Pillow
           PYTHONPATH=. python3 tests/check_linux_updates.py
           PYTHONPATH=. python3 tests/check_linux_orb.py
+          PYTHONPATH=. python3 tests/check_linux_extension_lifecycle.py
           bash -n install-linux.sh
+          python3 -m py_compile packaging/deb/install_gnome_extension.py
       - name: Build Ubuntu GNOME package
         run: |
           version="${GITHUB_REF_NAME#v}"

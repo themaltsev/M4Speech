@@ -322,7 +322,7 @@ class SettingsApi:
         config.update(current_values(config_path()))
         if not config.get("PIPER_MODEL"):
             config["PIPER_MODEL"] = str(ROOT / "models" / "ru_RU-irina-medium.onnx")
-        return {"platform": self.system, "version": CURRENT_VERSION, "settings": config,
+        state = {"platform": self.system, "version": CURRENT_VERSION, "settings": config,
                 "engine_options": ["piper", "edge", "macos"] if self.system == "Darwin" else ["piper", "edge"],
                 "autostart": enabled_at_startup(), "status": "Приложение готово", "startup_warning": "",
                 "capabilities": {
@@ -332,6 +332,127 @@ class SettingsApi:
                     "update_requires_auth": self.system == "Linux",
                     "test_voice": False,
                 }}
+        return state
+
+    def get_linux_diagnostics(self) -> dict[str, str]:
+        if self.system != "Linux":
+            return {}
+
+        def read_text(path: Path, default: str = "не определена") -> str:
+            try:
+                return path.read_text(encoding="utf-8").strip() or default
+            except OSError:
+                return default
+
+        def process_output(args: list[str], timeout: float = 3) -> str:
+            try:
+                result = subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=False)
+                return (result.stdout or result.stderr).strip()
+            except (OSError, subprocess.TimeoutExpired):
+                return ""
+
+        package_version = read_text(Path("/usr/lib/m4speech/VERSION"), "не установлен")
+        user_version = read_text(ROOT.parent / "VERSION")
+        tray_path = ROOT / ".runtime/tray-health.json"
+        extension_path = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "gnome-shell/extensions/m4speech@themaltsev"
+        try:
+            extension_meta = json.loads((extension_path / "metadata.json").read_text(encoding="utf-8"))
+            extension_version = str(extension_meta.get("version-name", extension_meta.get("version", "не определена")))
+        except (OSError, ValueError, TypeError):
+            extension_version = "не установлено"
+
+        info = process_output(["gnome-extensions", "info", "m4speech@themaltsev"])
+        match = re.search(r"^\s*State:\s*(.+?)\s*$", info, re.MULTILINE | re.IGNORECASE)
+        extension_state = match.group(1) if match else ("не найдено" if "doesn't exist" in info else "не определено")
+        version_match = re.search(r"^\s*Version:\s*(\d+)\s*$", info, re.MULTILINE | re.IGNORECASE)
+        if version_match:
+            extension_version += f" (модуль GNOME: {version_match.group(1)})"
+        try:
+            extension_install = json.loads((ROOT / ".runtime/gnome-extension-status.json").read_text(encoding="utf-8"))
+            if extension_install.get("state") != "active" and extension_install.get("reason"):
+                extension_state += f" · {extension_install['reason']}"
+        except (OSError, ValueError, TypeError):
+            pass
+        shell_version = process_output(["gnome-shell", "--version"])
+
+        session_type = os.environ.get("XDG_SESSION_TYPE", "").strip()
+        if not session_type:
+            try:
+                for entry in Path("/proc").iterdir():
+                    if not entry.name.isdigit() or entry.stat().st_uid != os.getuid():
+                        continue
+                    cmdline = (entry / "cmdline").read_bytes().replace(b"\0", b" ")
+                    if b"gnome-shell" not in cmdline:
+                        continue
+                    values = (entry / "environ").read_bytes().split(b"\0")
+                    env = dict(item.split(b"=", 1) for item in values if b"=" in item)
+                    session_type = os.fsdecode(env.get(b"XDG_SESSION_TYPE", b""))
+                    if session_type:
+                        break
+            except (OSError, PermissionError):
+                pass
+        if not session_type:
+            session_type = "не определён из процесса приложения"
+
+        try:
+            bridge_root = str(ROOT / "linux-gnome" / "src")
+            if bridge_root not in sys.path:
+                sys.path.insert(0, bridge_root)
+            from selected_text_speech.orb_bridge import extension_status
+            heartbeat = extension_status()
+        except (ImportError, OSError):
+            heartbeat = None
+        try:
+            tray = json.loads(tray_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            tray = {}
+        if tray:
+            try:
+                from linux_update_restart import tray_matches
+                if not tray_matches(int(tray.get("pid", 0)), ROOT):
+                    tray = {}
+            except (OSError, TypeError, ValueError):
+                tray = {}
+        renderer = str((heartbeat or {}).get("renderer") or tray.get("renderer") or "AppIndicator fallback")
+        fps_value = (heartbeat or {}).get("fps")
+        if fps_value is None:
+            fps_value = tray.get("fps")
+        fps = f"{float(fps_value):.1f}" if isinstance(fps_value, (int, float)) else "не измерено"
+        refresh_value = (heartbeat or {}).get("refresh_hz")
+        if refresh_value is None:
+            refresh_value = tray.get("refresh_hz")
+        if refresh_value is None:
+            display_modes = process_output(["xrandr", "--current"])
+            active_mode = re.search(r"^\s*\d+x\d+\s+([0-9]+(?:\.[0-9]+)?)\*", display_modes, re.MULTILINE)
+            if active_mode:
+                try:
+                    refresh_value = float(active_mode.group(1))
+                except ValueError:
+                    pass
+        refresh = f"{float(refresh_value):.1f} Гц" if isinstance(refresh_value, (int, float)) else "не определена"
+        try:
+            update = json.loads((ROOT / ".runtime/update-diagnostics.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            update = {}
+        update_time = str(update.get("last_success_at") or "нет успешных обновлений")
+        update_error = str(update.get("error") or "нет")
+        update_status = str(update.get("status") or "нет данных")
+
+        return {
+            "Пакет / системная версия": package_version,
+            "Пользовательская копия": user_version,
+            "Запущенный процесс": str(tray.get("version") or CURRENT_VERSION),
+            "GNOME Shell": shell_version or "не определён",
+            "Графический сеанс": session_type,
+            "Версия расширения": extension_version,
+            "Состояние расширения": extension_state,
+            "Активный рендерер": renderer,
+            "Фактический FPS": fps,
+            "Герцовка дисплея": refresh,
+            "Статус обновления": update_status,
+            "Последнее успешное обновление": update_time,
+            "Ошибка обновления": update_error,
+        }
 
     def get_audio_activity(self) -> dict[str, Any]:
         if self.system != "Windows":
@@ -372,14 +493,20 @@ class SettingsApi:
                                    accent=accent, idle_color=idle_color, show_timer=demo == "timer", orb_settings=cfg)
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
-            native = False
+            native_state = None
+            bridge_root = str(ROOT / "linux-gnome" / "src")
+            if bridge_root not in sys.path:
+                sys.path.insert(0, bridge_root)
             try:
-                heartbeat = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "m4speech-orb/extension-heartbeat"
-                native = 0 <= time.monotonic() - float(heartbeat.read_text()) < 1.5
-            except (OSError, ValueError):
+                from selected_text_speech.orb_bridge import extension_status
+                native_state = extension_status()
+            except ImportError:
                 pass
             return {"data_url": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"),
-                    "size": cfg.window_size, "backend": "gnome-native" if native else "appindicator-glass"}
+                    "size": cfg.window_size,
+                    "backend": "gnome-native" if native_state else "appindicator-glass",
+                    "fps": native_state.get("fps") if native_state else None,
+                    "target_hz": native_state.get("refresh_hz") if native_state else None}
         if self.system != "Windows":
             return {"data_url": ""}
         return self._parent({"action": "get_orb_preview", "accent": accent,
@@ -393,6 +520,7 @@ class SettingsApi:
             paths = (("TTS", ROOT / ".runtime" / "tts.log"),
                      ("GUI", ROOT / ".runtime" / "settings-open.log"),
                      ("APP", ROOT / ".runtime" / "deb-launch.log"),
+                     ("UPDATE", ROOT / ".runtime" / "update.log"),
                      ("CUE", ROOT / ".runtime" / "cues.log"),
                      ("TICK", ROOT / ".runtime" / "tick.log"))
             entries: list[tuple[str, str]] = []
@@ -444,7 +572,7 @@ class SettingsApi:
                 return {"error": str(exc)}
         if self.system == "Linux":
             paths = (ROOT / ".runtime" / name for name in
-                     ("tts.log", "settings-open.log", "deb-launch.log", "cues.log", "tick.log"))
+                     ("tts.log", "settings-open.log", "deb-launch.log", "update.log", "cues.log", "tick.log"))
             errors = []
             for path in paths:
                 try:
@@ -628,8 +756,32 @@ class SettingsApi:
         threading.Thread(target=self._download_update, daemon=True).start()
         return {"started": True}
 
+    def _run_linux_update_command(self, command: list[str], timeout: int, step: str) -> subprocess.CompletedProcess[Any]:
+        runtime = ROOT / ".runtime"
+        runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+        log_path = runtime / "update.log"
+        with log_path.open("a", encoding="utf-8") as log:
+            os.chmod(log_path, 0o600)
+            log.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S %z')}] {step}\n")
+            log.flush()
+            return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                  check=False, timeout=timeout)
+
     def _download_update(self) -> None:
+        update_lock_file = None
         try:
+            if self.system == "Linux" and sys.platform.startswith("linux"):
+                import fcntl
+                runtime = ROOT / ".runtime"
+                runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+                update_lock_file = (runtime / "linux-update.lock").open("a+")
+                os.chmod(runtime / "linux-update.lock", 0o600)
+                try:
+                    fcntl.flock(update_lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as error:
+                    update_lock_file.close()
+                    update_lock_file = None
+                    raise RuntimeError("Другое обновление M4Speech уже выполняется.") from error
             release = self.update_state["release"]
             if self.system == "Linux":
                 if not shutil.which("pkexec") or not shutil.which("apt-get"):
@@ -637,10 +789,9 @@ class SettingsApi:
                 path = download_linux_update(release, lambda percent: self._progress(percent * 80 // 100))
                 self.update_state.update(percent=80, message="Пакет проверен. Ожидаю подтверждения системы…")
                 try:
-                    result = subprocess.run(
+                    result = self._run_linux_update_command(
                         [shutil.which("pkexec"), shutil.which("apt-get"), "install", "-y", "--reinstall", str(path)],
-                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        check=False, timeout=900,
+                        900, "Install system package",
                     )
                 finally:
                     shutil.rmtree(path.parent, ignore_errors=True)
@@ -655,10 +806,9 @@ class SettingsApi:
                     self.update_state.update(
                         percent=85, message="Системный пакет обновлён. Обновляю файлы приложения и голоса…"
                     )
-                    setup_result = subprocess.run(
-                        [str(setup_user), "--no-launch"],
-                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                        check=False, timeout=1800,
+                    setup_result = self._run_linux_update_command(
+                        [str(setup_user), "--no-launch"], 1800,
+                        "Synchronize user app, dependencies, and GNOME extension",
                     )
                     if setup_result.returncode:
                         raise RuntimeError(
@@ -669,6 +819,8 @@ class SettingsApi:
                     percent=100,
                     message="Обновление установлено. Перезапускаю M4Speech…",
                 )
+                from linux_update_restart import record_update
+                record_update(ROOT, "installed-awaiting-restart", "")
             else:
                 path = download_windows_update(release, self._progress)
                 digest = str(release["windows_asset_digest"]).partition(":")[2]
@@ -676,9 +828,29 @@ class SettingsApi:
                 self._parent({"action": "begin_update", "download": str(path), "sha256": digest, "child_pid": os.getpid()})
             self.update_state["done"] = True
         except Exception as error:
+            if self.system == "Linux":
+                try:
+                    runtime = ROOT / ".runtime"
+                    runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    with (runtime / "update.log").open("a", encoding="utf-8") as log:
+                        os.chmod(runtime / "update.log", 0o600)
+                        log.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S %z')}] ERROR: {error}\n")
+                except OSError:
+                    pass
+                try:
+                    from linux_update_restart import record_update
+                    record_update(ROOT, "error", str(error))
+                except OSError:
+                    pass
             self.update_state.update(error=str(error), message="Не удалось установить обновление", done=True)
         finally:
             self.update_state["running"] = False
+            if update_lock_file is not None:
+                try:
+                    import fcntl
+                    fcntl.flock(update_lock_file.fileno(), fcntl.LOCK_UN)
+                finally:
+                    update_lock_file.close()
 
     def _progress(self, percent: int) -> None:
         with self.update_lock:

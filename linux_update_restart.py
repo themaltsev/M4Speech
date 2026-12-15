@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -55,7 +56,13 @@ def request_restart(root: Path) -> None:
     runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
     marker = runtime / "reopen-after-update.json"
     temp = marker.with_suffix(".tmp")
-    temp.write_text(json.dumps({"at": time.monotonic(), "settings_pid": os.getpid()}), encoding="utf-8")
+    requested_at = time.monotonic()
+    version_file = root.parent / "VERSION"
+    try:
+        expected_version = version_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        expected_version = ""
+    temp.write_text(json.dumps({"at": requested_at, "settings_pid": os.getpid()}), encoding="utf-8")
     temp.chmod(0o600)
     os.replace(temp, marker)
     try:
@@ -77,9 +84,56 @@ def request_restart(root: Path) -> None:
             subprocess.Popen(["/usr/lib/m4speech/launch"], stdin=subprocess.DEVNULL,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
+        _wait_for_restarted_tray(root, requested_at, expected_version, pid)
+        record_update(root, "success", "")
     except Exception:
         marker.unlink(missing_ok=True)
+        record_update(root, "error", "Не удалось подтвердить запуск новой версии M4Speech.")
         raise
+
+
+def record_update(root: Path, status: str, error: str) -> None:
+    path = root / ".runtime/update-diagnostics.json"
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    previous = {}
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    now = datetime.now(timezone.utc).isoformat()
+    if status == "success":
+        previous["last_success_at"] = now
+    try:
+        version = (root.parent / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        version = "unknown"
+    record = {**previous, "status": status, "error": str(error)[:500],
+              "checked_at": now, "version": version}
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(record, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    temp.chmod(0o600)
+    os.replace(temp, path)
+
+
+def _wait_for_restarted_tray(root: Path, requested_at: float, expected_version: str,
+                             previous_pid: int | None, timeout: float = 20) -> None:
+    health = root / ".runtime/tray-health.json"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            state = json.loads(health.read_text(encoding="utf-8"))
+            pid = int(state["pid"])
+            started = float(state["at"])
+            version = str(state["version"])
+            if (started >= requested_at and pid > 1 and (previous_pid is None or pid == previous_pid)
+                    and (not expected_version or version == expected_version)
+                    and tray_matches(pid, root)):
+                return
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+        time.sleep(.25)
+    expected = expected_version or "обновлённая"
+    raise RuntimeError(f"Пакет обновлён, но запуск версии {expected} не подтверждён. Проверь журнал приложения.")
 
 
 def consume_reopen(root: Path) -> bool:

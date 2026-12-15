@@ -149,11 +149,15 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 .log-panel summary small,.log-panel__meta,.log-panel__toolbar{color:var(--muted);font-size:11px}
 .log-panel__meta{white-space:nowrap}
 .log-panel__body{padding:0 14px 14px;border-top:1px solid var(--border)}
+.diagnostic-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;padding:4px 18px 14px;border-top:1px solid var(--border)}
+.diagnostic-grid__item{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--border);font-size:11px}
+.diagnostic-grid__item span:first-child{color:var(--muted)}
+.diagnostic-grid__item span:last-child{text-align:right;overflow-wrap:anywhere;color:var(--secondary)}
 .log-panel__toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 2px}
 .log-panel__actions{display:flex;align-items:center;gap:8px;flex:none}
 .log-panel__toolbar .button{min-height:32px;padding:5px 10px}
 .log-panel pre{height:260px;max-height:42vh;overflow:auto;margin:0;padding:12px;border:1px solid var(--border);border-radius:11px;background:var(--inset);color:var(--secondary);font:11px/1.55 ui-monospace,"Cascadia Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
-@media(max-width:620px){.log-panel{margin-top:14px}.log-panel summary{align-items:flex-start;flex-direction:column;gap:4px;padding:12px}.log-panel__meta{white-space:normal}.log-panel__body{padding:0 10px 10px}}
+@media(max-width:620px){.log-panel{margin-top:14px}.log-panel summary{align-items:flex-start;flex-direction:column;gap:4px;padding:12px}.log-panel__meta{white-space:normal}.log-panel__body{padding:0 10px 10px}.diagnostic-grid{grid-template-columns:1fr;padding:4px 12px 12px}}
 
 /* Accent-tinted raster logo: retain its luminance, alpha and metallic highlights. */
 .brand img,.toast__logo{filter:url(#m4-logo-accent) drop-shadow(0 2px 8px var(--accent-soft));}

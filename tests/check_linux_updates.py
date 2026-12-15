@@ -88,6 +88,7 @@ with tempfile.TemporaryDirectory() as root:
     api.update_state = {"release": release}
     with patch("settings_webview.download_linux_update", return_value=package), \
          patch("settings_webview.shutil.which", return_value="/usr/bin/tool"), \
+         patch("settings_webview.ROOT", Path(root)), \
          patch("settings_webview.Path.is_file", return_value=True), \
          patch("settings_webview.subprocess.run", return_value=type("Result", (), {"returncode": 0})()) as run:
         api._download_update()
@@ -118,7 +119,7 @@ with patch("linux_update_restart.request_restart") as restart:
 
 if __import__("sys").platform.startswith("linux"):
     import os, time, fcntl
-    from linux_update_restart import tray_matches, consume_reopen
+    from linux_update_restart import tray_matches, consume_reopen, record_update, _wait_for_restarted_tray
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         proc = root / "proc"
@@ -139,4 +140,38 @@ if __import__("sys").platform.startswith("linux"):
             assert marker.exists()
         assert consume_reopen(root)
         assert not marker.exists()
+
+    with tempfile.TemporaryDirectory() as work, patch("linux_update_restart.tray_matches", return_value=True):
+        user_root = Path(work) / "m4speech"
+        source_root = user_root / "source"
+        runtime = source_root / ".runtime"
+        runtime.mkdir(parents=True)
+        (user_root / "VERSION").write_text("1.3.102")
+        pid = os.getpid()
+        requested = time.monotonic() - 1
+        (runtime / "tray-health.json").write_text(json.dumps({
+            "pid":pid,"version":"1.3.102","at":time.monotonic(),"renderer":"gnome-native"
+        }))
+        _wait_for_restarted_tray(source_root, requested, "1.3.102", pid, timeout=.1)
+        record_update(source_root, "success", "")
+        success = json.loads((runtime / "update-diagnostics.json").read_text())
+        assert success["last_success_at"] and success["version"] == "1.3.102"
+        record_update(source_root, "error", "synthetic failure")
+        failure = json.loads((runtime / "update-diagnostics.json").read_text())
+        assert failure["last_success_at"] == success["last_success_at"]
+        assert failure["error"] == "synthetic failure"
 print("Ubuntu updater: verified restart target, successful-only handoff and settings lock: OK")
+
+if __import__("sys").platform.startswith("linux"):
+    import os
+    required = {"Пакет / системная версия", "Пользовательская копия", "Запущенный процесс",
+                "GNOME Shell", "Графический сеанс", "Версия расширения", "Состояние расширения",
+                "Активный рендерер", "Фактический FPS", "Герцовка дисплея",
+                "Статус обновления", "Последнее успешное обновление", "Ошибка обновления"}
+    with tempfile.TemporaryDirectory() as work, patch.dict(os.environ, {
+        "XDG_RUNTIME_DIR": str(Path(work) / "runtime"),
+        "XDG_DATA_HOME": str(Path(work) / "data"),
+    }):
+        diagnostics = SettingsApi().get_linux_diagnostics()
+        assert required.issubset(diagnostics)
+    print("Ubuntu diagnostics: package/session/extension/renderer/FPS/update fields: OK")

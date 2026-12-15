@@ -338,6 +338,22 @@
       check_updates_on_startup: $("#check-updates-on-startup").getAttribute("aria-checked") === "true",
     };
   }
+  function renderLinuxDiagnostics(items) {
+    const panel = $("#linux-diagnostics"), grid = $("#linux-diagnostics-grid");
+    panel.hidden = state.platform !== "Linux";
+    if (state.platform !== "Linux") return;
+    grid.replaceChildren();
+    for (const [label, value] of Object.entries(items || {})) {
+      const row = document.createElement("div"), name = document.createElement("span"), detail = document.createElement("span");
+      row.className = "diagnostic-grid__item"; name.textContent = label; detail.textContent = String(value ?? "не определено");
+      row.append(name, detail); grid.append(row);
+    }
+  }
+  $("#linux-diagnostics").addEventListener("toggle", async event => {
+    if (!event.currentTarget.open || state.platform !== "Linux") return;
+    try { renderLinuxDiagnostics(await callApi("get_linux_diagnostics")); }
+    catch (error) { renderLinuxDiagnostics({"Диагностика": error?.message || "не удалось загрузить"}); }
+  });
   async function initialize() {
     if ($("#hotkey").dataset.capturing === "true") stopHotkeyCapture();
     if (!api()) { $("#runtime-status").textContent = "Не удалось подключить интерфейс приложения"; showToast("Открой настройки из приложения M4Speech", true); hideStartup(); return; }
@@ -345,6 +361,7 @@
     try {
       const data = await callApi("get_state");
       state.platform = data.platform; state.values = data.settings || {}; state.engineOptions = data.engine_options || ["piper", "edge"];
+      $("#linux-diagnostics").hidden = state.platform !== "Linux";
       const values = state.values;
       $("#platform-label").textContent = labels[state.platform] || state.platform;
       $("#header-version").textContent = `v${data.version}`; $("#current-version").textContent = data.version;
@@ -421,9 +438,15 @@
             $("#orb-studio-image").src = preview.data_url;
             $("#orb-studio-image").style.setProperty("--orb-demo-window", `${preview.size || 48}px`);
             if (state.platform === "Linux" && preview.backend) {
-              $("#orb-fps-status").textContent = preview.backend === "gnome-native" ? "GNOME Native · кадровый цикл панели" : "AppIndicator · общий стеклянный рендерер · до 10 FPS";
+              if (preview.backend === "gnome-native") {
+                const fps = Number.isFinite(preview.fps) ? `${preview.fps.toFixed(1)} FPS` : "кадры GNOME";
+                const hz = Number.isFinite(preview.target_hz) ? ` / ${preview.target_hz.toFixed(0)} Гц` : "";
+                $("#orb-fps-status").textContent = `GNOME Native · ${fps}${hz}`;
+              } else {
+                $("#orb-fps-status").textContent = "AppIndicator · общий стеклянный рендерер · до 10 FPS";
+              }
             }
-            if (Number.isFinite(preview.fps) && Number.isFinite(preview.target_hz)) {
+            if (state.platform === "Windows" && Number.isFinite(preview.fps) && Number.isFinite(preview.target_hz)) {
               $("#orb-fps-status").textContent = `CPU · ${preview.fps.toFixed(1)} FPS / ${preview.target_hz} Гц · передача кадров Windows`;
             }
           }
@@ -674,6 +697,7 @@
         { func: "test_voice", params: [] },
         { func: "get_voice_test_status", params: [] },
         { func: "get_orb_preview", params: ["accent", "idle_color", "demo"] },
+        { func: "get_linux_diagnostics", params: [] },
         { func: "check_updates", params: [] },
         { func: "open_release", params: ["url"] },
         { func: "start_update", params: [] },

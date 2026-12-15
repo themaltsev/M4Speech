@@ -21,7 +21,7 @@ function normalize(s){
 }
 export default class M4SpeechExtension extends Extension{
     enable(){
-        this._enabled=true;this._failed=false;this._state=null;this._lastState=0;this._reading=false;this._motion=new OrbMotion();this._heartbeatAt=0;this._cancel=new Gio.Cancellable();
+        this._enabled=true;this._failed=false;this._state=null;this._lastState=0;this._reading=false;this._motion=new OrbMotion();this._heartbeatAt=0;this._fpsAt=now();this._fpsFrames=0;this._fps=0;this._cancel=new Gio.Cancellable();
         this._button=new PanelMenu.Button(0,'M4Speech',false);
         this._area=new St.DrawingArea({style_class:'m4speech-native-orb',width:34,height:Math.max(12,Main.panel.height-4),y_expand:true,y_align:Clutter.ActorAlign.CENTER});
         this._button.add_child(this._area);
@@ -31,7 +31,7 @@ export default class M4SpeechExtension extends Extension{
         this._button.menu.addAction('Выход',()=>this._command('quit'));
         this._area.connect('repaint',area=>{
             const cr=area.get_context();
-            try{if(this._state){const [w,h]=area.get_surface_size();if(w>0&&h>0){paintOrb(cr,w,h,this._state,this._motion.step(this._state,now()));this._painted=true;}}}
+            try{if(this._state){const [w,h]=area.get_surface_size();if(w>0&&h>0){paintOrb(cr,w,h,this._state,this._motion.step(this._state,now()));this._painted=true;const t=now();this._fpsFrames++;const dt=t-this._fpsAt;if(dt>=1){this._fps=this._fpsFrames/dt;this._fpsFrames=0;this._fpsAt=t;}}}}
             catch(e){this._painted=false;this._failed=true;console.error(e);}finally{cr.$dispose();}
         });
         Main.panel.addToStatusArea('m4speech-native-orb',this._button,0,'right');this._button.hide();
@@ -52,9 +52,16 @@ export default class M4SpeechExtension extends Extension{
                 const height=Math.max(12,Main.panel.height-4);
                 if(this._area.width!==width||this._area.height!==height)this._area.set_size(width,height);
                 if(!this._button.visible){this._painted=false;this._button.show();this._timeline.start();this._area.queue_repaint();}
-                if(this._painted&&now()-this._heartbeatAt>.5){file('extension-heartbeat').replace_contents(encoder.encode(String(now())),null,false,Gio.FileCreateFlags.PRIVATE,null);this._heartbeatAt=now();}
+                if(this._painted&&now()-this._heartbeatAt>.5)this._writeHeartbeat();
             }catch(error){if(!error.matches?.(Gio.IOErrorEnum,Gio.IOErrorEnum.NOT_FOUND)&&!error.matches?.(Gio.IOErrorEnum,Gio.IOErrorEnum.CANCELLED)&&!this._readErrorLogged){this._readErrorLogged=true;console.error('M4Speech native orb state:',error);}}
         });
+    }
+    _writeHeartbeat(){
+        const at=now();let refresh_hz=null;
+        try{const monitor=Main.layoutManager.primaryMonitor;const rate=global.display.get_monitor_refresh_rate(monitor.index);if(Number.isFinite(rate)&&rate>0)refresh_hz=rate;}catch(_error){}
+        const metadata=this.metadata||{};
+        const payload={at,fps:this._fps,refresh_hz,renderer:'gnome-native',extension_version:metadata['version-name']||String(metadata.version||'unknown')};
+        try{file('extension-heartbeat').replace_contents(encoder.encode(JSON.stringify(payload)),null,false,Gio.FileCreateFlags.PRIVATE,null);this._heartbeatAt=at;}catch(error){if(!this._heartbeatErrorLogged){this._heartbeatErrorLogged=true;console.error('M4Speech native orb heartbeat:',error);}}
     }
     _command(command){try{file('command').replace_contents(encoder.encode(command),null,false,Gio.FileCreateFlags.PRIVATE,null);}catch(e){console.error(e);}}
     _hide(){this._timeline.stop();this._button.hide();this._state=null;this._motion=new OrbMotion();this._painted=false;try{file('extension-heartbeat').delete(null);}catch(_error){}}

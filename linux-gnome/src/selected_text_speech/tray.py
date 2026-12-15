@@ -22,6 +22,7 @@ from .config import Config
 from .controller import stop_speech
 from .runtime import state_dir, worker_pid
 from . import orb_bridge
+from updates import CURRENT_VERSION
 
 ROOT = Path(__file__).resolve().parents[3]
 IDLE_ICON = ROOT / "resources/m4-speech.svg"
@@ -42,6 +43,10 @@ icon_mode = ""
 active_seconds = 0
 restart_requested = False
 native_ready = False
+tray_backend = "appindicator-glass"
+fallback_fps = 0.0
+fallback_frames = 0
+fallback_fps_at = time.monotonic()
 orb_config = {}
 orb_pid = None
 frozen_seconds = 0
@@ -177,7 +182,7 @@ def update() -> bool:
 
 
 def animate() -> bool:
-    global fallback_serial, fallback_error
+    global fallback_serial, fallback_error, fallback_frames, fallback_fps, fallback_fps_at
     if native_ready or fallback_renderer is None or icon_directory is None:
         return GLib.SOURCE_CONTINUE
     tag = (active_mode, active_seconds, tuple(sorted(orb_config.items())))
@@ -189,6 +194,14 @@ def animate() -> bool:
             frame[1].save(path, format="PNG")
             indicator.set_icon_full(str(path), "M4Speech")
             fallback_paths.append(path)
+            fallback_frames += 1
+            measured_at = time.monotonic()
+            elapsed = measured_at - fallback_fps_at
+            if elapsed >= 1:
+                fallback_fps = fallback_frames / elapsed
+                fallback_frames = 0
+                fallback_fps_at = measured_at
+                _write_tray_health()
             # Unique paths defeat icon caches; retain recent files for
             # asynchronous shell loading, with a fixed storage bound.
             if len(fallback_paths) > 24:
@@ -203,13 +216,15 @@ def animate() -> bool:
 
 
 def native_tick() -> bool:
-    global native_ready
+    global native_ready, tray_backend
     orb_bridge.publish(orb_bridge.snapshot(orb_config, active_mode, active_seconds, orb_pid))
     ready = orb_bridge.extension_ready()
     if ready != native_ready:
         native_ready = ready
+        tray_backend = "gnome-native" if ready else "appindicator-glass"
         indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.PASSIVE if ready else AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
         print("M4Speech orb backend: " + ("GNOME native" if ready else "shared glass AppIndicator"), flush=True)
+        _write_tray_health()
         if not ready:
             animate()
     action = orb_bridge.command()
@@ -217,6 +232,18 @@ def native_tick() -> bool:
     elif action == "stop": stop_speech()
     elif action == "quit": quit_tray()
     return GLib.SOURCE_CONTINUE
+
+
+def _write_tray_health() -> None:
+    try:
+        orb_bridge.atomic(state_dir() / "tray-health.json", json.dumps({
+            "pid": os.getpid(), "version": CURRENT_VERSION, "renderer": tray_backend,
+            "fps": (orb_bridge.extension_status() or {}).get("fps") if tray_backend == "gnome-native" else fallback_fps,
+            "refresh_hz": (orb_bridge.extension_status() or {}).get("refresh_hz") if tray_backend == "gnome-native" else None,
+            "at": time.monotonic(),
+        }, separators=(",", ":")))
+    except OSError:
+        pass
 
 
 def check_startup_updates() -> None:
@@ -261,6 +288,7 @@ def main() -> int:
     fallback_motion = FallbackMotion()
     fallback_renderer = LatestFrameRenderer(render_frame)
     print('M4Speech orb backend: shared glass AppIndicator (waiting for GNOME native)', flush=True)
+    _write_tray_health()
     Config.load()
     update()
     check_startup_updates()
