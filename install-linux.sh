@@ -80,7 +80,9 @@ while IFS= read -r candidate; do
   fi
 done <<< "$key_candidates"
 
+new_binding=0
 if [[ -z "$key_path" ]]; then
+  new_binding=1
   key_path="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/selected-text-speech/"
   new_key_list="$(python3 - "$key_list" "$key_path" <<'PY'
 import ast
@@ -104,7 +106,9 @@ fi
 key_schema="$custom_schema:$key_path"
 gsettings set "$key_schema" name "'M4Speech'"
 gsettings set "$key_schema" command "'$repo_dir/linux-gnome/bin/speak-selection'"
-gsettings set "$key_schema" binding "'<Super>Escape'"
+if (( new_binding )); then
+  gsettings set "$key_schema" binding "'<Super>Escape'"
+fi
 
 indicator_extension="ubuntu-appindicators@ubuntu.com"
 if [[ -d "/usr/share/gnome-shell/extensions/$indicator_extension" ]] && command -v gnome-extensions >/dev/null; then

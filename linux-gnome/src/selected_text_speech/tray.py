@@ -275,11 +275,14 @@ def main() -> int:
 
     def request_restart(*_args: object) -> None:
         global restart_requested
+        if restart_requested:
+            return
         restart_requested = True
-        # Give the settings window time to close before replacing its source files.
-        GLib.timeout_add(1200, Gtk.main_quit)
+        GLib.idle_add(Gtk.main_quit)
 
     signal.signal(signal.SIGUSR1, request_restart)
+    pid_path = state_dir() / "tray.pid"
+    orb_bridge.atomic(pid_path, str(os.getpid()))
     icon_temp = tempfile.TemporaryDirectory(prefix="m4speech-orb-", dir=state_dir())
     icon_directory = Path(icon_temp.name)
     Config.load()
@@ -288,11 +291,25 @@ def main() -> int:
     GLib.timeout_add(100, update)
     GLib.timeout_add(40, native_tick)
     GLib.timeout_add(125, animate)
+    from linux_update_restart import consume_reopen
+    def reopen_settings():
+        if consume_reopen(ROOT):
+            open_gui()
+            return GLib.SOURCE_REMOVE
+        if not (state_dir() / "reopen-after-update.json").exists():
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+    GLib.timeout_add(250, reopen_settings)
     Gtk.main()
     orb_bridge.cleanup()
     if icon_temp is not None:
         icon_temp.cleanup()
+    pid_path.unlink(missing_ok=True)
     if restart_requested:
+        from .controller import _stop_locked
+        from .runtime import launch_lock
+        with launch_lock():
+            _stop_locked()
         os.execv(sys.executable, [sys.executable, "-m", "selected_text_speech.tray", *sys.argv[1:]])
     return 0
 
