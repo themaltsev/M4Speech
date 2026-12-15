@@ -260,6 +260,7 @@ def _exclude_framework_windows_from_task_switcher() -> int:
 def defaults(system: str) -> dict[str, str]:
     return {"APP_THEME": "system", "TTS_ENGINE": "macos" if system == "Darwin" else "piper",
             "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#32B8C7",
+            "UI_ORB_ACTIVE_COLOR": "", "UI_ORB_TIMER_COLOR": "#FFFFFF", "UI_ORB_TIMER_SIZE": "14",
             "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5", "PLAYBACK_CUE_VOLUME": "1.0",
             "MPV_PLAYBACK_SPEED": "1.35", "PIPER_VOLUME": "1.0", "MPV_PLAYBACK_VOLUME": "100",
             "HOTKEY": "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape",
@@ -485,6 +486,16 @@ class SettingsApi:
                           HOTKEY_SUPPRESS=str(values.get("suppress") is True).lower())
         elif system == "Linux":
             result["CUE_VOLUME"] = str(round(playback_cue_volume * 100))
+            active = str(values.get("orb_active_color", accent))
+            timer = str(values.get("orb_timer_color", "#FFFFFF"))
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", active): active = accent
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", timer): timer = "#FFFFFF"
+            try:
+                timer_size = max(8, min(28, int(float(values.get("orb_timer_size", 14)))))
+            except (TypeError, ValueError, OverflowError):
+                timer_size = 14
+            result.update(UI_ORB_ACTIVE_COLOR=active.upper(), UI_ORB_TIMER_COLOR=timer.upper(),
+                          UI_ORB_TIMER_SIZE=str(timer_size))
         if engine == "piper":
             if system == "Windows" and getattr(sys, "frozen", False):
                 try:

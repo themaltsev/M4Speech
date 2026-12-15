@@ -28,9 +28,11 @@ IDLE_ICON = ROOT / "resources/m4-speech.svg"
 icon_temp: tempfile.TemporaryDirectory[str] | None = None
 icon_directory: Path | None = None
 orb_icons: dict[str, tuple[Path, ...]] = {}
-orb_icon_keys: dict[str, tuple[str, str, int | None]] = {}
+orb_icon_keys: dict[str, tuple[str, str, str, int, int | None]] = {}
 orb_accent = "#25C98A"
 orb_idle_color = "#32B8C7"
+orb_timer_color = "#FFFFFF"
+orb_timer_size = 14
 active_mode = ""
 active_frame = -1
 icon_mode = ""
@@ -112,7 +114,7 @@ def _set_orb(mode: str, frame: int, description: str) -> None:
     active_frame = frame
 
 
-def _read_ui_colors() -> tuple[str, str]:
+def _read_ui_colors() -> tuple[str, str, str, int]:
     root = str(ROOT)
     if root not in sys.path:
         sys.path.insert(0, root)
@@ -121,13 +123,20 @@ def _read_ui_colors() -> tuple[str, str]:
         values = current_values(config_path())
     except Exception:
         values = {}
-    accent = values.get("UI_ACCENT", "#25C98A")
+    accent = values.get("UI_ORB_ACTIVE_COLOR") or values.get("UI_ACCENT", "#25C98A")
     idle = values.get("UI_IDLE_COLOR", "#32B8C7")
+    timer = values.get("UI_ORB_TIMER_COLOR", "#FFFFFF")
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
         accent = "#25C98A"
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", idle):
         idle = "#32B8C7"
-    return accent.upper(), idle.upper()
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", timer):
+        timer = "#FFFFFF"
+    try:
+        size = max(8, min(28, int(float(values.get("UI_ORB_TIMER_SIZE", "14")))))
+    except (TypeError, ValueError, OverflowError):
+        size = 14
+    return accent.upper(), idle.upper(), timer.upper(), size
 
 
 def _refresh_orb_icons(mode: str, seconds: int) -> bool:
@@ -136,7 +145,7 @@ def _refresh_orb_icons(mode: str, seconds: int) -> bool:
     if icon_directory is None:
         return False
     timer = None if mode == "idle" else max(0, seconds)
-    key = (orb_accent, orb_idle_color, timer)
+    key = (orb_accent, orb_idle_color, orb_timer_color, orb_timer_size, timer)
     if orb_icon_keys.get(mode) == key:
         return False
     for old_path in orb_icons.get(mode, ()):
@@ -144,12 +153,13 @@ def _refresh_orb_icons(mode: str, seconds: int) -> bool:
     frames = range(16) if mode == "playing" else range(1)
     # AppIndicator/GNOME may cache icons by path, so changed SVG contents need
     # a new path as well (especially for the non-animated idle icon).
-    color_tag = f"{orb_accent[1:]}-{orb_idle_color[1:]}"
+    color_tag = f"{orb_accent[1:]}-{orb_idle_color[1:]}-{orb_timer_color[1:]}-{orb_timer_size}"
     paths = tuple(icon_directory / f"{mode}-{color_tag}-{timer if timer is not None else 'idle'}-{frame:02d}.svg"
                   for frame in frames)
     for frame, path in enumerate(paths):
         path.write_text(
-            render_orb_svg(frame, mode != "idle", orb_accent, orb_idle_color, timer),
+            render_orb_svg(frame, mode != "idle", orb_accent, orb_idle_color, timer,
+                           orb_timer_color, orb_timer_size),
             encoding="utf-8",
         )
     orb_icons[mode] = paths
@@ -160,11 +170,11 @@ def _refresh_orb_icons(mode: str, seconds: int) -> bool:
 
 
 def update() -> bool:
-    global active_mode, active_seconds, orb_accent, orb_idle_color
+    global active_mode, active_seconds, orb_accent, orb_idle_color, orb_timer_color, orb_timer_size
     pid = worker_pid()
     stop_item.set_sensitive(pid is not None)
     config = Config.load()
-    orb_accent, orb_idle_color = _read_ui_colors()
+    orb_accent, orb_idle_color, orb_timer_color, orb_timer_size = _read_ui_colors()
     engine = config.engine
     engine_label = {"piper": "Piper · локально", "edge": "Edge TTS · облако"}.get(engine, engine)
     engine_item.set_label(f"Движок: {engine_label}")

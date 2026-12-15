@@ -42,7 +42,8 @@ def _timer_label(seconds: int) -> tuple[str, int]:
 
 
 def render_orb_svg(frame: int, playing: bool, accent: str = "#25C98A",
-                   idle_color: str = "#32B8C7", timer_seconds: int | None = None) -> str:
+                   idle_color: str = "#32B8C7", timer_seconds: int | None = None,
+                   timer_color: str = "#FFFFFF", timer_size: int = 14) -> str:
     """Render a compact, Windows-style glass orb for the GNOME panel."""
     base_color = _color(accent, "#26d979") if playing else _color(idle_color, "#32b8c7")
     color = base_color if playing else _mix_with_white(base_color, 0.38)
@@ -51,9 +52,10 @@ def render_orb_svg(frame: int, playing: bool, accent: str = "#25C98A",
     sphere_radius = 22.0
     timer = ""
     if timer_seconds is not None:
-        label, size = _timer_label(timer_seconds)
-        foreground = contrast_text_color(color)
+        label, _ = _timer_label(timer_seconds)
+        foreground = _color(timer_color, "#FFFFFF")
         outline = "#FFFFFF" if foreground == "#000000" else "#000000"
+        size = max(6, round(max(8, min(28, timer_size)) * 48 / 44 * min(1, 2 / len(label))))
         timer = (
             f'<text x="24" y="24" text-anchor="middle" dominant-baseline="central" '
             f'font-family="Arial,sans-serif" font-size="{size}" font-weight="800" '

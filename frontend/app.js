@@ -363,8 +363,9 @@
       $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#32B8C7";
       $("#orb-timer-color").value = values.UI_ORB_TIMER_COLOR || "#FFFFFF";
       $("#orb-active-color").value = values.UI_ORB_ACTIVE_COLOR || getAccent();
-      $("#orb-active-card").hidden = state.platform !== "Windows";
-      $("#orb-timer-card").hidden = state.platform !== "Windows";
+      $("#orb-active-card").hidden = state.platform === "Darwin";
+      $("#orb-timer-card").hidden = state.platform === "Darwin";
+      $("#orb-timer-size-setting").hidden = state.platform === "Darwin";
       $("#orb-studio").hidden = false;
       $("#orb-windows-controls").hidden = state.platform !== "Windows";
       $("#orb-reset").hidden = state.platform !== "Windows";
