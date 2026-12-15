@@ -353,7 +353,7 @@
       $("#test-voice").disabled = !data.capabilities?.test_voice;
       $("#test-voice").title = data.capabilities?.test_voice ? "" : "Проверка голоса пока недоступна на этой системе";
       $("#platform-note").textContent = state.platform === "Linux" && data.capabilities?.self_update
-        ? "Ubuntu: пакет устанавливается после системного подтверждения; затем выйди из M4Speech через трей и открой его снова."
+        ? "Ubuntu: после системного подтверждения приложение автоматически обновит пользовательские файлы и перезапустится."
         : data.capabilities?.self_update
           ? "Windows: обновление безопасно заменит приложение после подтверждения."
           : "Для установки обновления откроется страница релиза.";
@@ -634,7 +634,7 @@
     const button = $("#check-updates"); if (button.disabled) return; button.disabled = true; $("#update-status").textContent = "Проверяю GitHub Releases…";
     try {
       const result = await callApi("check_updates"); state.update = result;
-      if (result.available) { $("#update-status").textContent = `Доступна версия ${result.latest}`; $("#dialog-title").textContent = `M4Speech ${result.latest}`; const size = result.size ? ` Файл около ${Math.max(1,Math.round(result.size/1048576))} МБ.` : ""; const linux = state.platform === "Linux"; $("#dialog-copy").textContent = result.can_install ? linux ? `Сейчас установлена версия ${result.current}.${size} Ubuntu запросит системное подтверждение. После установки выйди из M4Speech через меню трея и открой снова.` : `Сейчас установлена версия ${result.current}.${size} Приложение перезапустится после проверки файла.` : `Сейчас установлена версия ${result.current}.${size} Откроется страница выпуска.`; $("#confirm-update").textContent = result.can_install ? "Загрузить и установить" : "Открыть релиз"; $("#update-dialog").showModal(); }
+      if (result.available) { $("#update-status").textContent = `Доступна версия ${result.latest}`; $("#dialog-title").textContent = `M4Speech ${result.latest}`; const size = result.size ? ` Файл около ${Math.max(1,Math.round(result.size/1048576))} МБ.` : ""; const linux = state.platform === "Linux"; $("#dialog-copy").textContent = result.can_install ? linux ? `Сейчас установлена версия ${result.current}.${size} Ubuntu запросит системное подтверждение, после чего M4Speech автоматически перезапустится.` : `Сейчас установлена версия ${result.current}.${size} Приложение перезапустится после проверки файла.` : `Сейчас установлена версия ${result.current}.${size} Откроется страница выпуска.`; $("#confirm-update").textContent = result.can_install ? "Загрузить и установить" : "Открыть релиз"; $("#update-dialog").showModal(); }
       else { $("#update-status").textContent = `Установлена последняя версия (${result.current})`; showToast("Обновлений пока нет"); }
     } catch (error) { $("#update-status").textContent = "Проверка не удалась"; showToast(error?.message || "Не удалось проверить обновления", true); }
     finally { button.disabled = false; }
@@ -644,7 +644,7 @@
     if ($("#update-dialog").returnValue !== "confirm" || !state.update) return;
     if (!state.update.can_install) { await callApi("open_release", state.update.url); return; }
     $("#update-dialog").close(); $("#update-progress-wrap").hidden = false; $("#check-updates").disabled = true; $("#update-status").textContent = "Загрузка и проверка обновления…";
-    try { await callApi("start_update"); let done = false, finalMessage = ""; while (!done) { await new Promise(resolve => setTimeout(resolve, 500)); const progress = await callApi("update_status"); $("#update-progress").style.width = `${progress.percent || 0}%`; $("#update-progress-number").textContent = `${progress.percent || 0}%`; $("#update-progress-label").textContent = progress.message || "Загрузка обновления…"; done = Boolean(progress.done); finalMessage = progress.message || ""; if (progress.error) throw new Error(progress.error); } if (state.platform === "Linux") { $("#update-status").textContent = finalMessage; $("#check-updates").disabled = true; showToast("Обновление готово. Выйди из M4Speech через трей и открой снова."); } else { $("#update-status").textContent = "Перезапуск M4Speech…"; await callApi("close_for_update"); } }
+    try { await callApi("start_update"); let done = false; while (!done) { await new Promise(resolve => setTimeout(resolve, 500)); const progress = await callApi("update_status"); $("#update-progress").style.width = `${progress.percent || 0}%`; $("#update-progress-number").textContent = `${progress.percent || 0}%`; $("#update-progress-label").textContent = progress.message || "Загрузка обновления…"; done = Boolean(progress.done); if (progress.error) throw new Error(progress.error); } if (state.platform === "Linux") { $("#update-status").textContent = "Обновлено. Перезапускаю M4Speech…"; await callApi("restart_after_update"); } else { $("#update-status").textContent = "Перезапуск M4Speech…"; await callApi("close_for_update"); } }
     catch (error) { $("#update-status").textContent = "Обновление не установлено"; $("#check-updates").disabled = false; showToast(error?.message || "Не удалось установить обновление", true); }
   });
   document.addEventListener("click", event => { const button = event.target.closest("button"); if (!button || button.disabled || button.id === "sound-toggle" || button.classList.contains("m4-select")) return; if (button.id === "theme-toggle") uiSounds.play("theme"); else if (button.id === "accent-cycle") uiSounds.play("accent"); else if (!button.closest("#accent-options")) uiSounds.play(button.classList.contains("toggle") ? "toggle" : "tap"); }, true);
@@ -672,6 +672,7 @@
         { func: "start_update", params: [] },
         { func: "update_status", params: [] },
         { func: "close_for_update", params: [] },
+        { func: "restart_after_update", params: [] },
       ]);
     }
     if (typeof bridge?.get_state !== "function" && typeof bridge?.getState !== "function") return false;

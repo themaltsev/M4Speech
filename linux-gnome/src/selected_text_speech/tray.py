@@ -37,6 +37,7 @@ active_mode = ""
 active_frame = -1
 icon_mode = ""
 active_seconds = 0
+restart_requested = False
 indicator = AyatanaAppIndicator3.Indicator.new(
     "m4-speech", str(IDLE_ICON), AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS
 )
@@ -233,9 +234,17 @@ def check_startup_updates() -> None:
 
 
 def main() -> int:
-    global icon_temp, icon_directory, orb_icons
+    global icon_temp, icon_directory, orb_icons, restart_requested
     signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
     signal.signal(signal.SIGINT, lambda *_: Gtk.main_quit())
+
+    def request_restart(*_args: object) -> None:
+        global restart_requested
+        restart_requested = True
+        # Give the settings window time to close before replacing its source files.
+        GLib.timeout_add(1200, Gtk.main_quit)
+
+    signal.signal(signal.SIGUSR1, request_restart)
     icon_temp = tempfile.TemporaryDirectory(prefix="m4speech-orb-", dir=state_dir())
     icon_directory = Path(icon_temp.name)
     Config.load()
@@ -246,6 +255,8 @@ def main() -> int:
     Gtk.main()
     if icon_temp is not None:
         icon_temp.cleanup()
+    if restart_requested:
+        os.execv(sys.executable, [sys.executable, "-m", "selected_text_speech.tray", *sys.argv[1:]])
     return 0
 
 

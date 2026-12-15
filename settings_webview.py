@@ -11,6 +11,7 @@ import logging
 import os
 import platform
 import re
+import signal
 import shutil
 import socket
 import subprocess
@@ -638,7 +639,7 @@ class SettingsApi:
                         )
                 self.update_state.update(
                     percent=100,
-                    message="Обновление установлено. Заверши M4Speech через меню трея и открой его снова.",
+                    message="Обновление установлено. Перезапускаю M4Speech…",
                 )
             else:
                 path = download_windows_update(release, self._progress)
@@ -663,6 +664,17 @@ class SettingsApi:
         if self._window and self.system != "Linux":
             self.allow_window_close = True
             threading.Timer(.2, self._window.destroy).start()
+        return True
+
+    def restart_after_update(self) -> bool:
+        if self.system != "Linux":
+            return False
+        try:
+            os.kill(os.getppid(), signal.SIGUSR1)
+        except (ProcessLookupError, PermissionError) as error:
+            raise RuntimeError("Не удалось перезапустить M4Speech автоматически.") from error
+        if self._window:
+            threading.Timer(.3, self._window.destroy).start()
         return True
 
 
