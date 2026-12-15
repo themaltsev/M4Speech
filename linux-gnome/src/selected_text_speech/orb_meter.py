@@ -8,7 +8,6 @@ import struct
 import subprocess
 import threading
 import time
-from .runtime import state_dir
 
 def rms_level(data):
     count = len(data) // 2
@@ -30,6 +29,8 @@ def _stream(player_pid):
     return None
 
 def start_meter(player,worker_pid):
+    from .runtime import state_dir
+
     def run():
         recorder=None
         temp=state_dir()/f".orb-level-{worker_pid}-{player.pid}.tmp"

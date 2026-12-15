@@ -92,6 +92,6 @@ with tempfile.TemporaryDirectory() as root:
         api._download_update()
     assert run.call_args.args[0][1:5] == ["/usr/bin/tool", "install", "-y", "--reinstall"]
     assert api.update_state["done"] is True
-    assert "через меню трея" in api.update_state["message"]
+    assert "перезапускаю M4Speech" in api.update_state["message"]
     assert not package_dir.exists()
 print("Ubuntu updater: exact .deb asset selection, checksum and URL validation: OK")
