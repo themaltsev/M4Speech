@@ -275,11 +275,19 @@
   const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"},{"id":"orb-timer-size","key":"UI_ORB_TIMER_SIZE","default":14,"unit":"px"},{"id":"orb-transition-ms","key":"UI_ORB_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-transition-ms","key":"UI_ORB_TIMER_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-animation-strength","key":"UI_ORB_TIMER_ANIMATION_STRENGTH","default":65,"unit":"%"},{"id":"orb-timer-tick-ms","key":"UI_ORB_TIMER_TICK_MS","default":350,"unit":"ms"}];
   let orbDemo = false;
   let orbTimerDemo = false;
+  let paletteTimer = 12;
+  window.setInterval(() => {
+    if ($("#orb-studio").hidden || document.hidden) return;
+    paletteTimer = paletteTimer >= 59 ? 0 : paletteTimer + 1;
+    $("#orb-palette-timer").textContent = String(paletteTimer).padStart(2, "0");
+  }, 1000);
   function syncOrbPalette() {
     for (const [id, hexId] of [["idle-orb-color","orb-idle-hex"],["orb-active-color","orb-active-hex"],["orb-timer-color","orb-timer-hex"]]) {
       const input = $(`#${id}`);
       input.closest(".orb-color-card").style.setProperty("--orb-swatch", input.value);
       $(`#${hexId}`).textContent = input.value.toUpperCase();
+      if (id === "orb-timer-color") $("#orb-timer-card").style.setProperty("--timer-swatch", input.value);
+      if (id === "idle-orb-color") $("#orb-timer-card").style.setProperty("--orb-swatch", input.value);
     }
   }
   function syncOrbStudio() {
