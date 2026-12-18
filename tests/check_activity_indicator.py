@@ -241,3 +241,21 @@ assert 'context_menu_callback and os.environ.get' in _overlay_source
 assert 'self._mouse_hook_thread.start()' in _overlay_source
 assert 'self.icon = pystray.Icon' in _Path("windows/app.py").read_text(encoding="utf-8")
 print("Cursor safety: global mouse hook opt-in only; standard tray menu retained: OK")
+
+# A pure, monotonic demo timeline must animate every second without waiting
+# on IPC scheduling, and changing a duration must not reset the count.
+from windows.orb_preview_timer import preview_tick
+assert preview_tick(0, 350).seconds == 0
+assert preview_tick(999, 350).previous is None
+assert preview_tick(1000, 350).seconds == 1
+assert preview_tick(1000, 350).previous == 0
+assert preview_tick(1000, 350).progress == 0
+assert abs(preview_tick(1175, 350).progress - .5) < 1e-9
+assert preview_tick(1350, 350).progress == 1
+assert preview_tick(2000, 350).previous == 1
+assert preview_tick(2060, 200).seconds == 2
+assert preview_tick(2060, 200).progress == .3
+assert preview_tick(2500, 0).progress == 1
+assert preview_tick(float("nan"), 350).seconds == 0
+assert preview_tick(None, 350).seconds == 0
+print("Timer demo: second boundaries and live tick duration updates: OK")

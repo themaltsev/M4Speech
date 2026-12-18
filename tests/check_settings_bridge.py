@@ -154,3 +154,13 @@ assert 'orb_active_color: $("#orb-active-color").value' in frontend
 assert 'callApi("get_orb_preview", $("#orb-active-color").value' in frontend
 
 assert 'id="orb-transition-ms"' in settings_html and "UI_ORB_TRANSITION_MS" in frontend
+
+# Demo timer uses one caller-owned monotonic clock and a backend-rendered digit
+# transition. The same elapsed value is forwarded to Windows and Linux.
+assert 'id="orb-demo-clock"' in settings_html
+assert 'orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;' in frontend
+assert 'requestedMode, elapsedMs' in frontend
+assert '"demo_seconds": tick.seconds' in python_api
+assert '"timer_elapsed_ms": timer_elapsed_ms' in python_api
+
+assert 'if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo)) continue;' in frontend

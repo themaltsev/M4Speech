@@ -239,3 +239,7 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 #orb-studio .orb-studio-controls .setting-row:not(.vertical) .setting-copy{flex-basis:auto}
 #orb-studio #orb-timer-size-setting{grid-column:auto}
 @media(max-width:760px){#orb-studio .orb-studio-controls{grid-template-columns:1fr}#orb-studio .orb-studio-controls .setting-row select{max-width:50%}}
+
+/* Live simulation clock for the timer preview (same seconds as rendered orb). */
+#orb-demo-clock{font-variant-numeric:tabular-nums;font-size:12px;font-weight:720;color:var(--accent-bright);padding:5px 9px;border:1px solid var(--accent-border);border-radius:9px;background:var(--accent-soft)}
+#orb-demo-clock[hidden]{display:none}

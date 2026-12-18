@@ -331,6 +331,7 @@ class Runtime:
             playing = bool(self.speech.active_pid() and self.speech.PLAYING.exists())
             finishing = not playing and time.monotonic() < self.activity_finished_until
             from windows.orb_transition import Transition
+            from windows.orb_preview_timer import preview_tick
             import math
             motion_active = playing or finishing
             live_mix = getattr(self, "orb_visual_mix", float(playing))
@@ -350,7 +351,7 @@ class Runtime:
             demo_mix = self.orb_preview_transition.update(
                 float(request.get("demo") is True and not playing), demo_now, orb_settings.transition_ms)
             demo_timer = self.orb_preview_timer_transition.update(
-                float(request.get("demo") == "timer" and not playing), demo_now, orb_settings.timer_transition_ms)
+                float(request.get("demo") == "timer"), demo_now, orb_settings.timer_transition_ms)
             if demo_mix > 0 or request.get("demo") is True:
                 if self.orb_demo_at is not None:
                     self.orb_demo_time += min(.25, max(0, demo_now - self.orb_demo_at)) * orb_settings.speech_speed / 100
@@ -368,15 +369,24 @@ class Runtime:
                 self.orb_demo_at = None
                 self.orb_demo_time = 0.0
             timer_opacity = max(timer_opacity, demo_timer) * (1 - demo_mix)
-            if demo_timer > 0:
-                if not hasattr(self, "orb_preview_tick_started"):
-                    self.orb_preview_tick_started = demo_now
-                demo_elapsed = int(demo_now - self.orb_preview_tick_started)
-                timer_label = 12 + demo_elapsed
-                timer_previous = timer_label - 1 if demo_elapsed else None
-                timer_tick_progress = min(1., (demo_now - self.orb_preview_tick_started - demo_elapsed) * 1000 / max(1, orb_settings.timer_tick_ms)) if orb_settings.timer_tick_ms else 1.
+            if request.get("demo") == "timer":
+                # Always render the actual elapsed seconds and the selected
+                # per-tick animation, including while the timer fades in.
+                elapsed_ms = request.get("timer_elapsed_ms")
+                if elapsed_ms is None:
+                    if not hasattr(self, "orb_preview_tick_started"):
+                        self.orb_preview_tick_started = demo_now
+                    elapsed_ms = (demo_now - self.orb_preview_tick_started) * 1000
+                tick = preview_tick(elapsed_ms, orb_settings.timer_tick_ms)
+                self.orb_preview_last_tick = tick
             else:
                 self.orb_preview_tick_started = demo_now
+                tick = getattr(self, "orb_preview_last_tick", None) if demo_timer > 0 else None
+                if demo_timer <= 0:
+                    self.orb_preview_last_tick = None
+            if tick is not None and demo_timer > 0:
+                timer_label, timer_previous, timer_tick_progress = (
+                    tick.seconds, tick.previous, tick.progress)
             accent = str(request.get("accent") or active_color(settings))
             idle_color = str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7"))
             cached = self.orb_last_frame
@@ -400,6 +410,7 @@ class Runtime:
             encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
             return {"data_url": f"data:image/png;base64,{encoded}",
                     "size": orb_settings.window_size, "offset": orb_settings.offset,
+                    "demo_seconds": tick.seconds if request.get("demo") == "timer" and tick else None,
                     "fps": round(self.orb_actual_fps, 1), "target_hz": self.orb_refresh_hz}
         if action == "apply_settings":
             values = request.get("values")

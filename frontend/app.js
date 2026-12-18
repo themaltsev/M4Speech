@@ -275,6 +275,7 @@
   const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"},{"id":"orb-timer-size","key":"UI_ORB_TIMER_SIZE","default":14,"unit":"px"},{"id":"orb-transition-ms","key":"UI_ORB_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-transition-ms","key":"UI_ORB_TIMER_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-animation-strength","key":"UI_ORB_TIMER_ANIMATION_STRENGTH","default":65,"unit":"%"},{"id":"orb-timer-tick-ms","key":"UI_ORB_TIMER_TICK_MS","default":350,"unit":"ms"}];
   let orbDemo = false;
   let orbTimerDemo = false;
+  let orbTimerDemoStartedAt = 0;
   let paletteTimer = 12;
   window.setInterval(() => {
     if ($("#orb-studio").hidden || document.hidden) return;
@@ -317,14 +318,21 @@
   $("#orb-demo-toggle").addEventListener("click", () => {
     orbDemo = !orbDemo;
     orbTimerDemo = false;
+    orbTimerDemoStartedAt = 0;
     $("#orb-timer-demo").setAttribute("aria-pressed", "false");
+    $("#orb-timer-demo").textContent = "Таймер";
+    $("#orb-demo-clock").hidden = true;
     $("#orb-demo-toggle").setAttribute("aria-pressed", String(orbDemo));
     $("#orb-demo-toggle").textContent = orbDemo ? "Остановить демонстрацию" : "Проверить пульсацию";
   });
   $("#orb-timer-demo").addEventListener("click", () => {
     orbTimerDemo = !orbTimerDemo;
+    orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;
     orbDemo = false;
     $("#orb-timer-demo").setAttribute("aria-pressed", String(orbTimerDemo));
+    $("#orb-timer-demo").textContent = orbTimerDemo ? "Остановить таймер" : "Таймер";
+    $("#orb-demo-clock").hidden = !orbTimerDemo;
+    $("#orb-demo-clock").textContent = "00 с";
     $("#orb-demo-toggle").setAttribute("aria-pressed", "false");
     $("#orb-demo-toggle").textContent = "Проверить пульсацию";
   });
@@ -443,7 +451,13 @@
     while (state.orbPreviewPolling) {
       if (document.visibilityState === "visible") {
         try {
-          const preview = await callApi("get_orb_preview", $("#orb-active-color").value, $("#idle-orb-color").value || "#32B8C7", orbTimerDemo ? "timer" : orbDemo);
+          const requestedMode = orbTimerDemo ? "timer" : orbDemo;
+          // The demo clock belongs to the WebView, not to each IPC render
+          // request: every number changes at the true one-second boundary.
+          const elapsedMs = orbTimerDemo ? Math.max(0, performance.now() - orbTimerDemoStartedAt) : null;
+          const preview = await callApi("get_orb_preview", $("#orb-active-color").value,
+            $("#idle-orb-color").value || "#32B8C7", requestedMode, elapsedMs);
+          if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo)) continue;
           if (preview?.data_url) {
             // Decode off-DOM first. Replacing the live image on every poll can
             // briefly clear it in WebView2 (the renderer produces a fresh PNG
@@ -451,8 +465,14 @@
             const decoded = new Image();
             decoded.src = preview.data_url;
             await decoded.decode();
+            // Another mode can be selected while the PNG is decoding.
+            // Never overwrite the new mode with an obsolete rendered frame.
+            if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo)) continue;
             $("#orb-studio-image").src = preview.data_url;
             $("#orb-studio-image").style.setProperty("--orb-demo-window", `${preview.size || 48}px`);
+            if (orbTimerDemo && Number.isInteger(preview.demo_seconds)) {
+              $("#orb-demo-clock").textContent = `${String(preview.demo_seconds).padStart(2,"0")} с`;
+            }
             if (state.platform === "Linux" && preview.backend) {
               if (preview.backend === "gnome-native") {
                 const fps = Number.isFinite(preview.fps) ? `${preview.fps.toFixed(1)} FPS` : "кадры GNOME";
@@ -468,7 +488,7 @@
           }
         } catch {}
       }
-      await new Promise(resolve => setTimeout(resolve, 120));
+      await new Promise(resolve => setTimeout(resolve, orbTimerDemo ? 90 : 120));
     }
   }
   function formatHotkey(raw) { return String(raw || "alt+esc").split("+").map(part => ({alt:"Alt",ctrl:"Ctrl",shift:"Shift",super:"Win",cmd:"⌘",escape:"Esc",esc:"Esc"}[part.toLowerCase()] || part.toUpperCase())).join(" + "); }
@@ -712,7 +732,7 @@
         { func: "apply_settings", params: ["values"] },
         { func: "test_voice", params: [] },
         { func: "get_voice_test_status", params: [] },
-        { func: "get_orb_preview", params: ["accent", "idle_color", "demo"] },
+        { func: "get_orb_preview", params: ["accent", "idle_color", "demo", "timer_elapsed_ms"] },
         { func: "get_linux_diagnostics", params: [] },
         { func: "check_updates", params: [] },
         { func: "open_release", params: ["url"] },

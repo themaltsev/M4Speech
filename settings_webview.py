@@ -467,7 +467,8 @@ class SettingsApi:
         return {"playing": playing, "level": read_level(AUDIO_LEVEL) if playing else 0.0}
 
     def get_orb_preview(self, accent: str = "#25C98A",
-                        idle_color: str = "#32B8C7", demo: bool | str = False) -> dict[str, Any]:
+                        idle_color: str = "#32B8C7", demo: bool | str = False,
+                        timer_elapsed_ms: float | None = None) -> dict[str, Any]:
         """Ask the resident tray process for a preview of its current orb frame."""
         if self.system == "Linux":
             from settings_gui import config_path, current_values
@@ -480,6 +481,7 @@ class SettingsApi:
                 self._linux_orb_preview_at = now
             t = now - self._linux_orb_preview_at
             from windows.orb_transition import Transition
+            from windows.orb_preview_timer import preview_tick
             if not hasattr(self, "_linux_orb_mix"):
                 self._linux_orb_mix, self._linux_orb_timer = Transition(), Transition()
                 self._linux_orb_phase = 0.
@@ -490,9 +492,25 @@ class SettingsApi:
             self._linux_orb_frame_at = now
             self._linux_orb_phase += dt * (cfg.idle_speed + (cfg.speech_speed-cfg.idle_speed)*mix)/100
             pulse = .1 + .9 * (.5 + .5 * math.sin(t * 3.2)) ** 2
-            image = indicator_icon(12, playing=demo is True, amplitude=pulse*mix, scale_level=pulse,
+            if demo == "timer":
+                if timer_elapsed_ms is None:
+                    if not hasattr(self, "_linux_preview_tick_started"):
+                        self._linux_preview_tick_started = now
+                    timer_elapsed_ms = (now - self._linux_preview_tick_started) * 1000
+                tick = preview_tick(timer_elapsed_ms, cfg.timer_tick_ms)
+                self._linux_preview_last_tick = tick
+            else:
+                self._linux_preview_tick_started = now
+                tick = getattr(self, "_linux_preview_last_tick", None) if opacity > 0 else None
+                if opacity <= 0:
+                    self._linux_preview_last_tick = None
+            digits = tick.seconds if tick else 0
+            image = indicator_icon(digits, playing=demo is True, amplitude=pulse*mix, scale_level=pulse,
                                    animation_time=self._linux_orb_phase, active_mix=mix, timer_opacity=opacity,
-                                   accent=accent, idle_color=idle_color, show_timer=demo == "timer", orb_settings=cfg)
+                                   accent=accent, idle_color=idle_color, show_timer=opacity > 0,
+                                   timer_previous=tick.previous if tick else None,
+                                   timer_tick_progress=tick.progress if tick else 1.,
+                                   orb_settings=cfg)
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
             native_state = None
@@ -506,13 +524,15 @@ class SettingsApi:
                 pass
             return {"data_url": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"),
                     "size": cfg.window_size,
+                    "demo_seconds": tick.seconds if demo == "timer" and tick else None,
                     "backend": "gnome-native" if native_state else "appindicator-glass",
                     "fps": native_state.get("fps") if native_state else None,
                     "target_hz": native_state.get("refresh_hz") if native_state else None}
         if self.system != "Windows":
             return {"data_url": ""}
         return self._parent({"action": "get_orb_preview", "accent": accent,
-                             "idle_color": idle_color, "demo": demo if demo == "timer" else bool(demo)})
+                             "idle_color": idle_color, "demo": demo if demo == "timer" else bool(demo),
+                             "timer_elapsed_ms": timer_elapsed_ms})
 
     def get_logs(self) -> dict[str, Any]:
         """Fetch bounded runtime and speech logs for the diagnostics panel."""
