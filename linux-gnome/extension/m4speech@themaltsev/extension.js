@@ -14,6 +14,7 @@ const bounded=(v,d,min,max)=>Number.isFinite(Number(v))?Math.max(min,Math.min(ma
 function normalize(s){
     const color=(key,fallback)=>/^#[0-9a-f]{6}$/i.test(s[key]||'')?s[key]:fallback;
     return {mode:['idle','preparing','playing'].includes(s.mode)?s.mode:'idle',elapsed:bounded(s.elapsed,0,0,86400),level:bounded(s.level,0,0,1),
+        system_audio:s.system_audio===true,
         idle_size:bounded(s.idle_size,25,16,40),peak_scale:bounded(s.peak_scale,150,100,200),intensity:bounded(s.intensity,100,0,200),
         idle_speed:bounded(s.idle_speed,100,0,250),speech_speed:bounded(s.speech_speed,100,0,250),timer_size:bounded(s.timer_size,14,8,28),
         transition_ms:bounded(s.transition_ms,350,0,1500),timer_transition_ms:bounded(s.timer_transition_ms,350,0,1500),

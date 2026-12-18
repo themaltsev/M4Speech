@@ -49,6 +49,7 @@ fallback_frames = 0
 fallback_fps_at = time.monotonic()
 orb_config = {}
 orb_pid = None
+system_audio_stop = threading.Event()
 frozen_seconds = 0
 last_config_at = 0.0
 indicator = AyatanaAppIndicator3.Indicator.new(
@@ -211,7 +212,7 @@ def animate() -> bool:
                 print(f"M4Speech fallback frame: {error}", file=sys.stderr, flush=True)
                 fallback_error = True
     fallback_renderer.submit(tag, (fallback_motion, dict(orb_config), active_mode,
-                                    active_seconds, orb_bridge.level_for(orb_pid), time.monotonic()), {})
+                                    active_seconds, orb_bridge.orb_level(orb_config, orb_pid), time.monotonic()), {})
     return GLib.SOURCE_CONTINUE
 
 
@@ -291,6 +292,9 @@ def main() -> int:
     _write_tray_health()
     Config.load()
     update()
+    from .system_audio_meter import start_system_audio_meter
+    from windows.orb_settings import system_audio_enabled
+    system_meter_thread = start_system_audio_meter(lambda: system_audio_enabled(orb_config), system_audio_stop)
     check_startup_updates()
     GLib.timeout_add(100, update)
     GLib.timeout_add(40, native_tick)
@@ -306,6 +310,8 @@ def main() -> int:
         return GLib.SOURCE_CONTINUE
     GLib.timeout_add(250, reopen_settings)
     Gtk.main()
+    system_audio_stop.set()
+    system_meter_thread.join(timeout=1.0)
     orb_bridge.cleanup()
     if fallback_renderer is not None:
         fallback_renderer.close()

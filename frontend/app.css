@@ -243,3 +243,10 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 /* Live simulation clock for the timer preview (same seconds as rendered orb). */
 #orb-demo-clock{font-variant-numeric:tabular-nums;font-size:12px;font-weight:720;color:var(--accent-bright);padding:5px 9px;border:1px solid var(--accent-border);border-radius:9px;background:var(--accent-soft)}
 #orb-demo-clock[hidden]{display:none}
+
+/* One full-width audio-source switch above the paired motion sliders. */
+#orb-studio .orb-studio-controls .orb-audio-source{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 16px;margin:6px 0 9px;border:1px solid var(--border);border-radius:12px;background:var(--control)}
+#orb-studio .orb-audio-source .setting-copy{min-width:0;flex:1}
+#orb-studio .orb-audio-source small{max-width:660px}
+#orb-studio .orb-audio-source .toggle{flex-shrink:0}
+#orb-studio .orb-audio-source[hidden]{display:none}

@@ -40,10 +40,28 @@ def level_for(pid):
         pass
     return 0.0
 
+def system_level():
+    try:
+        from .runtime import state_dir
+        sample = json.loads((state_dir() / "system-audio-level.json").read_text())
+        if 0 <= time.monotonic() - float(sample["at"]) < .3:
+            return max(0., min(1., float(sample["level"])))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return 0.0
+
+
+def orb_level(config, pid):
+    from windows.orb_settings import system_audio_enabled
+    return system_level() if system_audio_enabled(config) else level_for(pid)
+
+
 def snapshot(config, mode, elapsed, pid):
     settings = OrbSettings.from_config(config)
+    from windows.orb_settings import system_audio_enabled
     return {**asdict(settings), "protocol": 1, "at": time.monotonic(),
-            "mode": mode, "elapsed": elapsed, "level": level_for(pid),
+            "mode": mode, "elapsed": elapsed, "level": orb_level(config, pid),
+            "system_audio": system_audio_enabled(config),
             "idle_color": config.get("UI_IDLE_COLOR", "#32B8C7"), "active_color": active_color(config)}
 
 def publish(state):

@@ -259,3 +259,42 @@ assert preview_tick(2500, 0).progress == 1
 assert preview_tick(float("nan"), 350).seconds == 0
 assert preview_tick(None, 350).seconds == 0
 print("Timer demo: second boundaries and live tick duration updates: OK")
+
+from windows.orb_settings import system_audio_enabled
+assert not system_audio_enabled({})
+assert not system_audio_enabled({"UI_ORB_SYSTEM_AUDIO": "false"})
+assert system_audio_enabled({"UI_ORB_SYSTEM_AUDIO": "true"})
+assert normalize_orb_values({"orb_system_audio": True})["UI_ORB_SYSTEM_AUDIO"] == "true"
+assert normalize_orb_values({"orb_system_audio": False})["UI_ORB_SYSTEM_AUDIO"] == "false"
+assert "system_audio_enabled is not None and system_audio_enabled()" in Path("windows/audio_level.py").read_text()
+
+# Even with NO speech worker, opting into system audio must pass the reactive
+# boolean to the renderer; preparation/timer state remains unchanged.
+with TemporaryDirectory() as d:
+    audio = Path(d) / "audio-level"
+    mock_playing = Path(d) / "playing"
+    sample = ns["Runtime"]()
+    sample.activity_ready = Mock(is_set=lambda: True)
+    sample.speech = SimpleNamespace(active_pid=lambda: None, PLAYING=mock_playing, STARTED=Path(d) / "started", AUDIO_LEVEL=audio)
+    sample.selection_pending = False
+    sample.selection_started_at = 0
+    sample.hotkey_pressed_at = 0
+    sample.cancel_flash_until = 0
+    sample.frozen_elapsed = None
+    sample.activity_was_playing = False
+    sample.activity_finished_until = 0
+    sample.activity_finished_elapsed = 0
+    sample.activity_key = None
+    sample.config = {"UI_ORB_SYSTEM_AUDIO":"true", "UI_IDLE_COLOR":"#32B8C7"}
+    sample.icon = SimpleNamespace()
+    sample.activity_overlay = SimpleNamespace(set_indicator=Mock(), ensure_visible=Mock(), configure_orb=Mock())
+    with patch("windows.audio_level.read_level", return_value=.72), patch("windows.tray.indicator_icon", return_value=object()) as icon:
+        sample._update_activity()
+        assert icon.call_args.args[1] is True, "Music without a speech worker should animate the orb"
+        assert sample.activity_key[2] is False, "Music must not spoof speech playback"
+        assert sample.orb_timer_label == 0, "Music must not start the speech timer"
+        sample.config["UI_ORB_SYSTEM_AUDIO"] = "false"
+        sample.orb_state_sample = None
+        sample._update_activity()
+        assert icon.call_args.args[1] is False, "Disabling system mode must restore speech-only behavior"
+print("System-audio orb: idle music, speech-only toggle and timer isolation: OK")

@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import threading
 import time
+from collections.abc import Callable
 
 
 def write_pcm_level(path: Path, pcm: bytes, volume: float = 1.0) -> float:
@@ -65,14 +66,21 @@ def clear_level(path: Path) -> None:
 
 
 def monitor_system_output(path: Path, playing_path: Path, stop: threading.Event,
-                          on_error=None) -> None:
+                          on_error=None, system_audio_enabled: Callable[[], bool] | None = None) -> None:
     """Publish RMS from the default Windows render endpoint via WASAPI loopback.
 
     This deliberately measures the audio Windows is actually sending to its
     output device, rather than a source WAV or decoded TTS buffer.
     """
+    # Reading the output device is explicitly opt-in outside speech playback.
+    # No audio data is stored; only a bounded scalar RMS level is published.
+    def should_capture():
+        return playing_path.exists() or (
+            system_audio_enabled is not None and system_audio_enabled()
+        )
+
     while not stop.is_set():
-        if not playing_path.exists():
+        if not should_capture():
             clear_level(path)
             stop.wait(0.08)
             continue
@@ -98,7 +106,7 @@ def monitor_system_output(path: Path, playing_path: Path, stop: threading.Event,
             stage = "open WASAPI recorder"
             with loopback.recorder(samplerate=48000, channels=channels, blocksize=9600) as recorder:
                 stage = "read Windows output audio"
-                while not stop.is_set() and playing_path.exists():
+                while not stop.is_set() and should_capture():
                     samples = recorder.record(numframes=4800)
                     if samples is None or not samples.size:
                         write_level(path, 0.0)

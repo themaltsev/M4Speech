@@ -164,3 +164,8 @@ assert '"demo_seconds": tick.seconds' in python_api
 assert '"timer_elapsed_ms": timer_elapsed_ms' in python_api
 
 assert 'if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo)) continue;' in frontend
+
+# Audio-reactive orb is opt-in for system playback and independently saved.
+assert 'id="orb-system-audio"' in settings_html
+assert 'orb_system_audio: $("#orb-system-audio").getAttribute("aria-checked") === "true"' in frontend
+assert 'setToggle("#orb-system-audio", values.UI_ORB_SYSTEM_AUDIO === "true")' in frontend

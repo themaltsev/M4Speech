@@ -1004,7 +1004,9 @@ class Runtime:
             pid = self.speech.active_pid()
             playing = bool(pid and self.speech.PLAYING.exists())
             from windows.audio_level import read_level
-            raw = read_level(self.speech.AUDIO_LEVEL) if playing and hasattr(self.speech, "AUDIO_LEVEL") else 0.0
+            from windows.orb_settings import system_audio_enabled
+            system_audio = system_audio_enabled(self.config)
+            raw = read_level(self.speech.AUDIO_LEVEL) if (playing or system_audio) and hasattr(self.speech, "AUDIO_LEVEL") else 0.0
             if getattr(self, "orb_renderer", None) is not None:
                 self.orb_state_sample = (sampled_now, pid, playing, raw)
         else:
@@ -1030,7 +1032,8 @@ class Runtime:
             self.orb_timer_previous = None
             self.orb_timer_tick_at = 0.0
             self.orb_timer_tick_progress = 1.0
-        active_mix = self.orb_active_transition.update(float(playing and not cancelled), monotonic_now, orb_settings.transition_ms)
+        from windows.orb_settings import system_audio_enabled
+        system_audio = system_audio_enabled(self.config)
         raw_amplitude = raw
         amplitude_at = time.monotonic()
         current_amplitude = getattr(self, "activity_amplitude", 0.0)
@@ -1041,15 +1044,23 @@ class Runtime:
             1.0 - math.exp(-amplitude_delta / response_time)
         )
         self.activity_amplitude_at = amplitude_at
-        amplitude = self.activity_amplitude if playing and self.activity_amplitude > 0.025 else 0.0
+        # The speech state owns the timer. System playback only drives the orb:
+        # a short hold protects transitions from dropping between quiet beats.
+        if system_audio and raw_amplitude > 0.025:
+            self.last_system_audio_at = monotonic_now
+        system_reacting = bool(system_audio and
+                               monotonic_now - getattr(self, "last_system_audio_at", -10.) < 0.3)
+        audio_reacting = (playing or system_reacting) and not cancelled
+        active_mix = self.orb_active_transition.update(float(audio_reacting), monotonic_now, orb_settings.transition_ms)
+        amplitude = self.activity_amplitude if audio_reacting and self.activity_amplitude > 0.025 else 0.0
         filament_level = getattr(self, "activity_filament_level", 0.0)
         filament_response = 0.065 if amplitude > filament_level else 0.7
         filament_level += (amplitude - filament_level) * (1.0 - math.exp(-amplitude_delta / filament_response))
         self.activity_filament_level = filament_level
         scale_level = getattr(self, "activity_scale_level", 0.0)
-        scale_target = raw_amplitude if playing else 0.0
+        scale_target = raw_amplitude if audio_reacting else 0.0
         # Fast attack captures syllable peaks; soft release avoids jitter.
-        scale_response = 0.065 if scale_target > scale_level else (0.19 if playing else max(.065, orb_settings.transition_ms / 3000))
+        scale_response = 0.065 if scale_target > scale_level else (0.19 if audio_reacting else max(.065, orb_settings.transition_ms / 3000))
         scale_level += (scale_target - scale_level) * (1.0 - math.exp(-amplitude_delta / scale_response))
         self.activity_scale_level = scale_level
         last_meter_log_at = getattr(self, "last_orb_meter_log_at", 0.0)
@@ -1058,7 +1069,7 @@ class Runtime:
             getattr(self, "log", logging.getLogger("m4speech")).info(
                 "Activity orb meter: raw=%.3f filtered=%.3f", raw_amplitude, filament_level)
         drive = max(0.0, min(1.0, filament_level)) ** 0.8
-        motion_active = playing or finishing
+        motion_active = playing or finishing or system_reacting
         speed_factor = (orb_settings.idle_speed + (orb_settings.speech_speed - orb_settings.idle_speed) * active_mix) / 100
         animation_rate = (.24 + (.76 + drive * .65 * orb_settings.intensity / 100) * active_mix) * speed_factor
         self.activity_animation_time = getattr(self, "activity_animation_time", 0.0) + amplitude_delta * animation_rate
@@ -1164,7 +1175,7 @@ class Runtime:
         from windows.tray import indicator_icon
         try:
             self.activity_overlay.configure_orb(orb_settings.window_size, orb_settings.offset)
-            args = (self.orb_timer_label, (playing or finishing) and not cancelled, cancelled,
+            args = (self.orb_timer_label, motion_active and not cancelled, cancelled,
                     filament_level * active_mix,
                     self.activity_animation_time, scale_level)
             kwargs = dict(accent=accent_color, idle_color=idle_color,
@@ -1280,7 +1291,8 @@ class Runtime:
         threading.Thread(
             target=monitor_system_output,
             args=(self.speech.AUDIO_LEVEL, self.speech.PLAYING, self.output_monitor_stop,
-                  report_output_error),
+                  report_output_error,
+                  lambda: self.config.get("UI_ORB_SYSTEM_AUDIO", "false").lower() == "true"),
             name="m4speech-wasapi-output-meter", daemon=True,
         ).start()
         threading.Thread(target=self._serve_ipc, name="m4speech-ipc", daemon=True).start()

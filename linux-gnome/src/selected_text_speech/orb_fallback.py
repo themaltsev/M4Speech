@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from windows.orb_settings import OrbSettings, active_color
+from windows.orb_settings import OrbSettings, active_color, system_audio_enabled
 from windows.orb_transition import Transition
 from windows.tray import indicator_icon
 from PIL import Image
@@ -21,6 +21,7 @@ class FallbackMotion:
         self.phase = self.surface = self.level = 0.
         self.angles = [31., 123., 236., 308., 98.]
         self.label = 0
+        self.last_system_audio_at = -10.
 
     def frame(self, config, mode, elapsed, amplitude, now):
         cfg = OrbSettings.from_config(config)
@@ -28,11 +29,14 @@ class FallbackMotion:
         self.last = now
         playing = mode == "playing"
         preparing = mode == "preparing"
-        mix = self.active.update(float(playing), now, cfg.transition_ms)
+        if system_audio_enabled(config) and amplitude > .025:
+            self.last_system_audio_at = now
+        reactive = playing or (system_audio_enabled(config) and now - self.last_system_audio_at < .3)
+        mix = self.active.update(float(reactive), now, cfg.transition_ms)
         opacity = self.timer.update(float(preparing), now, cfg.timer_transition_ms)
         if preparing:
             self.label = elapsed
-        target = max(0., min(1., amplitude)) if playing else 0.
+        target = max(0., min(1., amplitude)) if reactive else 0.
         self.level += (target-self.level)*(1-math.exp(-dt/(.065 if target>self.level else .19)))
         speed = (cfg.idle_speed+(cfg.speech_speed-cfg.idle_speed)*mix)/100
         self.phase += dt*(.24+(.76+.65*self.level)*mix)*speed
@@ -45,7 +49,7 @@ class FallbackMotion:
         peak = min(idle*cfg.peak_scale/100, 21.)
         desired = idle+(peak-idle)*(self.level*mix)**.8
         render_cfg = replace(cfg, peak_scale=100, idle_size=24)
-        return indicator_icon(self.label, playing=playing, amplitude=self.level*mix,
+        return indicator_icon(self.label, playing=reactive, amplitude=self.level*mix,
                               animation_time=self.phase, surface_time=self.surface,
                               ribbon_angles=tuple(self.angles), accent=active_color(config),
                               idle_color=config.get("UI_IDLE_COLOR","#32B8C7"),

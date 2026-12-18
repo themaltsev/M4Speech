@@ -45,3 +45,16 @@ assert first.tobytes() != second.tobytes()
 assert first.getpixel((0,0))[3] == 0
 assert "render_orb_svg" not in Path("linux-gnome/src/selected_text_speech/tray.py").read_text(encoding="utf-8")
 print("Linux AppIndicator: shared glass renderer and animated idle: OK")
+
+# System audio is off by default and uses a separate stale-safe RMS source.
+from windows.orb_settings import system_audio_enabled
+from selected_text_speech.orb_bridge import orb_level, system_level
+assert not system_audio_enabled({})
+assert system_audio_enabled({"UI_ORB_SYSTEM_AUDIO": "true"})
+assert orb_level({"UI_ORB_SYSTEM_AUDIO":"true"}, None) == system_level()
+assert not Path("linux-gnome/src/selected_text_speech/system_audio_meter.py").read_text().count("--monitor-stream")
+assert "system_audio:s.system_audio===true" in (extension / "extension.js").read_text()
+assert "state.system_audio===true" in (extension / "orb.js").read_text()
+
+assert "lastSystemAudioAt" in (extension / "orb.js").read_text()
+assert "last_system_audio_at" in Path("linux-gnome/src/selected_text_speech/orb_fallback.py").read_text()

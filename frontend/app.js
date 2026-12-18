@@ -312,6 +312,7 @@
     $("#orb-timer-color").value = "#FFFFFF";
     $("#orb-timer-animation").value = "fade";
     $("#orb-timer-tick-animation").value = "slide";
+    setToggle("#orb-system-audio", false);
     $("#orb-active-color").value = getAccent();
     syncOrbStudio(); markDirty();
   });
@@ -336,6 +337,10 @@
     $("#orb-demo-toggle").setAttribute("aria-pressed", "false");
     $("#orb-demo-toggle").textContent = "Проверить пульсацию";
   });
+  $("#orb-system-audio").addEventListener("click", event => {
+    setToggle("#orb-system-audio", event.currentTarget.getAttribute("aria-checked") !== "true");
+    markDirty();
+  });
   $("#orb-timer-animation").addEventListener("change", event => { markDirty(event); });
   $("#orb-timer-tick-animation").addEventListener("change", event => { markDirty(event); });
   for (const id of ["orb-active-color", "orb-timer-color"]) {
@@ -350,6 +355,7 @@
       orb_timer_color: $("#orb-timer-color").value || "#FFFFFF",
       orb_timer_animation: $("#orb-timer-animation").value,
       orb_timer_tick_animation: $("#orb-timer-tick-animation").value,
+      orb_system_audio: $("#orb-system-audio").getAttribute("aria-checked") === "true",
       orb_active_color: $("#orb-active-color").value || getAccent(),
       ...Object.fromEntries(orbFields.map(field => [field.id.replaceAll("-", "_"), Number($(`#${field.id}`).value)])),
       engine: $("#engine").value, voice: $("#voice-select").value,
@@ -403,12 +409,14 @@
       $("#orb-timer-color").value = values.UI_ORB_TIMER_COLOR || "#FFFFFF";
       $("#orb-timer-animation").value = values.UI_ORB_TIMER_ANIMATION || "fade";
       $("#orb-timer-tick-animation").value = values.UI_ORB_TIMER_TICK_ANIMATION || "slide";
+      setToggle("#orb-system-audio", values.UI_ORB_SYSTEM_AUDIO === "true");
       $("#orb-active-color").value = values.UI_ORB_ACTIVE_COLOR || getAccent();
       $("#orb-active-card").hidden = state.platform === "Darwin";
       $("#orb-timer-card").hidden = state.platform === "Darwin";
       $("#orb-timer-size-setting").hidden = state.platform === "Darwin";
       $("#orb-studio").hidden = false;
       $("#orb-windows-controls").hidden = state.platform === "Darwin";
+      $("#orb-system-audio").closest(".setting-row").hidden = state.platform === "Darwin";
       $("#orb-offset").closest(".setting-row").hidden = state.platform === "Linux";
       $(".orb-demo-chevron").style.display = state.platform === "Linux" ? "none" : "";
       $("#orb-studio").classList.toggle("gnome-orb", state.platform === "Linux");

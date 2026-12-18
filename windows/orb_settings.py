@@ -19,10 +19,16 @@ ORB_FIELDS = {
 }
 ORB_DEFAULTS = {key: str(default) for key, default, _, _ in ORB_FIELDS.values()}
 ORB_DEFAULTS["UI_ORB_TIMER_COLOR"] = "#FFFFFF"
+ORB_DEFAULTS["UI_ORB_SYSTEM_AUDIO"] = "false"
 ORB_DEFAULTS["UI_ORB_TIMER_ANIMATION"] = "fade"
 ORB_DEFAULTS["UI_ORB_TIMER_TICK_ANIMATION"] = "slide"
 # Empty means inherit the existing interface accent on older installations.
 ORB_DEFAULTS["UI_ORB_ACTIVE_COLOR"] = ""
+
+
+def system_audio_enabled(config):
+    """Explicit opt-in; the default monitors only M4Speech playback."""
+    return str(config.get("UI_ORB_SYSTEM_AUDIO", "false")).strip().lower() == "true"
 
 
 def active_color(config):
@@ -47,6 +53,8 @@ def _bounded(value, default, low, high):
 def normalize_orb_values(values):
     result = {key: str(_bounded(values[field], default, low, high))
               for field, (key, default, low, high) in ORB_FIELDS.items() if field in values}
+    if "orb_system_audio" in values:
+        result["UI_ORB_SYSTEM_AUDIO"] = str(values["orb_system_audio"] is True).lower()
     if "orb_timer_animation" in values:
         mode = str(values["orb_timer_animation"])
         result["UI_ORB_TIMER_ANIMATION"] = mode if mode in {"fade", "zoom", "slide", "pulse", "none"} else "fade"
