@@ -230,3 +230,14 @@ tick_end = indicator_icon(13, show_timer=True, timer_previous=12, timer_tick_pro
 assert tick_start.tobytes() != tick_mid.tobytes() != tick_end.tobytes()
 assert tick_end.tobytes() == indicator_icon(13, show_timer=True, orb_settings=tick_cfg).tobytes()
 print("Orb transitions and per-second digit animations: OK")
+
+# Low-level mouse hooks must never be installed by default: a Python callback
+# runs for every mouse event and can block system-wide pointer input under GIL
+# contention with the Pillow renderer. The normal tray menu remains available.
+from pathlib import Path as _Path
+_overlay_source = _Path("windows/tray_overlay.py").read_text(encoding="utf-8")
+assert 'os.environ.get("M4SPEECH_ORB_MOUSE_HOOK") == "1"' in _overlay_source
+assert 'context_menu_callback and os.environ.get' in _overlay_source
+assert 'self._mouse_hook_thread.start()' in _overlay_source
+assert 'self.icon = pystray.Icon' in _Path("windows/app.py").read_text(encoding="utf-8")
+print("Cursor safety: global mouse hook opt-in only; standard tray menu retained: OK")

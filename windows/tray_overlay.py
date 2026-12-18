@@ -67,11 +67,19 @@ class TrayActivityOverlay:
         self.log.info("Activity orb overlay initialized hwnd=%s tk_hwnd=%s state=%s",
                       self._window_hwnd, self._tk_hwnd, self.window.state())
         self._install_foreground_hook()
-        if self.context_menu_callback:
+        # A WH_MOUSE_LL callback runs on *every mouse event across Windows*.
+        # The Python callback competes for the GIL with Pillow's animated orb
+        # renderer and may delay cursor events under CPU load. Do not install a
+        # system-wide mouse hook just to enable an optional right-click menu.
+        # All commands remain available from the regular M4Speech tray icon.
+        # Opt-in only for diagnostics/legacy behaviour; requires restart.
+        if self.context_menu_callback and os.environ.get("M4SPEECH_ORB_MOUSE_HOOK") == "1":
             self._mouse_hook_thread = threading.Thread(
                 target=self._mouse_hook_loop, name="m4speech-orb-mouse-hook", daemon=True)
             self._mouse_hook_thread.start()
-            self.log.info("Activity orb mouse-hook thread started")
+            self.log.warning("Orb global mouse hook ENABLED via M4SPEECH_ORB_MOUSE_HOOK=1")
+        else:
+            self.log.info("Orb global mouse hook disabled for system-wide cursor responsiveness")
 
     def _show_context_menu(self, event):
         if self.context_menu_callback:
