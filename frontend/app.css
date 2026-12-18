@@ -172,8 +172,7 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 .orb-studio-demo{min-width:0;display:grid;gap:12px}
 .orb-demo-taskbar{position:relative;overflow:hidden;height:140px;border:1px solid var(--border);border-radius:14px;background:var(--surface);isolation:isolate}
 .orb-demo-band{position:absolute;top:50%;height:48px;transform:translateY(-50%);left:0;right:0;background:var(--control);border-block:1px solid var(--border)}
-.orb-demo-chevron{position:absolute;right:24px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--text);opacity:.9}
-#orb-studio-image{position:absolute;top:50%;right:calc(32px + var(--orb-demo-offset,44px));width:var(--orb-demo-window,48px);height:var(--orb-demo-window,48px);transform:translate(50%,-50%);object-fit:contain;pointer-events:none}
+/* The Windows renderer positions the *window centre* offset px left of the\n   TrayNotifyWnd leading edge. The chevron sits INSIDE that tray area, not\n   on its boundary. Keep a separate 12px inset for the drawn chevron. */\n.orb-demo-chevron{position:absolute;right:24px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--text);opacity:.9}\n#orb-studio-image{position:absolute;top:50%;right:calc(20px + var(--orb-demo-offset,44px));width:var(--orb-demo-window,48px);height:var(--orb-demo-window,48px);transform:translate(50%,-50%);object-fit:contain;pointer-events:none}
 .orb-demo-info{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--secondary)}
 #orb-demo-toggle[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
 @media(max-width:900px){.orb-studio-grid{grid-template-columns:1fr}}
