@@ -369,7 +369,29 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
         timer_layer = Image.new("RGBA", result.size)
         ImageDraw.Draw(timer_layer).text((output_view // 2, output_view // 2), label,
                                         font=font, anchor="mm", fill=orb_settings.timer_color)
-        if opacity < 1:
+        # The timer animation is independent of the glass geometry and voice response.
+        strength = orb_settings.timer_animation_strength / 100
+        mode = orb_settings.timer_animation
+        if mode == "zoom":
+            scale = 1 - .5 * strength * (1 - opacity)
+            side = max(1, round(output_view * scale))
+            timer_layer = timer_layer.resize((side, side), Image.Resampling.BICUBIC)
+            centered = Image.new("RGBA", result.size)
+            centered.alpha_composite(timer_layer, ((output_view-side)//2, (output_view-side)//2))
+            timer_layer = centered
+        elif mode == "slide":
+            distance = round(output_view * .23 * strength * (1 - opacity))
+            shifted = Image.new("RGBA", result.size)
+            shifted.alpha_composite(timer_layer, (0, distance))
+            timer_layer = shifted
+        elif mode == "pulse":
+            scale = 1 + .23 * strength * (1 - opacity)
+            side = max(1, round(output_view * scale))
+            timer_layer = timer_layer.resize((side, side), Image.Resampling.BICUBIC)
+            centered = Image.new("RGBA", result.size)
+            centered.alpha_composite(timer_layer, ((output_view-side)//2, (output_view-side)//2))
+            timer_layer = centered
+        if mode != "none" and opacity < 1:
             timer_layer.putalpha(_opacity(timer_layer.getchannel("A"), opacity))
         result.alpha_composite(timer_layer)
     return result

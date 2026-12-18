@@ -272,7 +272,7 @@
     } catch (error) { if (generation === voiceGeneration) showToast(error?.message || "Не удалось загрузить список голосов", true); }
     finally { if (generation === voiceGeneration) { $("#voice-select").disabled = false; syncCustomSelect($("#voice-select")); } }
   }
-  const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"},{"id":"orb-timer-size","key":"UI_ORB_TIMER_SIZE","default":14,"unit":"px"},{"id":"orb-transition-ms","key":"UI_ORB_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-transition-ms","key":"UI_ORB_TIMER_TRANSITION_MS","default":350,"unit":"ms"}];
+  const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"},{"id":"orb-timer-size","key":"UI_ORB_TIMER_SIZE","default":14,"unit":"px"},{"id":"orb-transition-ms","key":"UI_ORB_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-transition-ms","key":"UI_ORB_TIMER_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-animation-strength","key":"UI_ORB_TIMER_ANIMATION_STRENGTH","default":65,"unit":"%"}];
   let orbDemo = false;
   let orbTimerDemo = false;
   function syncOrbPalette() {
@@ -301,6 +301,7 @@
     for (const field of orbFields) $(`#${field.id}`).value = field.default;
     $("#idle-orb-color").value = "#32B8C7";
     $("#orb-timer-color").value = "#FFFFFF";
+    $("#orb-timer-animation").value = "fade";
     $("#orb-active-color").value = getAccent();
     syncOrbStudio(); markDirty();
   });
@@ -318,6 +319,7 @@
     $("#orb-demo-toggle").setAttribute("aria-pressed", "false");
     $("#orb-demo-toggle").textContent = "Проверить пульсацию";
   });
+  $("#orb-timer-animation").addEventListener("change", event => { markDirty(event); });
   for (const id of ["orb-active-color", "orb-timer-color"]) {
     $(`#${id}`).addEventListener("input", event => { syncOrbPalette(); markDirty(event); });
   }
@@ -328,6 +330,7 @@
       playback_cue_volume: state.playbackCueVolume,
       idle_orb_color: $("#idle-orb-color").value || "#32B8C7",
       orb_timer_color: $("#orb-timer-color").value || "#FFFFFF",
+      orb_timer_animation: $("#orb-timer-animation").value,
       orb_active_color: $("#orb-active-color").value || getAccent(),
       ...Object.fromEntries(orbFields.map(field => [field.id.replaceAll("-", "_"), Number($(`#${field.id}`).value)])),
       engine: $("#engine").value, voice: $("#voice-select").value,
@@ -379,6 +382,7 @@
       setAccent(values.UI_ACCENT || "#25C98A");
       $("#idle-orb-color").value = values.UI_IDLE_COLOR || "#32B8C7";
       $("#orb-timer-color").value = values.UI_ORB_TIMER_COLOR || "#FFFFFF";
+      $("#orb-timer-animation").value = values.UI_ORB_TIMER_ANIMATION || "fade";
       $("#orb-active-color").value = values.UI_ORB_ACTIVE_COLOR || getAccent();
       $("#orb-active-card").hidden = state.platform === "Darwin";
       $("#orb-timer-card").hidden = state.platform === "Darwin";

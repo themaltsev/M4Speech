@@ -14,9 +14,11 @@ ORB_FIELDS = {
     "orb_timer_size": ("UI_ORB_TIMER_SIZE", 14, 8, 28),
     "orb_transition_ms": ("UI_ORB_TRANSITION_MS", 350, 0, 1500),
     "orb_timer_transition_ms": ("UI_ORB_TIMER_TRANSITION_MS", 350, 0, 1500),
+    "orb_timer_animation_strength": ("UI_ORB_TIMER_ANIMATION_STRENGTH", 65, 0, 100),
 }
 ORB_DEFAULTS = {key: str(default) for key, default, _, _ in ORB_FIELDS.values()}
 ORB_DEFAULTS["UI_ORB_TIMER_COLOR"] = "#FFFFFF"
+ORB_DEFAULTS["UI_ORB_TIMER_ANIMATION"] = "fade"
 # Empty means inherit the existing interface accent on older installations.
 ORB_DEFAULTS["UI_ORB_ACTIVE_COLOR"] = ""
 
@@ -43,6 +45,9 @@ def _bounded(value, default, low, high):
 def normalize_orb_values(values):
     result = {key: str(_bounded(values[field], default, low, high))
               for field, (key, default, low, high) in ORB_FIELDS.items() if field in values}
+    if "orb_timer_animation" in values:
+        mode = str(values["orb_timer_animation"])
+        result["UI_ORB_TIMER_ANIMATION"] = mode if mode in {"fade", "zoom", "slide", "pulse", "none"} else "fade"
     if "orb_timer_color" in values:
         result["UI_ORB_TIMER_COLOR"] = timer_color(values["orb_timer_color"])
     if "orb_active_color" in values:
@@ -60,13 +65,16 @@ class OrbSettings:
     timer_size: int = 14
     transition_ms: int = 350
     timer_transition_ms: int = 350
+    timer_animation_strength: int = 65
     timer_color: str = "#FFFFFF"
+    timer_animation: str = "fade"
 
     @classmethod
     def from_config(cls, config):
         return cls(*(_bounded(config.get(key, config.get("UI_ORB_SPEED") if key in {"UI_ORB_IDLE_SPEED", "UI_ORB_SPEECH_SPEED"} else None), default, low, high)
                      for key, default, low, high in ORB_FIELDS.values()),
-                   timer_color=timer_color(config.get("UI_ORB_TIMER_COLOR")))
+                   timer_color=timer_color(config.get("UI_ORB_TIMER_COLOR")),
+                   timer_animation=config.get("UI_ORB_TIMER_ANIMATION") if config.get("UI_ORB_TIMER_ANIMATION") in {"fade", "zoom", "slide", "pulse", "none"} else "fade")
 
     @property
     def frame_view(self):

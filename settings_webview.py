@@ -262,6 +262,7 @@ def defaults(system: str) -> dict[str, str]:
     return {"APP_THEME": "system", "TTS_ENGINE": "macos" if system == "Darwin" else "piper",
             "UI_ACCENT": "#25C98A", "UI_IDLE_COLOR": "#32B8C7",
             "UI_ORB_ACTIVE_COLOR": "", "UI_ORB_TIMER_COLOR": "#FFFFFF", "UI_ORB_TIMER_SIZE": "14",
+            "UI_ORB_TIMER_ANIMATION": "fade", "UI_ORB_TIMER_ANIMATION_STRENGTH": "65",
             "UI_SOUNDS": "true", "UI_SOUND_VOLUME": "0.5", "PLAYBACK_CUE_VOLUME": "1.0",
             "MPV_PLAYBACK_SPEED": "1.35", "PIPER_VOLUME": "1.0", "MPV_PLAYBACK_VOLUME": "100",
             "HOTKEY": "alt+esc" if system == "Windows" else "cmd+esc" if system == "Darwin" else "super+escape",
