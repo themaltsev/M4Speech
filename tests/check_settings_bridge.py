@@ -169,3 +169,14 @@ assert 'if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo)) continue;' in 
 assert 'id="orb-system-audio"' in settings_html
 assert 'orb_system_audio: $("#orb-system-audio").getAttribute("aria-checked") === "true"' in frontend
 assert 'setToggle("#orb-system-audio", values.UI_ORB_SYSTEM_AUDIO === "true")' in frontend
+
+# The former tall taskbar preview was replaced by the fourth palette card.
+assert 'class="orb-studio-demo"' not in settings_html
+assert 'id="orb-preview-card"' in settings_html
+assert settings_html.index('id="orb-preview-card"') < settings_html.index('id="orb-windows-controls"')
+for name in ("orb-timer-demo", "orb-demo-toggle"):
+    assert f'id="{name}" type="checkbox"' in settings_html
+assert "event.currentTarget.checked" in frontend
+assert 'orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;' in frontend
+assert 'id="orb-studio-image"' in settings_html
+assert '#orb-studio .orb-palette-grid{grid-template-columns:repeat(4' in Path("frontend/app.css").read_text()

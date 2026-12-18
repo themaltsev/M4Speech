@@ -250,3 +250,19 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 #orb-studio .orb-audio-source small{max-width:660px}
 #orb-studio .orb-audio-source .toggle{flex-shrink:0}
 #orb-studio .orb-audio-source[hidden]{display:none}
+
+/* Orb Studio compact palette: preview is its fourth card, not a wide taskbar. */
+#orb-studio .orb-palette-grid{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
+#orb-studio .orb-preview-card{display:flex;align-items:center;gap:10px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:13px;background:var(--control)}
+#orb-studio .orb-preview-mark{position:relative;display:grid;place-items:center;flex:0 0 52px;width:52px;height:60px;overflow:hidden;isolation:isolate}
+#orb-studio #orb-studio-image{position:static;display:block;max-width:58px;max-height:58px;width:var(--orb-preview-window,48px);height:var(--orb-preview-window,48px);transform:none;object-fit:contain;filter:drop-shadow(0 0 5px rgba(64,205,203,.15));pointer-events:none}
+#orb-studio .orb-preview-content{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+#orb-studio .orb-preview-content>strong{font-size:13px;font-weight:680;color:var(--text)}
+#orb-studio .orb-preview-meta{font-size:10px;color:var(--secondary);font-variant-numeric:tabular-nums}
+#orb-studio .orb-preview-controls{display:flex;flex-direction:column;gap:5px;margin-top:4px}
+#orb-studio .orb-preview-option{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--text);font-size:11px;white-space:nowrap;line-height:1.35}
+#orb-studio .orb-preview-option input{appearance:auto;accent-color:var(--accent);width:14px;height:14px;margin:0;flex-shrink:0;cursor:pointer}
+#orb-studio .orb-preview-clock{font-size:10px;color:var(--secondary);font-variant-numeric:tabular-nums}
+#orb-studio .orb-preview-clock[hidden]{display:none}
+@media(max-width:840px){#orb-studio .orb-palette-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){#orb-studio .orb-palette-grid{grid-template-columns:1fr}}

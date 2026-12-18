@@ -301,7 +301,7 @@
     const size = Number($("#orb-idle-size").value);
     const peak = Number($("#orb-peak-scale").value);
     $("#orb-demo-size").textContent = `${size} → ${Math.round(size * peak / 100)} px`;
-    $("#orb-studio-image").style.setProperty("--orb-demo-offset", `${$("#orb-offset").value}px`);
+    // The fourth palette card shows the real orb texture at its natural scale.
   }
   for (const field of orbFields) {
     $(`#${field.id}`).addEventListener("input", event => { syncOrbStudio(); markDirty(event); });
@@ -316,26 +316,26 @@
     $("#orb-active-color").value = getAccent();
     syncOrbStudio(); markDirty();
   });
-  $("#orb-demo-toggle").addEventListener("click", () => {
-    orbDemo = !orbDemo;
-    orbTimerDemo = false;
-    orbTimerDemoStartedAt = 0;
-    $("#orb-timer-demo").setAttribute("aria-pressed", "false");
-    $("#orb-timer-demo").textContent = "Таймер";
+  // Two compact preview checkboxes; modes are exclusive because timer
+  // preparation and speech playback are distinct runtime states.
+  $("#orb-demo-toggle").addEventListener("change", event => {
+    orbDemo = event.currentTarget.checked;
+    if (orbDemo) {
+      orbTimerDemo = false;
+      orbTimerDemoStartedAt = 0;
+      $("#orb-timer-demo").checked = false;
+    }
     $("#orb-demo-clock").hidden = true;
-    $("#orb-demo-toggle").setAttribute("aria-pressed", String(orbDemo));
-    $("#orb-demo-toggle").textContent = orbDemo ? "Остановить демонстрацию" : "Проверить пульсацию";
   });
-  $("#orb-timer-demo").addEventListener("click", () => {
-    orbTimerDemo = !orbTimerDemo;
+  $("#orb-timer-demo").addEventListener("change", event => {
+    orbTimerDemo = event.currentTarget.checked;
     orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;
-    orbDemo = false;
-    $("#orb-timer-demo").setAttribute("aria-pressed", String(orbTimerDemo));
-    $("#orb-timer-demo").textContent = orbTimerDemo ? "Остановить таймер" : "Таймер";
+    if (orbTimerDemo) {
+      orbDemo = false;
+      $("#orb-demo-toggle").checked = false;
+    }
     $("#orb-demo-clock").hidden = !orbTimerDemo;
     $("#orb-demo-clock").textContent = "00 с";
-    $("#orb-demo-toggle").setAttribute("aria-pressed", "false");
-    $("#orb-demo-toggle").textContent = "Проверить пульсацию";
   });
   $("#orb-system-audio").addEventListener("click", event => {
     setToggle("#orb-system-audio", event.currentTarget.getAttribute("aria-checked") !== "true");
@@ -418,9 +418,7 @@
       $("#orb-windows-controls").hidden = state.platform === "Darwin";
       $("#orb-system-audio").closest(".setting-row").hidden = state.platform === "Darwin";
       $("#orb-offset").closest(".setting-row").hidden = state.platform === "Linux";
-      $(".orb-demo-chevron").style.display = state.platform === "Linux" ? "none" : "";
       $("#orb-studio").classList.toggle("gnome-orb", state.platform === "Linux");
-      if (state.platform === "Linux") $("#orb-fps-status").textContent = "GNOME · нативный индикатор при включённом расширении · размер ограничен высотой панели";
       $("#orb-reset").hidden = state.platform === "Darwin";
       for (const field of orbFields) $(`#${field.id}`).value = values[field.key] ?? field.default;
       syncOrbStudio();
@@ -477,22 +475,11 @@
             // Never overwrite the new mode with an obsolete rendered frame.
             if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo)) continue;
             $("#orb-studio-image").src = preview.data_url;
-            $("#orb-studio-image").style.setProperty("--orb-demo-window", `${preview.size || 48}px`);
+            $("#orb-studio-image").style.setProperty("--orb-preview-window", `${preview.size || 48}px`);
             if (orbTimerDemo && Number.isInteger(preview.demo_seconds)) {
               $("#orb-demo-clock").textContent = `${String(preview.demo_seconds).padStart(2,"0")} с`;
             }
-            if (state.platform === "Linux" && preview.backend) {
-              if (preview.backend === "gnome-native") {
-                const fps = Number.isFinite(preview.fps) ? `${preview.fps.toFixed(1)} FPS` : "кадры GNOME";
-                const hz = Number.isFinite(preview.target_hz) ? ` / ${preview.target_hz.toFixed(0)} Гц` : "";
-                $("#orb-fps-status").textContent = `GNOME Native · ${fps}${hz}`;
-              } else {
-                $("#orb-fps-status").textContent = "AppIndicator · общий стеклянный рендерер · до 10 FPS";
-              }
-            }
-            if (state.platform === "Windows" && Number.isFinite(preview.fps) && Number.isFinite(preview.target_hz)) {
-              $("#orb-fps-status").textContent = `CPU · ${preview.fps.toFixed(1)} FPS / ${preview.target_hz} Гц · передача кадров Windows`;
-            }
+
           }
         } catch {}
       }
