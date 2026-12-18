@@ -53,6 +53,8 @@ class TrayActivityOverlay:
         self._tracking_started = False
         self._screen_rect = None
         self._fullscreen_hidden = False
+        self._fullscreen_candidate = None
+        self._fullscreen_candidate_since = 0.0
         self._mouse_hook = None
         self._mouse_hook_proc = None
         self._mouse_hook_thread_id = 0
@@ -320,39 +322,58 @@ class TrayActivityOverlay:
             return False
 
     def _hide_for_fullscreen_foreground(self) -> bool:
-        """Hide the floating taskbar orb while another window covers a monitor."""
+        """Only hide for a sustained real fullscreen app, never a desktop focus flash.
+
+        Closing WebView temporarily foregrounds Explorer/Progman or an animated
+        transition HWND. Both can cover the entire monitor without being a
+        fullscreen application. The orb must stay visible through that handoff.
+        """
+        foreground = None
+        fullscreen = False
         try:
             import win32gui
             import win32api
 
             foreground = win32gui.GetForegroundWindow()
-            if not foreground or foreground in {
+            if foreground and foreground not in {
                 int(getattr(self, "_window_hwnd", 0) or 0), int(self._tk_hwnd)
-            }:
-                fullscreen = False
-            else:
-                monitor = win32api.MonitorFromWindow(foreground, 2)  # MONITOR_DEFAULTTONEAREST
-                monitor_rect = win32api.GetMonitorInfo(monitor)["Monitor"]
-                window_rect = win32gui.GetWindowRect(foreground)
-                left, top, right, bottom = monitor_rect
-                win_left, win_top, win_right, win_bottom = window_rect
-                tolerance = 3
-                fullscreen = (win_left <= left + tolerance and win_top <= top + tolerance
-                              and win_right >= right - tolerance
-                              and win_bottom >= bottom - tolerance)
+            } and win32gui.IsWindowVisible(foreground) and not win32gui.IsIconic(foreground):
+                # The desktop and shell windows are always monitor-sized.
+                klass = win32gui.GetClassName(foreground)
+                if klass not in {"Progman", "WorkerW", "Shell_TrayWnd",
+                                 "Shell_SecondaryTrayWnd", "MultitaskingViewFrame"}:
+                    monitor = win32api.MonitorFromWindow(foreground, 2)
+                    monitor_rect = win32api.GetMonitorInfo(monitor)["Monitor"]
+                    window_rect = win32gui.GetWindowRect(foreground)
+                    left, top, right, bottom = monitor_rect
+                    win_left, win_top, win_right, win_bottom = window_rect
+                    tolerance = 3
+                    fullscreen = (win_left <= left + tolerance and win_top <= top + tolerance
+                                  and win_right >= right - tolerance
+                                  and win_bottom >= bottom - tolerance)
         except Exception:
             self._log_exception_throttled(
                 "fullscreen-detection", "Activity orb fullscreen-window detection failed")
-            fullscreen = False
 
+        now = time.monotonic()
         if fullscreen:
+            if self._fullscreen_candidate != foreground:
+                self._fullscreen_candidate = foreground
+                self._fullscreen_candidate_since = now
+            # Require the same fullscreen foreground for half a second.
+            # Do not withdraw the orb during a WebView close/focus transition.
+            if not self._fullscreen_hidden and now - self._fullscreen_candidate_since < .5:
+                return False
             if not self._fullscreen_hidden:
-                self.log.info("Activity orb hidden while a foreground window is fullscreen")
+                self.log.info("Activity orb hidden for sustained fullscreen foreground hwnd=%s",
+                              foreground)
             self._fullscreen_hidden = True
             if self.window.state() != "withdrawn":
                 self.window.withdraw()
             return True
 
+        self._fullscreen_candidate = None
+        self._fullscreen_candidate_since = 0.0
         if self._fullscreen_hidden:
             self._fullscreen_hidden = False
             self.log.info("Activity orb restored after fullscreen window closed")
