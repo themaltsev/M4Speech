@@ -219,4 +219,14 @@ assert mid_frame.tobytes() not in (base_frame.tobytes(), active_frame.tobytes())
 timer_mid = indicator_icon(12, show_timer=True, timer_opacity=.5)
 assert timer_mid.tobytes() != indicator_icon(12, show_timer=True, timer_opacity=0).tobytes()
 assert timer_mid.tobytes() != indicator_icon(12, show_timer=True, timer_opacity=1).tobytes()
-print("Orb transitions: easing, reversal, instant mode and cached color blending: OK")
+# Each integer tick has its own animated crossfade, independently of timer entry.
+tick_cfg = OrbSettings.from_config({"UI_ORB_TIMER_TICK_ANIMATION":"slide","UI_ORB_TIMER_TICK_MS":"400"})
+assert tick_cfg.timer_tick_ms == 400 and tick_cfg.timer_tick_animation == "slide"
+assert normalize_orb_values({"orb_timer_tick_ms":9999})["UI_ORB_TIMER_TICK_MS"] == "900"
+assert normalize_orb_values({"orb_timer_tick_animation":"invalid"})["UI_ORB_TIMER_TICK_ANIMATION"] == "slide"
+tick_start = indicator_icon(13, show_timer=True, timer_previous=12, timer_tick_progress=0, orb_settings=tick_cfg)
+tick_mid = indicator_icon(13, show_timer=True, timer_previous=12, timer_tick_progress=.5, orb_settings=tick_cfg)
+tick_end = indicator_icon(13, show_timer=True, timer_previous=12, timer_tick_progress=1, orb_settings=tick_cfg)
+assert tick_start.tobytes() != tick_mid.tobytes() != tick_end.tobytes()
+assert tick_end.tobytes() == indicator_icon(13, show_timer=True, orb_settings=tick_cfg).tobytes()
+print("Orb transitions and per-second digit animations: OK")

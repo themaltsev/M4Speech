@@ -67,12 +67,14 @@ export class Ease{
     update(target,now,ms){const current=this.value(now),duration=Math.max(0,ms/1000);if(!duration){this.from=this.target=target;this.duration=0;return target;}if(target!==this.target||(this.duration!==duration&&current!==this.target)){this.from=current;this.target=target;this.at=now;this.duration=duration;}return this.value(now);}
 }
 export class OrbMotion{
-    constructor(){this.active=new Ease();this.timer=new Ease();this.level=0;this.scale=0;this.time=0;this.surface=0;this.angles=[31,123,236,308,98];this.angularSpeed=16;this.last=null;this.label=0;}
+    constructor(){this.active=new Ease();this.timer=new Ease();this.level=0;this.scale=0;this.time=0;this.surface=0;this.angles=[31,123,236,308,98];this.angularSpeed=16;this.last=null;this.label=0;this.previous=null;this.tickAt=0;}
     step(state,now){
         const dt=this.last===null?0:clamp(now-this.last,0,.25);this.last=now;
         const playing=state.mode==='playing',preparing=state.mode==='preparing',target=playing?clamp(state.level||0):0;
         const a=this.active.update(Number(playing),now,state.transition_ms),timer=this.timer.update(Number(preparing),now,state.timer_transition_ms);
-        if(preparing)this.label=state.elapsed;
+        if(preparing&&state.elapsed!==this.label){this.previous=this.tickAt?this.label:null;this.label=state.elapsed;this.tickAt=now;}
+        if(!preparing&&timer===0){this.previous=null;this.tickAt=0;}
+        const tick=this.previous===null||!state.timer_tick_ms?1:clamp((now-this.tickAt)*1000/state.timer_tick_ms);
         this.level+=(target-this.level)*(1-Math.exp(-dt/(target>this.level ? .065 : .7)));
         this.scale+=(target-this.scale)*(1-Math.exp(-dt/(target>this.scale ? .065 : playing ? .19 : Math.max(.065,state.transition_ms/3000))));
         const speed=(state.idle_speed+(state.speech_speed-state.idle_speed)*a)/100,drive=clamp(this.level)**.8*state.intensity/100;
@@ -80,7 +82,7 @@ export class OrbMotion{
         const angular=16+target**1.15*190/1.4*state.intensity/100;
         this.angularSpeed+=(angular-this.angularSpeed)*(1-Math.exp(-dt*(angular>this.angularSpeed?1.4:.45)));
         [.97,1.03,1.01,.99,1.02].forEach((f,i)=>this.angles[i]+=this.angularSpeed*f*(1+.04*noise(this.surface*(.08+i*.004),17.3+i*11,39.1+i*7,perms[2]))*delta);
-        return {active:a,timer,label:this.label,drive:drive*a,scale:1+(state.peak_scale/100-1)*clamp(this.scale*a)**.8,time:this.time,surface:this.surface,angles:this.angles};
+        return {active:a,timer,label:this.label,previous:this.previous,tick,drive:drive*a,scale:1+(state.peak_scale/100-1)*clamp(this.scale*a)**.8,time:this.time,surface:this.surface,angles:this.angles};
     }
 }
 export function paintOrb(cr,width,height,state,motion){
@@ -95,5 +97,29 @@ export function paintOrb(cr,width,height,state,motion){
     for(let i=0;i<5;i++)membrane(cr,color,i,motion.angles[i],motion.surface);
     const breath=Math.sin(motion.surface*Math.PI/1.8);circle(cr,-2+breath,-1.5,4);radial(cr,-2+breath,-1.5,4,[[0,mix(color,[1,1,1],.3),.32],[1,color,0]]);cr.fill();
     drawFibers(cr,color,rings,true);cr.restore();
-    if(motion.timer>0){const label=String(Math.max(0,motion.label||0));cr.save();cr.selectFontFace('Sans',Cairo.FontSlant.NORMAL,Cairo.FontWeight.BOLD);cr.setFontSize(Math.min(state.timer_size,height-4)*Math.min(1,2/label.length));const e=cr.textExtents(label);const mode=state.timer_animation||'fade',strength=clamp((state.timer_animation_strength??65)/100),progress=motion.timer;let scale=1,offset=0;if(mode==='zoom')scale=1-.5*strength*(1-progress);if(mode==='pulse')scale=1+.23*strength*(1-progress);if(mode==='slide')offset=height*.23*strength*(1-progress);cr.translate(width/2,height/2+offset);cr.scale(scale,scale);source(cr,rgb(state.timer_color),mode==='none'?1:progress);cr.moveTo(-e.width/2-e.xBearing,-e.height/2-e.yBearing);cr.showText(label);cr.restore();}
+    if(motion.timer>0){
+        const mode=state.timer_animation||'fade',tickMode=state.timer_tick_animation||'slide',strength=clamp((state.timer_animation_strength??65)/100);
+        const draw=(label,opacity,style,progress,outgoing=false)=>{
+            if(opacity<=0)return;
+            label=String(Math.max(0,label||0));cr.save();
+            cr.selectFontFace('Sans',Cairo.FontSlant.NORMAL,Cairo.FontWeight.BOLD);
+            cr.setFontSize(Math.min(state.timer_size,height-4)*Math.min(1,2/label.length));
+            const e=cr.textExtents(label);
+            let scale=1,offset=0;
+            if(style==='zoom')scale=1+(outgoing?1:-1)*.5*strength*(1-progress);
+            if(style==='pulse')scale=1+(outgoing?-1:1)*.23*strength*(1-progress);
+            if(style==='slide')offset=(outgoing?-1:1)*height*.23*strength*(1-progress);
+            cr.translate(width/2,height/2+offset);cr.scale(scale,scale);
+            source(cr,rgb(state.timer_color),opacity);
+            cr.moveTo(-e.width/2-e.xBearing,-e.height/2-e.yBearing);cr.showText(label);cr.restore();
+        };
+        const outer=mode==='none'?1:motion.timer,tick=motion.tick;
+        if(motion.previous!==null&&tick<1&&tickMode!=='none'){
+            draw(motion.previous,outer*(1-tick),tickMode,1-tick,true);
+            draw(motion.label,outer*tick,tickMode,tick);
+        }else{
+            const progress=motion.timer;
+            draw(motion.label,outer,mode,progress);
+        }
+    }
 }

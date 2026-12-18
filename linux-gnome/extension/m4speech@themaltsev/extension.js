@@ -17,6 +17,10 @@ function normalize(s){
         idle_size:bounded(s.idle_size,25,16,40),peak_scale:bounded(s.peak_scale,150,100,200),intensity:bounded(s.intensity,100,0,200),
         idle_speed:bounded(s.idle_speed,100,0,250),speech_speed:bounded(s.speech_speed,100,0,250),timer_size:bounded(s.timer_size,14,8,28),
         transition_ms:bounded(s.transition_ms,350,0,1500),timer_transition_ms:bounded(s.timer_transition_ms,350,0,1500),
+        timer_animation:['fade','zoom','slide','pulse','none'].includes(s.timer_animation)?s.timer_animation:'fade',
+        timer_animation_strength:bounded(s.timer_animation_strength,65,0,100),
+        timer_tick_animation:['fade','zoom','slide','pulse','none'].includes(s.timer_tick_animation)?s.timer_tick_animation:'slide',
+        timer_tick_ms:bounded(s.timer_tick_ms,350,0,900),
         idle_color:color('idle_color','#32B8C7'),active_color:color('active_color','#25C98A'),timer_color:color('timer_color','#FFFFFF')};
 }
 export default class M4SpeechExtension extends Extension{

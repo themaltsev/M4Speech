@@ -306,7 +306,8 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
                    idle_color: str | None = None, show_timer: bool = True,
                    ribbon_angles: tuple[float, ...] | list[float] | None = None,
                    surface_time: float | None = None, orb_settings=None,
-                   active_mix: float | None = None, timer_opacity: float | None = None) -> Image.Image:
+                   active_mix: float | None = None, timer_opacity: float | None = None,
+                   timer_previous: int | None = None, timer_tick_progress: float = 1.0) -> Image.Image:
     """Raster port of the M4Proxy cPush orb; no extra decorative wireframe."""
     from windows.orb_settings import OrbSettings
     orb_settings = orb_settings or OrbSettings()
@@ -361,38 +362,55 @@ def indicator_icon(elapsed_seconds: int = 0, playing: bool = False, cancelled: b
     result.putalpha(result.getchannel("A").point(lambda value: 0 if value < 2 else value))
     opacity = _clamp(timer_opacity) if timer_opacity is not None else float(show_timer and not cancelled and not playing)
     if opacity > 0:
-        label = str(max(0, elapsed_seconds))
-        # User sets the physical font size, independent of orb diameter.
-        physical_size = orb_settings.timer_size * min(1.0, 2 / len(label))
-        font_size = max(1, round(physical_size * output_view / orb_settings.window_size))
-        font = _timer_font(font_size)
-        timer_layer = Image.new("RGBA", result.size)
-        ImageDraw.Draw(timer_layer).text((output_view // 2, output_view // 2), label,
-                                        font=font, anchor="mm", fill=orb_settings.timer_color)
-        # The timer animation is independent of the glass geometry and voice response.
+        # Timer appearance/disappearance and per-second digit changes have
+        # separate transitions. Only the digits are composited; the orb never resets.
+        def text_layer(number):
+            label = str(max(0, int(number)))
+            physical_size = orb_settings.timer_size * min(1.0, 2 / len(label))
+            font_size = max(1, round(physical_size * output_view / orb_settings.window_size))
+            layer = Image.new("RGBA", result.size)
+            ImageDraw.Draw(layer).text((output_view // 2, output_view // 2), label,
+                                       font=_timer_font(font_size), anchor="mm",
+                                       fill=orb_settings.timer_color)
+            return layer
+
+        def transform(layer, mode, progress, strength, outgoing=False):
+            progress = _clamp(progress)
+            if mode in ("zoom", "pulse"):
+                factor = ((1 - .5 * strength * (1-progress)) if mode == "zoom"
+                          else (1 + .23 * strength * (1-progress)))
+                if outgoing:
+                    factor = 1 + (1-factor)
+                side = max(1, round(output_view * factor))
+                scaled = layer.resize((side, side), Image.Resampling.BICUBIC)
+                target = Image.new("RGBA", result.size)
+                target.alpha_composite(scaled, ((output_view-side)//2, (output_view-side)//2))
+                layer = target
+            elif mode == "slide":
+                distance = round(output_view * .23 * strength * (1-progress))
+                if outgoing:
+                    distance = -distance
+                target = Image.new("RGBA", result.size)
+                target.alpha_composite(layer, (0, distance))
+                layer = target
+            if mode != "none" and progress < 1:
+                layer.putalpha(_opacity(layer.getchannel("A"), progress))
+            return layer
+
         strength = orb_settings.timer_animation_strength / 100
-        mode = orb_settings.timer_animation
-        if mode == "zoom":
-            scale = 1 - .5 * strength * (1 - opacity)
-            side = max(1, round(output_view * scale))
-            timer_layer = timer_layer.resize((side, side), Image.Resampling.BICUBIC)
-            centered = Image.new("RGBA", result.size)
-            centered.alpha_composite(timer_layer, ((output_view-side)//2, (output_view-side)//2))
-            timer_layer = centered
-        elif mode == "slide":
-            distance = round(output_view * .23 * strength * (1 - opacity))
-            shifted = Image.new("RGBA", result.size)
-            shifted.alpha_composite(timer_layer, (0, distance))
-            timer_layer = shifted
-        elif mode == "pulse":
-            scale = 1 + .23 * strength * (1 - opacity)
-            side = max(1, round(output_view * scale))
-            timer_layer = timer_layer.resize((side, side), Image.Resampling.BICUBIC)
-            centered = Image.new("RGBA", result.size)
-            centered.alpha_composite(timer_layer, ((output_view-side)//2, (output_view-side)//2))
-            timer_layer = centered
-        if mode != "none" and opacity < 1:
-            timer_layer.putalpha(_opacity(timer_layer.getchannel("A"), opacity))
+        tick = _clamp(timer_tick_progress)
+        previous = timer_previous
+        tick_mode = orb_settings.timer_tick_animation
+        if previous is not None and previous != elapsed_seconds and tick < 1 and tick_mode != "none":
+            outgoing = transform(text_layer(previous), tick_mode, 1-tick, strength, True)
+            incoming = transform(text_layer(elapsed_seconds), tick_mode, tick, strength)
+            timer_layer = Image.new("RGBA", result.size)
+            timer_layer.alpha_composite(outgoing)
+            timer_layer.alpha_composite(incoming)
+        else:
+            timer_layer = text_layer(elapsed_seconds)
+        # Apply the independent entrance/exit animation to the composed digits.
+        timer_layer = transform(timer_layer, orb_settings.timer_animation, opacity, strength)
         result.alpha_composite(timer_layer)
     return result
 

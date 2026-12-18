@@ -339,6 +339,8 @@ class Runtime:
             active_mix = live_mix
             timer_opacity = getattr(self, "orb_visual_timer", 0.0)
             timer_label = getattr(self, "orb_timer_label", 0)
+            timer_previous = getattr(self, "orb_timer_previous", None)
+            timer_tick_progress = getattr(self, "orb_timer_tick_progress", 1.0)
             animation_time, surface_time = self.activity_animation_time, self.activity_surface_time
             angles = tuple(self.activity_ribbon_angles)
             demo_now = time.monotonic()
@@ -367,7 +369,14 @@ class Runtime:
                 self.orb_demo_time = 0.0
             timer_opacity = max(timer_opacity, demo_timer) * (1 - demo_mix)
             if demo_timer > 0:
-                timer_label = 12
+                if not hasattr(self, "orb_preview_tick_started"):
+                    self.orb_preview_tick_started = demo_now
+                demo_elapsed = int(demo_now - self.orb_preview_tick_started)
+                timer_label = 12 + demo_elapsed
+                timer_previous = timer_label - 1 if demo_elapsed else None
+                timer_tick_progress = min(1., (demo_now - self.orb_preview_tick_started - demo_elapsed) * 1000 / max(1, orb_settings.timer_tick_ms)) if orb_settings.timer_tick_ms else 1.
+            else:
+                self.orb_preview_tick_started = demo_now
             accent = str(request.get("accent") or active_color(settings))
             idle_color = str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7"))
             cached = self.orb_last_frame
@@ -384,6 +393,7 @@ class Runtime:
                     accent=accent, idle_color=idle_color,
                     show_timer=timer_opacity > 0, active_mix=active_mix, timer_opacity=timer_opacity,
                     ribbon_angles=angles, elapsed_seconds=timer_label,
+                    timer_previous=timer_previous, timer_tick_progress=timer_tick_progress,
                 )
             buffer = io.BytesIO()
             image.save(buffer, format="PNG", optimize=False)
@@ -1006,6 +1016,9 @@ class Runtime:
             self.orb_active_transition = Transition()
             self.orb_timer_transition = Transition()
             self.orb_timer_label = 0
+            self.orb_timer_previous = None
+            self.orb_timer_tick_at = 0.0
+            self.orb_timer_tick_progress = 1.0
         active_mix = self.orb_active_transition.update(float(playing and not cancelled), monotonic_now, orb_settings.transition_ms)
         raw_amplitude = raw
         amplitude_at = time.monotonic()
@@ -1089,7 +1102,16 @@ class Runtime:
         timer_visible = preparing and not playing and not cancelled
         timer_opacity = self.orb_timer_transition.update(float(timer_visible), monotonic_now, orb_settings.timer_transition_ms)
         if timer_visible:
-            self.orb_timer_label = elapsed
+            if elapsed != self.orb_timer_label:
+                self.orb_timer_previous = self.orb_timer_label if self.orb_timer_tick_at else None
+                self.orb_timer_label = elapsed
+                self.orb_timer_tick_at = monotonic_now
+            self.orb_timer_tick_progress = (min(1.0, (monotonic_now - self.orb_timer_tick_at) * 1000 / orb_settings.timer_tick_ms)
+                                            if orb_settings.timer_tick_ms else 1.0)
+        elif timer_opacity <= 0:
+            self.orb_timer_previous = None
+            self.orb_timer_tick_at = 0.0
+            self.orb_timer_tick_progress = 1.0
         self.orb_visual_mix = active_mix
         self.orb_visual_timer = timer_opacity
         accent_color = active_color(self.config)
@@ -1099,7 +1121,8 @@ class Runtime:
                round(filament_level, 3), elapsed if not cancelled else 0,
                frame_phase,
                accent_color, idle_color, orb_settings, round(scale_level, 3), preparing,
-               round(active_mix, 5), round(timer_opacity, 5), self.orb_timer_label)
+               round(active_mix, 5), round(timer_opacity, 5), self.orb_timer_label,
+               self.orb_timer_previous, round(self.orb_timer_tick_progress, 4))
         if key == self.activity_key:
             # Even without a new animation frame, Windows may have hidden
             # the native overlay HWND during settings minimize/close.
@@ -1137,7 +1160,9 @@ class Runtime:
                           show_timer=preparing and not playing,
                           ribbon_angles=tuple(self.activity_ribbon_angles),
                           surface_time=self.activity_surface_time, orb_settings=orb_settings,
-                          active_mix=active_mix, timer_opacity=timer_opacity)
+                          active_mix=active_mix, timer_opacity=timer_opacity,
+                          timer_previous=self.orb_timer_previous,
+                          timer_tick_progress=self.orb_timer_tick_progress)
             renderer = getattr(self, "orb_renderer", None)
             if renderer is None:
                 self.activity_overlay.set_indicator(indicator_icon(*args, **kwargs), visible)

@@ -15,10 +15,12 @@ ORB_FIELDS = {
     "orb_transition_ms": ("UI_ORB_TRANSITION_MS", 350, 0, 1500),
     "orb_timer_transition_ms": ("UI_ORB_TIMER_TRANSITION_MS", 350, 0, 1500),
     "orb_timer_animation_strength": ("UI_ORB_TIMER_ANIMATION_STRENGTH", 65, 0, 100),
+    "orb_timer_tick_ms": ("UI_ORB_TIMER_TICK_MS", 350, 0, 900),
 }
 ORB_DEFAULTS = {key: str(default) for key, default, _, _ in ORB_FIELDS.values()}
 ORB_DEFAULTS["UI_ORB_TIMER_COLOR"] = "#FFFFFF"
 ORB_DEFAULTS["UI_ORB_TIMER_ANIMATION"] = "fade"
+ORB_DEFAULTS["UI_ORB_TIMER_TICK_ANIMATION"] = "slide"
 # Empty means inherit the existing interface accent on older installations.
 ORB_DEFAULTS["UI_ORB_ACTIVE_COLOR"] = ""
 
@@ -48,6 +50,9 @@ def normalize_orb_values(values):
     if "orb_timer_animation" in values:
         mode = str(values["orb_timer_animation"])
         result["UI_ORB_TIMER_ANIMATION"] = mode if mode in {"fade", "zoom", "slide", "pulse", "none"} else "fade"
+    if "orb_timer_tick_animation" in values:
+        mode = str(values["orb_timer_tick_animation"])
+        result["UI_ORB_TIMER_TICK_ANIMATION"] = mode if mode in {"fade", "zoom", "slide", "pulse", "none"} else "slide"
     if "orb_timer_color" in values:
         result["UI_ORB_TIMER_COLOR"] = timer_color(values["orb_timer_color"])
     if "orb_active_color" in values:
@@ -66,15 +71,18 @@ class OrbSettings:
     transition_ms: int = 350
     timer_transition_ms: int = 350
     timer_animation_strength: int = 65
+    timer_tick_ms: int = 350
     timer_color: str = "#FFFFFF"
     timer_animation: str = "fade"
+    timer_tick_animation: str = "slide"
 
     @classmethod
     def from_config(cls, config):
         return cls(*(_bounded(config.get(key, config.get("UI_ORB_SPEED") if key in {"UI_ORB_IDLE_SPEED", "UI_ORB_SPEECH_SPEED"} else None), default, low, high)
                      for key, default, low, high in ORB_FIELDS.values()),
                    timer_color=timer_color(config.get("UI_ORB_TIMER_COLOR")),
-                   timer_animation=config.get("UI_ORB_TIMER_ANIMATION") if config.get("UI_ORB_TIMER_ANIMATION") in {"fade", "zoom", "slide", "pulse", "none"} else "fade")
+                   timer_animation=config.get("UI_ORB_TIMER_ANIMATION") if config.get("UI_ORB_TIMER_ANIMATION") in {"fade", "zoom", "slide", "pulse", "none"} else "fade",
+                   timer_tick_animation=config.get("UI_ORB_TIMER_TICK_ANIMATION") if config.get("UI_ORB_TIMER_TICK_ANIMATION") in {"fade", "zoom", "slide", "pulse", "none"} else "slide")
 
     @property
     def frame_view(self):
