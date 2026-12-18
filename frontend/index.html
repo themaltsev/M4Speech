@@ -97,6 +97,13 @@
 
       <section class="glass card span-12" id="orb-studio" hidden>
         <div class="card-head"><div class="icon-box">◉</div><div class="card-title"><h2>Индикатор</h2><p>Размер, цвет и динамика</p></div><button id="orb-reset" class="button secondary" type="button">Сбросить</button></div>
+        <div class="orb-studio-demo">
+          <div class="orb-section-heading"><h3>Предпросмотр</h3><span>В реальном времени</span></div>
+          <div class="orb-demo-taskbar"><div class="orb-demo-band"></div><img id="orb-studio-image" alt="Предпросмотр индикатора"><svg class="orb-demo-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div class="orb-demo-info"><span id="orb-demo-size">25 → 38 px</span><div class="orb-demo-actions"><button id="orb-demo-toggle" class="button secondary" type="button" aria-pressed="false">Проверить пульсацию</button><button id="orb-timer-demo" class="button secondary" type="button" aria-pressed="false">Таймер</button></div></div>
+          <p class="card-footnote" id="orb-fps-status">CPU · измерение FPS…</p>
+          <p class="card-footnote">Демонстрация без звука. Изменения сохраняются автоматически.</p>
+        </div>
         <div class="orb-palette">
           <div class="orb-section-heading"><h3>Цветовая палитра</h3><span>Цвета ожидания, озвучивания и таймера</span></div>
           <div class="orb-palette-grid">
@@ -117,7 +124,6 @@
             </label>
           </div>
         </div>
-        <div class="setting-row vertical" id="orb-timer-size-setting"><div class="setting-copy"><strong>Размер цифр таймера</strong><small>Размер текста в шарике индикатора</small></div><div class="range-control"><input id="orb-timer-size" type="range" min="8" max="28" step="1" value="14" aria-label="Размер цифр таймера"><output id="orb-timer-size-value">14 px</output></div></div>
         <div class="orb-studio-grid" id="orb-windows-controls"><div class="orb-studio-controls">
           <div class="orb-section-heading"><h3>Геометрия</h3></div>
           <div class="setting-row vertical"><div class="setting-copy"><strong>Базовый размер</strong><small>Диаметр в спокойном состоянии</small></div><div class="range-control"><input id="orb-idle-size" type="range" min="16" max="40" step="1" value="25" aria-label="Базовый размер"><output id="orb-idle-size-value">25px</output></div></div>
@@ -129,17 +135,12 @@
           <div class="setting-row vertical"><div class="setting-copy"><strong>Скорость при озвучивании</strong><small>Темп движения в активном состоянии</small></div><div class="range-control"><input id="orb-speech-speed" type="range" min="0" max="250" step="5" value="100" aria-label="Скорость при озвучивании"><output id="orb-speech-speed-value">100%</output></div></div>
           <div class="setting-row vertical"><div class="setting-copy"><strong>Плавность переходов</strong><small>Длительность смены цвета и скорости орба</small></div><div class="range-control"><input id="orb-transition-ms" type="range" min="0" max="1500" step="25" value="350" aria-label="Плавность переходов"><output id="orb-transition-ms-value">350 мс</output></div></div>
           <div class="orb-section-heading orb-group-heading"><h3>Типографика</h3></div>
+        <div class="setting-row vertical" id="orb-timer-size-setting"><div class="setting-copy"><strong>Размер цифр таймера</strong><small>Размер текста в шарике индикатора</small></div><div class="range-control"><input id="orb-timer-size" type="range" min="8" max="28" step="1" value="14" aria-label="Размер цифр таймера"><output id="orb-timer-size-value">14 px</output></div></div>
           <div class="setting-row"><div class="setting-copy"><strong>Анимация цифр</strong><small>Эффект появления и исчезновения таймера</small></div><select id="orb-timer-animation" class="select" aria-label="Анимация цифр"><option value="fade">Растворение</option><option value="zoom">Масштабирование</option><option value="slide">Скольжение</option><option value="pulse">Пульсация</option><option value="none">Без анимации</option></select></div>
           <div class="setting-row"><div class="setting-copy"><strong>Смена цифр каждую секунду</strong><small>Анимация при каждом изменении значения таймера</small></div><select id="orb-timer-tick-animation" class="select" aria-label="Анимация смены цифр"><option value="slide">Перелистывание</option><option value="fade">Растворение</option><option value="zoom">Масштабирование</option><option value="pulse">Пульсация</option><option value="none">Без анимации</option></select></div>
           <div class="setting-row vertical"><div class="setting-copy"><strong>Длительность смены цифр</strong><small>Скорость анимации на каждом шаге таймера</small></div><div class="range-control"><input id="orb-timer-tick-ms" type="range" min="0" max="900" step="25" value="350" aria-label="Длительность смены цифр"><output id="orb-timer-tick-ms-value">350 мс</output></div></div>
           <div class="setting-row vertical"><div class="setting-copy"><strong>Выразительность анимации цифр</strong><small>Амплитуда выбранного эффекта</small></div><div class="range-control"><input id="orb-timer-animation-strength" type="range" min="0" max="100" step="5" value="65" aria-label="Выразительность анимации цифр"><output id="orb-timer-animation-strength-value">65%</output></div></div>
           <div class="setting-row vertical"><div class="setting-copy"><strong>Плавность показа таймера</strong><small>Длительность появления и скрытия цифр</small></div><div class="range-control"><input id="orb-timer-transition-ms" type="range" min="0" max="1500" step="25" value="350" aria-label="Плавность показа таймера"><output id="orb-timer-transition-ms-value">350 мс</output></div></div>
-        </div><div class="orb-studio-demo">
-          <div class="orb-section-heading"><h3>Предпросмотр</h3><span>В реальном времени</span></div>
-          <div class="orb-demo-taskbar"><div class="orb-demo-band"></div><img id="orb-studio-image" alt="Предпросмотр индикатора"><svg class="orb-demo-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-          <div class="orb-demo-info"><span id="orb-demo-size">25 → 38 px</span><div class="orb-demo-actions"><button id="orb-demo-toggle" class="button secondary" type="button" aria-pressed="false">Проверить пульсацию</button><button id="orb-timer-demo" class="button secondary" type="button" aria-pressed="false">Таймер</button></div></div>
-          <p class="card-footnote" id="orb-fps-status">CPU · измерение FPS…</p>
-          <p class="card-footnote">Демонстрация без звука. Изменения сохраняются автоматически.</p>
         </div></div>
       </section>
       <section class="glass card span-6" id="controls">
