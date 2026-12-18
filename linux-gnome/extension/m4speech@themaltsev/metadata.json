@@ -2,8 +2,8 @@
   "uuid": "m4speech@themaltsev",
   "name": "M4Speech",
   "description": "Audio-reactive glass indicator",
-  "version": 102,
-  "version-name": "1.3.102",
+  "version": 103,
+  "version-name": "1.3.103",
   "shell-version": [
     "45",
     "46",
