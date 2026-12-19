@@ -224,7 +224,7 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 .gnome-orb #orb-studio-image{right:50%}
 
 /* Match M4Dash compact header controls: rounded rectangles, not capsules. */
-.header .header-appearance,.header .header-sound{border-radius:10px;box-shadow:inset 0 1px 0 var(--surface-edge);}
+.header .header-appearance,.header .header-sound{border-radius:16px;box-shadow:inset 0 1px 0 var(--surface-edge);}
 .header .header-appearance:hover,.header .header-sound:hover{box-shadow:inset 0 1px 0 var(--surface-edge),0 0 12px rgba(var(--accent-rgb),.10);}
 
 /* Full-width Orb Studio: live preview first, controls use the available card width. */
