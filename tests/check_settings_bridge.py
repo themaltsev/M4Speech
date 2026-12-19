@@ -187,3 +187,11 @@ assert "rect.bottom > 0 && rect.top < window.innerHeight" in frontend
 assert "event?.type === \"input\" ? 420 : 0" in frontend
 assert 'id="orb-preview-card" role="group"' in settings_html
 assert ".orb-studio-demo{" not in Path("frontend/app.css").read_text()
+
+# Advanced timer controls remain in the DOM and can be expanded without JS.
+assert 'id="orb-advanced"' in settings_html
+assert 'class="orb-advanced-summary"' in settings_html
+assert 'class="orb-advanced-grid"' in settings_html
+for key in ("orb-timer-size", "orb-timer-animation", "orb-timer-tick-animation", "orb-timer-tick-ms", "orb-timer-animation-strength", "orb-timer-transition-ms"):
+    assert f'id="{key}"' in settings_html
+assert "body{min-width:360px}" in Path("frontend/app.css").read_text()
