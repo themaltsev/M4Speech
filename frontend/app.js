@@ -222,8 +222,16 @@
     state.dirty = true;
     clearTimeout(saveTimer);
     // Discrete actions save immediately; slider/color drags coalesce writes.
-    saveTimer = window.setTimeout(() => { void applySettings(); }, event?.type === "input" ? 180 : 0);
+    saveTimer = window.setTimeout(() => { void applySettings(); }, event?.type === "input" ? 420 : 0);
   }
+  // Commit a drag's final value immediately; intermediate input events are
+  // debounced to avoid repeated disk writes and native UI updates.
+  document.addEventListener("pointerup", event => {
+    if (event.target.matches?.('input[type="range"], input[type="color"]') && state.dirty) {
+      clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(() => { void applySettings(); }, 0);
+    }
+  });
   const windowsVoiceLabels = {
     "microsoft irina desktop - russian": "Ирина — русский",
     "microsoft zira desktop - english (united states)": "Зира — английский (США)",
@@ -453,9 +461,19 @@
     clearTimeout(startupHideTimer);
     startupHideTimer = window.setTimeout(() => loader.classList.add("is-hidden"), remaining);
   }
+  // Rendering a PNG through Python is expensive. Only poll when the preview
+  // is on screen; a hidden card must not keep the CPU busy in the background.
+  const orbPreviewVisible = () => {
+    const card = $("#orb-preview-card");
+    const section = $("#orb-studio");
+    if (document.hidden || section.hidden || !card.getClientRects().length) return false;
+    const rect = card.getBoundingClientRect();
+    return rect.bottom > 0 && rect.top < window.innerHeight &&
+      rect.right > 0 && rect.left < window.innerWidth;
+  };
   async function watchOrbPreview() {
     while (state.orbPreviewPolling) {
-      if (document.visibilityState === "visible") {
+      if (orbPreviewVisible()) {
         try {
           const requestedMode = orbTimerDemo ? "timer" : orbDemo;
           // The demo clock belongs to the WebView, not to each IPC render
@@ -463,7 +481,7 @@
           const elapsedMs = orbTimerDemo ? Math.max(0, performance.now() - orbTimerDemoStartedAt) : null;
           const preview = await callApi("get_orb_preview", $("#orb-active-color").value,
             $("#idle-orb-color").value || "#32B8C7", requestedMode, elapsedMs);
-          if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo)) continue;
+          if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo) || !orbPreviewVisible()) continue;
           if (preview?.data_url) {
             // Decode off-DOM first. Replacing the live image on every poll can
             // briefly clear it in WebView2 (the renderer produces a fresh PNG
@@ -473,7 +491,7 @@
             await decoded.decode();
             // Another mode can be selected while the PNG is decoding.
             // Never overwrite the new mode with an obsolete rendered frame.
-            if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo)) continue;
+            if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo) || !orbPreviewVisible()) continue;
             $("#orb-studio-image").src = preview.data_url;
             $("#orb-studio-image").style.setProperty("--orb-preview-window", `${preview.size || 48}px`);
             if (orbTimerDemo && Number.isInteger(preview.demo_seconds)) {
@@ -483,7 +501,7 @@
           }
         } catch {}
       }
-      await new Promise(resolve => setTimeout(resolve, orbTimerDemo ? 90 : 120));
+      await new Promise(resolve => setTimeout(resolve, !orbPreviewVisible() ? 500 : orbTimerDemo ? 120 : orbDemo ? 140 : 240));
     }
   }
   function formatHotkey(raw) { return String(raw || "alt+esc").split("+").map(part => ({alt:"Alt",ctrl:"Ctrl",shift:"Shift",super:"Win",cmd:"⌘",escape:"Esc",esc:"Esc"}[part.toLowerCase()] || part.toUpperCase())).join(" + "); }

@@ -180,3 +180,10 @@ assert "event.currentTarget.checked" in frontend
 assert 'orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;' in frontend
 assert 'id="orb-studio-image"' in settings_html
 assert '#orb-studio .orb-palette-grid{grid-template-columns:repeat(4' in Path("frontend/app.css").read_text()
+
+# Preview is demand-driven and slider persistence is coalesced.
+assert "const orbPreviewVisible = () =>" in frontend
+assert "rect.bottom > 0 && rect.top < window.innerHeight" in frontend
+assert "event?.type === \"input\" ? 420 : 0" in frontend
+assert 'id="orb-preview-card" role="group"' in settings_html
+assert ".orb-studio-demo{" not in Path("frontend/app.css").read_text()
