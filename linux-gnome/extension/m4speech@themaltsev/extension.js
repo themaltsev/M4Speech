@@ -31,9 +31,8 @@ export default class M4SpeechExtension extends Extension{
         this._area=new St.DrawingArea({style_class:'m4speech-native-orb',width:34,height:Math.max(12,Main.panel.height-4),y_expand:true,y_align:Clutter.ActorAlign.CENTER});
         this._button.add_child(this._area);
         this._button.menu.addAction('Настройки',()=>this._command('settings'));
-        this._button.menu.addAction('Остановить озвучивание',()=>this._command('stop'));
         this._button.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        this._button.menu.addAction('Выход',()=>this._command('quit'));
+        this._button.menu.addAction('Закрыть',()=>this._command('quit'));
         this._area.connect('repaint',area=>{
             const cr=area.get_context();
             try{if(this._state){const [w,h]=area.get_surface_size();if(w>0&&h>0){paintOrb(cr,w,h,this._state,this._motion.step(this._state,now()));this._painted=true;const t=now();this._fpsFrames++;const dt=t-this._fpsAt;if(dt>=1){this._fps=this._fpsFrames/dt;this._fpsFrames=0;this._fpsAt=t;}}}}

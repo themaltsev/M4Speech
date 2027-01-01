@@ -551,19 +551,14 @@ class Runtime:
                 "warning": "; ".join(errors) if errors else ""}
 
     def _show_orb_context_menu(self, x: int, y: int) -> None:
-        """Show the tray's command set when the taskbar orb is right-clicked."""
+        """Show the orb's minimal right-click menu."""
         import tkinter as tk
 
         self.log.info("Activity orb context menu opened")
         menu = tk.Menu(self.root, tearoff=False)
         menu.add_command(label="Настройки", command=lambda: self.commands.put(("settings", None)))
-        menu.add_command(label=self.tray_status, state="disabled")
-        menu.add_command(label=f"Хоткей: {self.hotkey.spec or 'не активен'}", state="disabled")
-        menu.add_command(label=f"Движок: {self.config.get('TTS_ENGINE', 'piper')}", state="disabled")
         menu.add_separator()
-        menu.add_command(label="Остановить озвучивание",
-                         command=lambda: self.commands.put(("stop_speech", None)))
-        menu.add_command(label="Выход", command=lambda: self.commands.put(("quit", "orb-menu")))
+        menu.add_command(label="Закрыть", command=lambda: self.commands.put(("quit", "orb-menu")))
         try:
             menu.tk_popup(x, y)
         finally:
