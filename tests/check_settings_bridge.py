@@ -163,7 +163,7 @@ assert 'requestedMode, elapsedMs' in frontend
 assert '"demo_seconds": tick.seconds' in python_api
 assert '"timer_elapsed_ms": timer_elapsed_ms' in python_api
 
-assert 'if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo)) continue;' in frontend
+assert 'if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo) || !orbPreviewVisible()) continue;' in frontend
 
 # Audio-reactive orb is opt-in for system playback and independently saved.
 assert 'id="orb-system-audio"' in settings_html
@@ -179,7 +179,7 @@ for name in ("orb-timer-demo", "orb-demo-toggle"):
 assert "event.currentTarget.checked" in frontend
 assert 'orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;' in frontend
 assert 'id="orb-studio-image"' in settings_html
-assert '#orb-studio .orb-palette-grid{grid-template-columns:repeat(4' in Path("frontend/app.css").read_text()
+assert '.orb-palette-grid{display:grid;grid-template-columns:repeat(4' in Path("frontend/app.css").read_text()
 
 # Preview is demand-driven and slider persistence is coalesced.
 assert "const orbPreviewVisible = () =>" in frontend
