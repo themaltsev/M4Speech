@@ -550,19 +550,71 @@ class Runtime:
         return {"ok": True, "cleared": cleared,
                 "warning": "; ".join(errors) if errors else ""}
 
+    def _dismiss_orb_context_menu(self) -> None:
+        """Dismiss the popup and release its local grab, if any."""
+        import tkinter as tk
+        menu = getattr(self, "_orb_context_popup", None)
+        self._orb_context_popup = None
+        if menu is None:
+            return
+        try:
+            if menu.grab_current() == menu:
+                menu.grab_release()
+            menu.destroy()
+        except tk.TclError:
+            pass
+
     def _show_orb_context_menu(self, x: int, y: int) -> None:
-        """Show the orb's minimal right-click menu."""
+        """Show a topmost, dismissible menu without a system-wide mouse hook."""
         import tkinter as tk
 
-        self.log.info("Activity orb context menu opened")
-        menu = tk.Menu(self.root, tearoff=False)
-        menu.add_command(label="Настройки", command=lambda: self.commands.put(("settings", None)))
-        menu.add_separator()
-        menu.add_command(label="Закрыть", command=lambda: self.commands.put(("quit", "orb-menu")))
-        try:
-            menu.tk_popup(x, y)
-        finally:
-            menu.grab_release()
+        self._dismiss_orb_context_menu()
+        popup = tk.Toplevel(self.root)
+        self._orb_context_popup = popup
+        popup.withdraw()
+        popup.overrideredirect(True)
+        popup.attributes("-topmost", True)
+        popup.configure(bg="#d4d4d4")
+        frame = tk.Frame(popup, bg="#f6f6f6", bd=1, relief="solid")
+        frame.pack(fill="both", expand=True)
+
+        def action(command, payload=None):
+            self._dismiss_orb_context_menu()
+            self.commands.put((command, payload))
+
+        for label, command, payload in (
+            ("Настройки", "settings", None),
+            ("Закрыть", "quit", "orb-menu"),
+        ):
+            button = tk.Label(frame, text=label, anchor="w", padx=18, pady=6,
+                              bg="#f6f6f6", fg="#161616", cursor="hand2")
+            button.pack(fill="x", expand=True)
+            button.bind("<Enter>", lambda e: e.widget.configure(bg="#e4e4e4"))
+            button.bind("<Leave>", lambda e: e.widget.configure(bg="#f6f6f6"))
+            button.bind("<ButtonRelease-1>", lambda e, c=command, p=payload: action(c, p))
+
+        popup.update_idletasks()
+        width, height = popup.winfo_reqwidth(), popup.winfo_reqheight()
+        screen_w, screen_h = popup.winfo_screenwidth(), popup.winfo_screenheight()
+        popup.geometry(f"+{max(0, min(int(x), screen_w - width))}+{max(0, min(int(y), screen_h - height))}")
+        popup.deiconify()
+        popup.lift()
+        popup.focus_force()
+
+        # A local Tk grab makes clicks outside the popup dismiss it. It does
+        # not hook, block, or inspect the global Windows mouse event stream.
+        def dismiss_if_outside(event):
+            if not (popup.winfo_rootx() <= event.x_root < popup.winfo_rootx() + popup.winfo_width()
+                    and popup.winfo_rooty() <= event.y_root < popup.winfo_rooty() + popup.winfo_height()):
+                self._dismiss_orb_context_menu()
+
+        popup.bind("<ButtonPress>", dismiss_if_outside, add=True)
+        popup.bind("<Escape>", lambda _event: self._dismiss_orb_context_menu())
+        popup.bind("<FocusOut>", lambda _event: popup.after_idle(
+            lambda: self._dismiss_orb_context_menu()
+            if self._orb_context_popup is popup and popup.focus_get() is None else None))
+        popup.grab_set()
+        self.log.info("Activity orb topmost context menu opened")
 
     def _notify(self, message, title="M4Speech"):
         from windows.notifications import notify
@@ -1229,6 +1281,7 @@ class Runtime:
     def close(self, reason: str = "runtime request") -> None:
         self.log.info("M4Speech runtime shutdown requested reason=%s", reason)
         self.closing = True
+        self._dismiss_orb_context_menu()
         self.output_monitor_stop.set()
         self.diagnostic_stop.set()
         if self.orb_renderer:

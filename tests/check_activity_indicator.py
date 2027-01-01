@@ -301,5 +301,12 @@ with TemporaryDirectory() as d:
 print("System-audio orb: idle music, speech-only toggle and timer isolation: OK")
 
 # The orb's context menu intentionally exposes only settings and close.
-assert 'menu.add_command(label="Закрыть"' in Path("windows/app.py").read_text(encoding="utf-8")
-assert 'menu.add_command(label="Настройки"' in Path("windows/app.py").read_text(encoding="utf-8")
+assert '("Настройки", "settings", None)' in Path("windows/app.py").read_text(encoding="utf-8")
+assert '("Закрыть", "quit", "orb-menu")' in Path("windows/app.py").read_text(encoding="utf-8")
+
+# Orb context menu is a topmost transient window with outside-click dismissal.
+_menu_source = Path("windows/app.py").read_text(encoding="utf-8")
+assert 'popup.attributes("-topmost", True)' in _menu_source
+assert 'popup.grab_set()' in _menu_source
+assert 'popup.bind("<Escape>"' in _menu_source
+assert 'popup.bind("<ButtonPress>", dismiss_if_outside' in _menu_source
