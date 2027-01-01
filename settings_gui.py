@@ -57,8 +57,84 @@ def autostart_path() -> Path:
 def enabled_at_startup() -> bool:
     target = autostart_path()
     if platform.system() == "Windows":
-        return target.exists() or legacy_autostart_path().exists()
+        # A stale shortcut must not make the toggle report a working startup.
+        return _windows_task_valid()
     return target.exists()
+
+
+WINDOWS_TASK_NAME = "M4Speech Logon"
+
+
+def _windows_launch_command() -> tuple[Path, str, Path]:
+    if getattr(sys, "frozen", False):
+        executable = Path(sys.executable).resolve()
+        return executable, "--background", executable.parent
+    executable = Path(sys.executable).resolve()
+    script = Path(__file__).resolve().parent / "windows" / "speech.py"
+    return executable, f'"{script}" tray', script.parent.parent
+
+
+def _windows_task(script: str, *, check: bool = True) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        env=dict(os.environ, M4SPEECH_TASK_NAME=WINDOWS_TASK_NAME),
+        capture_output=True, text=True, check=check,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
+def _windows_task_valid() -> bool:
+    """A task is enabled only if its executable and arguments match this build."""
+    executable, arguments, _ = _windows_launch_command()
+    script = """
+$task = Get-ScheduledTask -TaskName $env:M4SPEECH_TASK_NAME -TaskPath '\\' -ErrorAction SilentlyContinue
+if ($null -eq $task -or $task.State -eq 'Disabled') { exit 1 }
+$action = $task.Actions | Select-Object -First 1
+if ($action.Execute -ne $env:M4SPEECH_TARGET -or $action.Arguments -ne $env:M4SPEECH_ARGS) { exit 1 }
+"""
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+            env=dict(os.environ, M4SPEECH_TASK_NAME=WINDOWS_TASK_NAME,
+                     M4SPEECH_TARGET=str(executable), M4SPEECH_ARGS=arguments),
+            capture_output=True, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return result.returncode == 0 and executable.is_file()
+    except OSError:
+        return False
+
+
+def _windows_set_task(enabled: bool) -> None:
+    if enabled:
+        executable, arguments, working_dir = _windows_launch_command()
+        if not executable.is_file():
+            raise FileNotFoundError(executable)
+        script = """
+$ErrorActionPreference = 'Stop'
+$action = New-ScheduledTaskAction -Execute $env:M4SPEECH_TARGET -Argument $env:M4SPEECH_ARGS -WorkingDirectory $env:M4SPEECH_WORKDIR
+$principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero)
+Register-ScheduledTask -TaskName $env:M4SPEECH_TASK_NAME -TaskPath '\\' -Action $action -Principal $principal -Settings $settings -Force | Out-Null
+"""
+        env = dict(os.environ, M4SPEECH_TASK_NAME=WINDOWS_TASK_NAME,
+                   M4SPEECH_TARGET=str(executable), M4SPEECH_ARGS=arguments,
+                   M4SPEECH_WORKDIR=str(working_dir))
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+                       check=True, env=env, capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if not _windows_task_valid():
+            raise RuntimeError("Не удалось проверить задание автозапуска M4Speech")
+        autostart_path().unlink(missing_ok=True)
+        legacy_autostart_path().unlink(missing_ok=True)
+    else:
+        _windows_task("""
+$ErrorActionPreference = 'Stop'
+$task = Get-ScheduledTask -TaskName $env:M4SPEECH_TASK_NAME -TaskPath '\\' -ErrorAction SilentlyContinue
+if ($null -ne $task) { Unregister-ScheduledTask -InputObject $task -Confirm:$false }
+""")
+        autostart_path().unlink(missing_ok=True)
+        legacy_autostart_path().unlink(missing_ok=True)
 
 
 def legacy_autostart_path() -> Path:
@@ -84,7 +160,9 @@ def migrate_autostart_shortcut() -> None:
 
 
 def set_autostart(enabled: bool) -> None:
-    migrate_autostart_shortcut()
+    if platform.system() == "Windows":
+        _windows_set_task(enabled)
+        return
     target = autostart_path()
     if not enabled:
         if platform.system() == "Darwin":
@@ -94,27 +172,6 @@ def set_autostart(enabled: bool) -> None:
             legacy_autostart_path().unlink(missing_ok=True)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
-    if platform.system() == "Windows":
-        if getattr(sys, "frozen", False):
-            executable = Path(sys.executable).resolve()
-            arguments = "--background"
-            working_dir = str(executable.parent)
-        else:
-            executable = Path(sys.executable).resolve()
-            script = Path(__file__).resolve().parent / "windows" / "speech.py"
-            arguments = f'"{script}" tray'
-            working_dir = str(script.parent.parent)
-        command = (
-            "$w=New-Object -ComObject WScript.Shell; "
-            "$s=$w.CreateShortcut($env:M4SPEECH_SHORTCUT); "
-            "$s.TargetPath=$env:M4SPEECH_TARGET; $s.Arguments=$env:M4SPEECH_ARGS; "
-            "$s.WorkingDirectory=$env:M4SPEECH_WORKDIR; $s.Save()"
-        )
-        env = dict(os.environ, M4SPEECH_SHORTCUT=str(target), M4SPEECH_TARGET=str(executable),
-                   M4SPEECH_ARGS=arguments, M4SPEECH_WORKDIR=working_dir)
-        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-                       check=True, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return
     if platform.system() == "Linux":
         root = Path(__file__).resolve().parent
         tray = root / "linux-gnome/bin/speak-tray"

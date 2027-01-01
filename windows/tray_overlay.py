@@ -55,11 +55,10 @@ class TrayActivityOverlay:
         self._fullscreen_hidden = False
         self._fullscreen_candidate = None
         self._fullscreen_candidate_since = 0.0
-        self._mouse_hook = None
-        self._mouse_hook_proc = None
-        self._mouse_hook_thread_id = 0
-        self._mouse_hook_thread = None
-        self._consume_right_button_up = False
+        self._raw_mouse_registered = False
+        self._raw_mouse_hwnd = 0
+        self._raw_mouse_old_proc = None
+        self._raw_mouse_proc = None
         self._tk_hwnd = self.window.winfo_id()
         self._window_hwnd = self._resolve_native_hwnd()
         self.window.bind("<Map>", lambda _event: self._log_window_event("map"), add=True)
@@ -67,17 +66,10 @@ class TrayActivityOverlay:
         self.log.info("Activity orb overlay initialized hwnd=%s tk_hwnd=%s state=%s",
                       self._window_hwnd, self._tk_hwnd, self.window.state())
         self._install_foreground_hook()
-        # The orb is a click-through layered window, so Tk never receives its
-        # mouse events. Detect right-clicks using the existing lightweight
-        # native hook; left-clicks are passed through unchanged. Allow users
-        # to opt out if their environment has a conflicting mouse utility.
-        if self.context_menu_callback and os.environ.get("M4SPEECH_ORB_MOUSE_HOOK") != "0":
-            self._mouse_hook_thread = threading.Thread(
-                target=self._mouse_hook_loop, name="m4speech-orb-mouse-hook", daemon=True)
-            self._mouse_hook_thread.start()
-            self.log.info("Orb right-click context menu enabled (set M4SPEECH_ORB_MOUSE_HOOK=0 to disable)")
-        else:
-            self.log.info("Orb right-click context menu disabled")
+        # Raw Input is delivered to our HWND without intercepting or delaying
+        # system mouse events. The layered orb remains click-through.
+        if self.context_menu_callback:
+            self._install_raw_mouse_input()
 
     def _show_context_menu(self, event):
         if self.context_menu_callback:
@@ -497,71 +489,104 @@ class TrayActivityOverlay:
             self._log_exception_throttled("restore-last-position", "Activity orb could not restore its last position")
             return False
 
-    def _mouse_hook_loop(self) -> None:
-        """Detect right-clicks over the click-through orb without blocking left-clicks."""
-        stage = "load Win32 libraries"
+    def _install_raw_mouse_input(self) -> None:
+        """Receive right-button events without a global low-level mouse hook."""
         try:
+            import win32con
+            import win32gui
+
+            class RawInputDevice(ctypes.Structure):
+                _fields_ = [("usage_page", wintypes.USHORT),
+                            ("usage", wintypes.USHORT),
+                            ("flags", wintypes.DWORD),
+                            ("target", wintypes.HWND)]
+
             user32 = ctypes.WinDLL("user32", use_last_error=True)
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            lresult = ctypes.c_ssize_t
-            hook_type = ctypes.WINFUNCTYPE(lresult, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
+            # Raw Input is registered on Tk's top-level native HWND.
+            hwnd = self._resolve_native_hwnd()
+            pointer = ctypes.c_ssize_t
+            proc_type = ctypes.WINFUNCTYPE(pointer, wintypes.HWND, wintypes.UINT,
+                                          wintypes.WPARAM, wintypes.LPARAM)
+            user32.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, pointer]
+            user32.SetWindowLongPtrW.restype = pointer
+            user32.CallWindowProcW.argtypes = [pointer, wintypes.HWND, wintypes.UINT,
+                                                wintypes.WPARAM, wintypes.LPARAM]
+            user32.CallWindowProcW.restype = pointer
+            user32.GetRawInputData.argtypes = [wintypes.HANDLE, wintypes.UINT,
+                                                ctypes.c_void_p, ctypes.POINTER(wintypes.UINT),
+                                                wintypes.UINT]
+            user32.GetRawInputData.restype = wintypes.UINT
+            user32.RegisterRawInputDevices.argtypes = [ctypes.POINTER(RawInputDevice),
+                                                        wintypes.UINT, wintypes.UINT]
+            user32.RegisterRawInputDevices.restype = wintypes.BOOL
+            user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+            user32.GetCursorPos.restype = wintypes.BOOL
+            header_size = ctypes.sizeof(wintypes.DWORD) * 2 + ctypes.sizeof(wintypes.HANDLE) * 2
+            self._raw_mouse_hwnd = hwnd
+            self._raw_mouse_user32 = user32
 
-            class Point(ctypes.Structure):
-                _fields_ = [("x", wintypes.LONG), ("y", wintypes.LONG)]
+            def wndproc(window, message, wparam, lparam):
+                if message == 0x00FF and self.visible and self._screen_rect:
+                    try:
+                        size = wintypes.UINT(0)
+                        if user32.GetRawInputData(lparam, 0x10000003, None,
+                                                 ctypes.byref(size), header_size) == 0 and size.value <= 4096:
+                            data = ctypes.create_string_buffer(size.value)
+                            if user32.GetRawInputData(lparam, 0x10000003, data,
+                                                     ctypes.byref(size), header_size) == size.value:
+                                # RAWINPUTHEADER.dwType=0 means mouse; the
+                                # button flags are 4 bytes into RAWMOUSE.
+                                if ctypes.c_uint32.from_buffer_copy(data.raw, 0).value == 0:
+                                    flags = ctypes.c_ushort.from_buffer_copy(data.raw, header_size + 4).value
+                                    if flags & 0x0004:  # RI_MOUSE_RIGHT_BUTTON_DOWN
+                                        point = wintypes.POINT()
+                                        if user32.GetCursorPos(ctypes.byref(point)):
+                                            left, top, right, bottom = self._screen_rect
+                                            if left <= point.x < right and top <= point.y < bottom:
+                                                self.root.after_idle(self._show_context_menu_at,
+                                                                     int(point.x), int(point.y))
+                    except Exception:
+                        self.log.exception("Orb raw mouse event failed")
+                return user32.CallWindowProcW(self._raw_mouse_old_proc, window,
+                                               message, wparam, lparam)
 
-            user32.SetWindowsHookExW.argtypes = [ctypes.c_int, hook_type, wintypes.HINSTANCE, wintypes.DWORD]
-            user32.SetWindowsHookExW.restype = wintypes.HHOOK
-            user32.CallNextHookEx.argtypes = [wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM]
-            user32.CallNextHookEx.restype = lresult
-            user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
-            user32.GetMessageW.restype = ctypes.c_int
-            user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
-            user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
-            user32.PostThreadMessageW.argtypes = [wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
-            kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
-            kernel32.GetModuleHandleW.restype = wintypes.HMODULE
-            kernel32.GetCurrentThreadId.restype = wintypes.DWORD
-            self._mouse_hook_thread_id = kernel32.GetCurrentThreadId()
-
-            def callback(code, message, data):
-                if code >= 0 and message == 0x0205 and self._consume_right_button_up:
-                    self._consume_right_button_up = False
-                    return 1
-                if code >= 0 and message == 0x0204 and self.visible and self._screen_rect:
-                    point = ctypes.cast(data, ctypes.POINTER(Point)).contents
-                    left, top, right, bottom = self._screen_rect
-                    if left <= point.x < right and top <= point.y < bottom:
-                        x, y = int(point.x), int(point.y)
-                        self.log.info("Activity orb context menu requested")
-                        self._consume_right_button_up = True
-                        try:
-                            self.root.after(0, lambda: self._show_context_menu_at(x, y))
-                        except tk.TclError:
-                            pass
-                        return 1
-                return user32.CallNextHookEx(self._mouse_hook, code, message, data)
-
-            self._mouse_hook_proc = hook_type(callback)
-            stage = "install low-level mouse hook"
-            self._mouse_hook = user32.SetWindowsHookExW(
-                14, self._mouse_hook_proc, kernel32.GetModuleHandleW(None), 0)
-            if not self._mouse_hook:
-                error = ctypes.get_last_error()
-                raise ctypes.WinError(error)
-            stage = "pump low-level mouse hook messages"
-            message = wintypes.MSG()
-            while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
-                user32.TranslateMessage(ctypes.byref(message))
-                user32.DispatchMessageW(ctypes.byref(message))
+            self._raw_mouse_proc = proc_type(wndproc)
+            ctypes.set_last_error(0)
+            old_proc = user32.SetWindowLongPtrW(hwnd, -4, ctypes.cast(self._raw_mouse_proc, pointer).value)
+            if not old_proc and ctypes.get_last_error():
+                raise ctypes.WinError(ctypes.get_last_error())
+            self._raw_mouse_old_proc = old_proc
+            device = RawInputDevice(1, 2, 0x00000100, hwnd)  # mouse, INPUTSINK
+            if not user32.RegisterRawInputDevices(ctypes.byref(device), 1, ctypes.sizeof(device)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            self._raw_mouse_registered = True
+            self.log.info("Orb context menu uses native Raw Input (no global mouse hook)")
         except Exception:
-            self.log.exception("Orb right-click hook failed at %s", stage)
-        finally:
-            if self._mouse_hook:
+            self.log.exception("Could not enable orb native right-click")
+            self._remove_raw_mouse_input()
+
+    def _remove_raw_mouse_input(self) -> None:
+        user32 = getattr(self, "_raw_mouse_user32", None)
+        if user32 is not None:
+            if self._raw_mouse_registered:
                 try:
-                    user32.UnhookWindowsHookEx(self._mouse_hook)
+                    class RawInputDevice(ctypes.Structure):
+                        _fields_ = [("usage_page", wintypes.USHORT),
+                                    ("usage", wintypes.USHORT),
+                                    ("flags", wintypes.DWORD),
+                                    ("target", wintypes.HWND)]
+                    device = RawInputDevice(1, 2, 0x00000001, None)  # RIDEV_REMOVE
+                    user32.RegisterRawInputDevices(ctypes.byref(device), 1, ctypes.sizeof(device))
                 except Exception:
-                    self.log.exception("Could not remove orb right-click hook")
-                self._mouse_hook = None
+                    self.log.exception("Could not unregister orb Raw Input")
+                self._raw_mouse_registered = False
+            if self._raw_mouse_old_proc is not None:
+                try:
+                    user32.SetWindowLongPtrW(self._raw_mouse_hwnd, -4, self._raw_mouse_old_proc)
+                except Exception:
+                    self.log.exception("Could not restore orb window procedure")
+                self._raw_mouse_old_proc = None
+        self._raw_mouse_proc = None
 
     def _show_context_menu_at(self, x: int, y: int) -> None:
         if self.visible and self.context_menu_callback:
@@ -815,13 +840,7 @@ class TrayActivityOverlay:
     def close(self) -> None:
         self.log.info("Activity orb cleanup started visible=%s rect=%s", self.visible, self._screen_rect)
         self.visible = False
-        if self._mouse_hook_thread_id:
-            try:
-                import win32con
-                import win32api
-                win32api.PostThreadMessage(self._mouse_hook_thread_id, win32con.WM_QUIT, 0, 0)
-            except Exception:
-                pass
+        self._remove_raw_mouse_input()
         if self._timer is not None:
             try:
                 self.root.after_cancel(self._timer)

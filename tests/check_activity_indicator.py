@@ -236,9 +236,10 @@ print("Orb transitions and per-second digit animations: OK")
 # contention with the Pillow renderer. The normal tray menu remains available.
 from pathlib import Path as _Path
 _overlay_source = _Path("windows/tray_overlay.py").read_text(encoding="utf-8")
-assert 'os.environ.get("M4SPEECH_ORB_MOUSE_HOOK") != "0"' in _overlay_source
-assert 'context_menu_callback and os.environ.get("M4SPEECH_ORB_MOUSE_HOOK") != "0"' in _overlay_source
-assert 'self._mouse_hook_thread.start()' in _overlay_source
+assert 'self._install_raw_mouse_input()' in _overlay_source
+assert 'RegisterRawInputDevices' in _overlay_source
+assert 'self._remove_raw_mouse_input()' in _overlay_source
+assert 'SetWindowsHookExW' not in _overlay_source
 assert 'self.icon = pystray.Icon' in _Path("windows/app.py").read_text(encoding="utf-8")
 print("Cursor safety: global mouse hook opt-in only; standard tray menu retained: OK")
 
