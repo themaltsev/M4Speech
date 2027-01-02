@@ -229,6 +229,12 @@ jobs:
             echo "Release $tag already exists; refusing to overwrite it" >&2
             exit 1
           fi
+          existing_draft="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft == true) | [.id, .tag_name] | @tsv' | awk -F '\t' -v tag="$tag" '$2 == tag { print $1 }')"
+          if [[ -n "$existing_draft" ]]; then
+            echo "Draft release $tag already exists; refusing to create a duplicate" >&2
+            exit 1
+          fi
           existing_tag="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")"
           if [[ -n "$existing_tag" ]]; then
             echo "Git tag $tag already exists; refusing to replace it" >&2
@@ -241,9 +247,16 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "M4Speech $tag" \
             --notes "M4Speech Windows, Ubuntu and macOS installers. SHA256SUMS covers all four verified artifacts."
-          names="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort | join("|")')"
+          release_ids="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft == true) | [.id, .tag_name] | @tsv' | awk -F '\t' -v tag="$tag" '$2 == tag { print $1 }')"
+          mapfile -t release_ids <<< "$release_ids"
+          if [[ "${#release_ids[@]}" -ne 1 || -z "${release_ids[0]}" ]]; then
+            echo "Could not uniquely resolve draft release $tag after creation" >&2
+            exit 1
+          fi
+          release_id="${release_ids[0]}"
+          names="$(gh api "repos/$GITHUB_REPOSITORY/releases/$release_id" --jq '[.assets[].name] | sort | join("|")')"
           expected="$(printf '%s\n' M4SPEECH.exe M4SPEECH-Setup.exe "M4Speech_${M4SPEECH_VERSION}_all.deb" "M4Speech-${M4SPEECH_VERSION}-macOS.dmg" SHA256SUMS | LC_ALL=C sort | paste -sd '|' -)"
           [[ "$names" == "$expected" ]] || { echo "Draft release asset set mismatch" >&2; exit 1; }
-          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id')"
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false >/dev/null
           echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
