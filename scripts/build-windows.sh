@@ -15,7 +15,8 @@ python3 scripts/download_voice.py --windows "$ROOT/dist/models"
 win "$win_python" -m pip install -r requirements-piper.txt -r requirements-edge.txt -r requirements-windows.txt pyinstaller
 win "$win_python" -m PyInstaller --clean --noconfirm --onefile --windowed \
   --name M4Speech-Portable --icon resources/m4-speech.ico --paths . \
-  --collect-all edge_tts --collect-all piper --collect-all onnxruntime \
+  --additional-hooks-dir scripts/pyinstaller-hooks \
+  --collect-all edge_tts --collect-all onnxruntime \
   --collect-all webview --collect-all av --collect-all pygame \
   --collect-all pystray --collect-all PIL --collect-all pywinauto \
   --collect-all comtypes --collect-all soundcard \
