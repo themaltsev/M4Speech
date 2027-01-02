@@ -1,260 +1,238 @@
-name: Windows portable and installer
+name: M4Speech cross-platform build
+
+run-name: M4Speech v${{ inputs.version }} (publish=${{ inputs.publish }})
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-    paths:
-      - 'windows/**'
-      - 'resources/**'
-      - 'install-linux.sh'
-      - 'install-mac.sh'
-      - 'linux-gnome/**'
-      - 'macos/**'
-      - 'packaging/**'
-      - 'README.md'
-      - 'settings_gui.py'
-      - 'updates.py'
-      - 'requirements-piper.txt'
-      - 'requirements-edge.txt'
-      - 'requirements-windows.txt'
-      - 'scripts/download_voice.py'
-      - '.github/workflows/windows-installer.yml'
   workflow_dispatch:
+    inputs:
+      version:
+        description: Release/build version (X.Y.Z)
+        required: true
+        type: string
+      publish:
+        description: Publish a GitHub Release after every build and checksum passes
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
+concurrency:
+  group: m4speech-release-${{ inputs.version }}
+  cancel-in-progress: false
+
 jobs:
-  build:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      M4SPEECH_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate release input and build scripts
+        run: |
+          python3 - <<'PY'
+          import os, re
+          version = os.environ['M4SPEECH_VERSION']
+          if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
+              raise SystemExit('version must use X.Y.Z without leading zeroes')
+          print(f'Build version: {version}')
+          PY
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo 'Run this workflow from main' >&2; exit 1; }
+          bash -n scripts/*.sh packaging/deb/*.sh packaging/macos/*.sh install-linux.sh install-mac.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          for path in [*Path('scripts/pyinstaller-hooks').glob('*.py'),
+                       Path('scripts/set_version.py'), Path('scripts/release_artifacts.py'),
+                       Path('scripts/verify_windows_bundle.py')]:
+              compile(path.read_text(encoding='utf-8'), str(path), 'exec')
+          print('Python hook and release helper syntax: OK')
+          PY
+
+  windows:
+    needs: validate
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Embed source commit identity
-        shell: pwsh
-        run: Set-Content -Path build_identity.py -Value "COMMIT_SHA = '$env:GITHUB_SHA'" -Encoding ascii
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Install app dependencies and packager
-        run: python -m pip install -r requirements-piper.txt -r requirements-edge.txt -r requirements-windows.txt pyinstaller
-      - name: Verify incremental Edge decoding and cancellation
+          architecture: x64
+      - name: Build and smoke-test on native Windows x64
         shell: pwsh
-        run: |
-          $env:SDL_AUDIODRIVER = 'dummy'
-          $env:PYTHONPATH = '.'
-          python tests/check_edge_stream.py
-          python tests/check_activity_indicator.py
-          python tests/check_voice_labels.py
-          python tests/check_settings_bridge.py
-          python tests/check_download_voice.py
-          python tests/check_linux_orb.py
-          python tests/check_linux_updates.py
-      - name: Download Russian local voices for Windows
-        run: python scripts/download_voice.py --windows dist/models
-      - name: Verify Piper can synthesize the local voice
-        run: >-
-          python -c "import wave; from piper import PiperVoice; v=PiperVoice.load('dist/models/ru_RU-irina-medium.onnx'); f=wave.open('smoke.wav','wb'); v.synthesize_wav('Проверка локальной модели',f); f.close()"
-      - name: Build portable Windows executable
-        run: >-
-          pyinstaller --clean --noconfirm --onefile --windowed
-          --name M4Speech-Portable
-          --icon resources/m4-speech.ico
-          --paths .
-          --collect-all edge_tts --collect-all piper --collect-all onnxruntime
-          --collect-all webview
-          --collect-all av --collect-all pygame --collect-all pystray --collect-all PIL
-          --collect-all pywinauto --collect-all comtypes
-          --collect-all soundcard
-          --add-data "resources/m4-speech.png;resources" --add-data "resources/m4-speech-playing.png;resources"
-          --add-data "frontend;frontend"
-          --add-data "resources/speech-preparing.svg;resources"
-          --add-data "resources/speech-playing.svg;resources"
-          --add-data "resources/speech-cancelled.svg;resources"
-          --add-data "resources/sounds/speech-start.wav;resources/sounds"
-          --add-data "resources/sounds/speech-cancel.wav;resources/sounds"
-          --add-data "dist/models/ru_RU-irina-medium.onnx;models"
-          --add-data "dist/models/ru_RU-irina-medium.onnx.json;models"
-          --add-data "dist/models/ru_RU-denis-medium.onnx;models"
-          --add-data "dist/models/ru_RU-denis-medium.onnx.json;models"
-          --add-data "dist/models/ru_RU-dmitri-medium.onnx;models"
-          --add-data "dist/models/ru_RU-dmitri-medium.onnx.json;models"
-          --add-data "dist/models/ru_RU-ruslan-medium.onnx;models"
-          --add-data "dist/models/ru_RU-ruslan-medium.onnx.json;models"
-          --hidden-import keyboard --hidden-import tkinter --hidden-import tkinter.ttk
-          --hidden-import settings_webview --hidden-import windows.app --hidden-import windows.gui --hidden-import windows.hotkeys
-          --hidden-import windows.tray_overlay
-          --hidden-import updates
-          --hidden-import windows.processes --hidden-import windows.clipboard --hidden-import windows.cues
-          --hidden-import win32com.client --hidden-import win32com.client.dynamic
-          --hidden-import pythoncom --hidden-import pywintypes --hidden-import win32api
-          --hidden-import win32con --hidden-import win32gui --hidden-import win32process
-          --hidden-import onnxruntime.capi.onnxruntime_pybind11_state
-          windows/speech.py
-      - name: Stage branded portable executable
-        shell: pwsh
-        run: Copy-Item 'dist/M4Speech-Portable.exe' 'dist/M4SPEECH.exe'
-      - name: Compile per-user Windows installer
-        shell: pwsh
-        run: |
-          $iscc = (Get-Command 'ISCC.exe' -ErrorAction Stop).Source
-          $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          if ($version -notmatch '^\d+\.\d+\.\d+$') {
-            $version = (Select-String -Path 'updates.py' -Pattern '^CURRENT_VERSION = "([0-9.]+)"').Matches.Groups[1].Value
-          }
-          & $iscc "/DAppVersion=$version" 'windows/installer.iss'
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed: $LASTEXITCODE" }
-          if (-not (Test-Path 'dist/M4SPEECH-Setup.exe')) { throw 'Installer output is missing' }
-      - name: Smoke-test installed Windows app
-        shell: pwsh
-        run: |
-          $installDir = Join-Path $env:LOCALAPPDATA 'M4SPEECH'
-          $setup = (Resolve-Path 'dist/M4SPEECH-Setup.exe').Path
-          $result = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=desktopicon') -Wait -PassThru
-          if ($result.ExitCode -ne 0) { throw "Installer exited with code $($result.ExitCode)" }
-          $installed = Join-Path $installDir 'M4SPEECH.exe'
-          if (-not (Test-Path $installed)) { throw 'Installer did not install M4SPEECH.exe' }
-          $desktopShortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'M4Speech.lnk'
-          if (-not (Test-Path $desktopShortcut)) { throw 'Installer did not create the requested desktop shortcut' }
-          foreach ($mode in @('--verify-ui-runtime', '--verify-local-piper')) {
-            $check = Start-Process -FilePath $installed -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
-            if ($check.ExitCode -ne 0) { throw "Installed app mode $mode failed with exit code $($check.ExitCode)" }
-          }
-      - name: Verify packaged Windows audio backend
-        shell: pwsh
-        run: |
-          $exe = (Resolve-Path 'dist/M4Speech-Portable.exe').Path
-          foreach ($mode in @('--verify-ui-runtime', '--verify-audio-backend', '--verify-local-piper', '--verify-piper-voices', '--verify-windows-voices', '--verify-tray-icon')) {
-            $result = Start-Process -FilePath $exe -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
-            if ($result.ExitCode -ne 0) { throw "Packaged mode $mode failed with exit code $($result.ExitCode)" }
-          }
-          $portable = (Resolve-Path 'dist/M4SPEECH.exe').Path
-          foreach ($mode in @('--verify-ui-runtime', '--verify-tray-icon', '--verify-local-piper')) {
-            $result = Start-Process -FilePath $portable -ArgumentList $mode -Wait -PassThru -WindowStyle Hidden
-            if ($result.ExitCode -ne 0) { throw "Branded portable mode $mode failed with exit code $($result.ExitCode)" }
-          }
-          $marker = Join-Path $env:TEMP 'selected-text-speech-worker-smoke.txt'
-          Remove-Item $marker -Force -ErrorAction SilentlyContinue
-          $result = Start-Process -FilePath $exe -ArgumentList @('--verify-detached-worker', $marker) -Wait -PassThru -WindowStyle Hidden
-          if ($result.ExitCode -ne 0) { throw "Could not start independent one-file worker: $($result.ExitCode)" }
-          $deadline = (Get-Date).AddSeconds(90)
-          while (-not (Test-Path $marker) -and (Get-Date) -lt $deadline) {
-            Start-Sleep -Milliseconds 500
-          }
-          if (-not (Test-Path $marker)) {
-            throw 'Detached one-file worker did not finish local Piper synthesis'
-          }
-          Remove-Item $marker -Force
-      - uses: actions/upload-artifact@v4
+        env:
+          M4SPEECH_VERSION: ${{ inputs.version }}
+        run: ./scripts/build-windows.ps1 -Version $env:M4SPEECH_VERSION
+      - uses: actions/upload-artifact@v7
         with:
-          name: M4SPEECH-Windows
+          name: M4Speech-Windows-v${{ inputs.version }}-${{ github.run_id }}
           path: |
             dist/M4SPEECH.exe
             dist/M4SPEECH-Setup.exe
+            dist/windows.SHA256SUMS
           if-no-files-found: error
           retention-days: 30
-  build-deb:
+          overwrite: true
+
+  ubuntu:
+    needs: validate
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Verify Linux update and indicator contracts
+          architecture: x64
+      - name: Install Linux test dependency
+        run: python -m pip install --disable-pip-version-check Pillow
+      - name: Build and inspect real Debian package
+        env:
+          M4SPEECH_VERSION: ${{ inputs.version }}
+          M4SPEECH_OUTPUT_DIR: dist
+          PYTHONPATH: .
+          SDL_AUDIODRIVER: dummy
+          PYTHONDONTWRITEBYTECODE: '1'
         run: |
-          python3 -m pip install Pillow
-          PYTHONPATH=. python3 tests/check_linux_updates.py
-          PYTHONPATH=. python3 tests/check_linux_orb.py
-          PYTHONPATH=. python3 tests/check_linux_extension_lifecycle.py
-          bash -n install-linux.sh
-          python3 -m py_compile packaging/deb/install_gnome_extension.py
-      - name: Build Ubuntu GNOME package
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            version="$(sed -n 's/^CURRENT_VERSION = "\([^"]*\)"/\1/p' updates.py)"
-          fi
-          bash packaging/deb/build-deb.sh "$version" dist
-      - name: Inspect Debian package payload
-        run: |
-          dpkg-deb --info dist/M4Speech_*_all.deb
-          dpkg-deb --contents dist/M4Speech_*_all.deb
-          bash -n packaging/deb/*.sh
-      - uses: actions/upload-artifact@v4
+          bash scripts/build-linux.sh --force
+          python scripts/release_artifacts.py manifest --root dist --manifest linux.SHA256SUMS --files "M4Speech_${M4SPEECH_VERSION}_all.deb"
+      - uses: actions/upload-artifact@v7
         with:
-          name: M4SPEECH-Ubuntu
-          path: dist/M4Speech_*_all.deb
+          name: M4Speech-Ubuntu-v${{ inputs.version }}-${{ github.run_id }}
+          path: |
+            dist/M4Speech_*_all.deb
+            dist/linux.SHA256SUMS
           if-no-files-found: error
           retention-days: 30
-  build-dmg:
-    runs-on: macos-15-intel
+          overwrite: true
+
+  macos:
+    needs: validate
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Build macOS installer disk image
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            version="$(sed -n 's/^CURRENT_VERSION = "\([^"]*\)"/\1/p' updates.py)"
-          fi
-          bash packaging/macos/build-dmg.sh "$version" dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          name: M4SPEECH-macOS
-          path: dist/M4Speech-*-macOS.dmg
+          python-version: '3.12'
+      - name: Build a genuine macOS disk image
+        env:
+          M4SPEECH_VERSION: ${{ inputs.version }}
+          M4SPEECH_OUTPUT_DIR: dist
+        run: |
+          bash scripts/build-mac.sh --force
+          dmg="dist/M4Speech-${M4SPEECH_VERSION}-macOS.dmg"
+          hdiutil verify "$dmg"
+          mount_point="$(mktemp -d)"
+          trap 'hdiutil detach "$mount_point" -quiet >/dev/null 2>&1 || true; rmdir "$mount_point" 2>/dev/null || true' EXIT
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount_point" "$dmg"
+          python3 - "$mount_point/M4Speech Installer.app/Contents/Info.plist" "$mount_point/M4Speech Installer.app/Contents/Resources/source/updates.py" "$M4SPEECH_VERSION" <<'PY'
+          import ast, plistlib, sys
+          from pathlib import Path
+          plist_path, source_path, expected = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+          with plist_path.open('rb') as source:
+              info = plistlib.load(source)
+          if info.get('CFBundleShortVersionString') != expected or info.get('CFBundleVersion') != expected:
+              raise SystemExit('DMG Info.plist version mismatch')
+          tree = ast.parse(source_path.read_text(encoding='utf-8'))
+          values = [node.value.value for node in tree.body
+                    if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == 'CURRENT_VERSION' for target in node.targets)
+                    and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)]
+          if values != [expected]:
+              raise SystemExit(f'DMG embedded updater version mismatch: {values!r}')
+          print(f'Real DMG mounted; Info.plist and embedded code version={expected}')
+          PY
+          hdiutil detach "$mount_point" -quiet
+          rmdir "$mount_point"
+          trap - EXIT
+          python3 scripts/release_artifacts.py manifest --root dist --manifest macos.SHA256SUMS --files "M4Speech-${M4SPEECH_VERSION}-macOS.dmg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: M4Speech-macOS-v${{ inputs.version }}-${{ github.run_id }}
+          path: |
+            dist/M4Speech-*-macOS.dmg
+            dist/macos.SHA256SUMS
           if-no-files-found: error
           retention-days: 30
-  release:
-    needs: [build, build-deb, build-dmg]
-    # Release only tags or an explicit versioned release commit on main.
-    if: "${{ startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'release: v')) }}"
+          overwrite: true
+
+  collect:
+    needs: [validate, windows, ubuntu, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: M4Speech-Windows-v${{ inputs.version }}-${{ github.run_id }}
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: M4Speech-Ubuntu-v${{ inputs.version }}-${{ github.run_id }}
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: M4Speech-macOS-v${{ inputs.version }}-${{ github.run_id }}
+          path: dist
+      - name: Verify all platform manifests, versions, formats, and payloads
+        env:
+          M4SPEECH_VERSION: ${{ inputs.version }}
+        run: python3 scripts/release_artifacts.py release --root dist --version "$M4SPEECH_VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: M4Speech-release-v${{ inputs.version }}-${{ github.run_id }}
+          path: |
+            dist/M4SPEECH.exe
+            dist/M4SPEECH-Setup.exe
+            dist/M4Speech_${{ inputs.version }}_all.deb
+            dist/M4Speech-${{ inputs.version }}-macOS.dmg
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  publish:
+    if: ${{ inputs.publish && needs.collect.result == 'success' }}
+    needs: [collect]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          name: M4SPEECH-Windows
+          name: M4Speech-release-v${{ inputs.version }}-${{ github.run_id }}
           path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: M4SPEECH-Ubuntu
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: M4SPEECH-macOS
-          path: dist
-      - name: Resolve release version
-        id: release_version
-        shell: bash
+      - name: Verify collected artifacts before release creation
         env:
-          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+          M4SPEECH_VERSION: ${{ inputs.version }}
         run: |
-          version="$(sed -n 's/^CURRENT_VERSION = "\([0-9.]*\)"/\1/p' updates.py)"
-          tag="v$version"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            [[ "$GITHUB_REF_NAME" == "$tag" ]] || exit 1
-          else
-            [[ "$HEAD_MESSAGE" == "release: $tag" ]] || exit 1
+          sha256sum -c dist/SHA256SUMS
+          python3 scripts/release_artifacts.py verify-final --root dist --version "$M4SPEECH_VERSION"
+      - name: Publish without replacing an existing release or tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          M4SPEECH_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$M4SPEECH_VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; refusing to overwrite it" >&2
+            exit 1
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.release_version.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          name: M4SPEECH ${{ steps.release_version.outputs.tag }}
-          files: |
-            dist/M4SPEECH.exe
-            dist/M4SPEECH-Setup.exe
-            dist/M4Speech_*_all.deb
-            dist/M4Speech-*-macOS.dmg
-          body: |
-            M4SPEECH installers.
-
-            - Portable: download `M4SPEECH.exe` and run it; no installation required.
-            - Installer: download `M4SPEECH-Setup.exe` for a per-user Windows 10/11 x64 installation; administrator rights are not required.
-            - Ubuntu GNOME: install `M4Speech_<version>_all.deb` with App Center or `sudo apt install ./M4Speech_<version>_all.deb`; open M4Speech from the application menu to finish user setup.
-            - macOS: open `M4Speech-<version>-macOS.dmg`, move M4Speech Installer to Applications, and run it. Homebrew is required. The disk image is not signed or notarized.
-            - Ubuntu GNOME и macOS: инструкции установки — в [README](https://github.com/themaltsev/M4Speech#установка).
+          existing_tag="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+          if [[ -n "$existing_tag" ]]; then
+            echo "Git tag $tag already exists; refusing to replace it" >&2
+            exit 1
+          fi
+          gh release create "$tag" \
+            dist/M4SPEECH.exe dist/M4SPEECH-Setup.exe \
+            "dist/M4Speech_${M4SPEECH_VERSION}_all.deb" \
+            "dist/M4Speech-${M4SPEECH_VERSION}-macOS.dmg" dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "M4Speech $tag" \
+            --notes "M4Speech Windows, Ubuntu and macOS installers. SHA256SUMS covers all four verified artifacts."
+          names="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort | join("|")')"
+          expected="$(printf '%s\n' M4SPEECH.exe M4SPEECH-Setup.exe "M4Speech_${M4SPEECH_VERSION}_all.deb" "M4Speech-${M4SPEECH_VERSION}-macOS.dmg" SHA256SUMS | LC_ALL=C sort | paste -sd '|' -)"
+          [[ "$names" == "$expected" ]] || { echo "Draft release asset set mismatch" >&2; exit 1; }
+          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.id')"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false >/dev/null
+          echo "Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"

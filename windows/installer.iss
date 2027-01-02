@@ -1,9 +1,11 @@
 #define AppName "M4Speech"
 #ifndef AppVersion
-  #define AppVersion "1.3.100"
+  #error AppVersion must be supplied as /DAppVersion=X.Y.Z
 #endif
 #define AppExe "M4SPEECH.exe"
-#define SourceExe "M4Speech-Portable.exe"
+#ifndef SourceExe
+  #define SourceExe "..\dist\M4Speech-Portable.exe"
+#endif
 
 [Setup]
 AppId={{90C85A27-B6BB-4FD1-BB7E-6D9A1B711FAB}
@@ -34,7 +36,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "{userappdata}\selected-text-speech"
 
 [Files]
-Source: "..\dist\{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
+Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#AppExe}"; Flags: ignoreversion
 Source: "uninstall-windows.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
 [Tasks]

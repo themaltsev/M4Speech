@@ -14,6 +14,8 @@ source="$contents/Resources/source"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$source" "$output_dir"
 cp "$repo_dir/install-mac.sh" "$repo_dir/requirements-piper.txt" "$repo_dir/requirements-edge.txt" \
   "$repo_dir/settings_gui.py" "$repo_dir/updates.py" "$repo_dir/config.env" "$source/"
+# Set only the copy embedded in the DMG; the project checkout is untouched.
+python3 "$repo_dir/scripts/set_version.py" "$source/updates.py" "$version"
 mkdir -p "$source/macos" "$source/resources/sounds" "$source/scripts"
 cp "$repo_dir/macos/speech.py" "$source/macos/"
 cp "$repo_dir/resources/m4-speech.png" "$repo_dir/resources/m4-speech-template.png" "$source/resources/"

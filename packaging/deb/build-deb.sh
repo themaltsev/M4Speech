@@ -12,9 +12,12 @@ install_root="$package_root/usr/lib/m4speech"
 mkdir -p "$install_root/source" "$package_root/DEBIAN" "$package_root/usr/bin" \
   "$package_root/usr/share/applications" \
   "$package_root/usr/share/icons/hicolor/scalable/apps"
-tar --exclude=.git --exclude=.venv --exclude=.runtime --exclude=models \
-  --exclude=config.local.env --exclude=install-windows.exe --exclude=__pycache__ \
-  --exclude=dist --exclude=build -cf - -C "$repo_dir" . | tar -xf - -C "$install_root/source"
+# Package committed source only; never leak local config, Wine/build output, or
+# an untracked developer file into a public Debian package.
+git -C "$repo_dir" archive --format=tar HEAD | tar -xf - -C "$install_root/source"
+# Keep the embedded updater version aligned with this package without changing
+# the developer checkout (the helper edits only this staged copy).
+python3 "$repo_dir/scripts/set_version.py" "$install_root/source/updates.py" "$version"
 printf '%s\n' "$version" > "$install_root/VERSION"
 install -m 0755 "$repo_dir/packaging/deb/launch.sh" "$install_root/launch"
 install -m 0755 "$repo_dir/packaging/deb/open-setup.sh" "$install_root/open-setup"

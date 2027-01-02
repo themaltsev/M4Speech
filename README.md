@@ -189,7 +189,16 @@ cat article.txt | ./linux-gnome/bin/speak
 | **tests/** | Автоматические проверки |
 | **scripts/** | Подготовка сборок и ресурсов |
 
-**GitHub Actions** собирает Windows portable и installer, Ubuntu .deb и macOS .dmg, выполняя платформенные smoke-проверки. Публикация в GitHub Releases осуществляется через релизные события workflow, включая теги версии вида **v***.
+**GitHub Actions** собирает Windows portable и installer на native `windows-latest`, Ubuntu .deb на `ubuntu-24.04` и настоящий macOS .dmg на `macos-latest`; перед выдачей результатов проверяются архитектура, содержимое, версии и SHA-256. Workflow запускается вручную с указанной версией. Публикация выключена по умолчанию и возможна только после полного успеха всех платформ; существующий тег или GitHub Release не перезаписывается.
+
+Из Ubuntu проверить/собрать и скачать артефакты без публичной публикации:
+
+```bash
+bash scripts/build.sh --dry-run --no-publish --v X.Y.Z
+bash scripts/build.sh --no-publish --force --v X.Y.Z
+```
+
+Windows/PyInstaller под Wine больше не используется: Ubuntu запускает workflow и ждёт настоящие сборки на GitHub-hosted runners. Для явной публикации в GitHub Release нужен отдельный флаг `--publish`. Подробности — в [scripts/RELEASE-UBUNTU.md](scripts/RELEASE-UBUNTU.md).
 
 ## Известные ограничения и планы
 

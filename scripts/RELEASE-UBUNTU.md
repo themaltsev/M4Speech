@@ -1,19 +1,30 @@
-# Мультиплатформенный релиз с Ubuntu
-
-Из корня репозитория:
+# Build/release from Ubuntu
 
 ```bash
-sudo apt update && sudo apt install -y git python3
-# GitHub CLI: https://cli.github.com/manual/installation
-gh auth login
-bash scripts/release-from-ubuntu.sh --dry-run
-bash scripts/release-from-ubuntu.sh
+# Local, non-mutating checks; no workflow run and no version edit.
+bash scripts/build.sh --dry-run --no-publish --v 2.0.5
+
+# Build on native GitHub Actions runners and fetch the verified artifacts.
+bash scripts/build.sh --no-publish --force --v 2.0.5
 ```
 
-Скрипт **не собирает Windows/macOS на Ubuntu локально**. Он проверяет чистоту `main`, совпадение с `origin/main`, авторизацию GitHub CLI и отсутствие релизного тега, затем создаёт и отправляет аннотированный тег `vX.Y.Z` из `CURRENT_VERSION` в `updates.py`.
+`build.sh` dispatches the manual workflow `.github/workflows/windows-installer.yml`
+and waits for Windows x64, Ubuntu 24.04, and macOS builds. It downloads
+`M4SPEECH.exe`, `M4SPEECH-Setup.exe`, `M4Speech_X.Y.Z_all.deb`,
+`M4Speech-X.Y.Z-macOS.dmg`, and `SHA256SUMS` only after all platform manifests,
+versions, architectures, and package contents pass validation.
 
-Существующий workflow `.github/workflows/windows-installer.yml` запускает отдельные GitHub-hosted runners для Windows, Ubuntu 24.04 и macOS. После успешного выполнения всех трёх сборок публикуется **один GitHub Release** с `M4SPEECH.exe`, `M4SPEECH-Setup.exe`, `M4Speech_X.Y.Z_all.deb` и `M4Speech-X.Y.Z-macOS.dmg`.
+The workflow is manual-only; pushes and tags do not launch a release. Its
+`publish` input defaults to `false`; the CLI also defaults to no publication.
+Only pass `--publish` when a public Release is intended. Publication is last,
+requires a complete verified artifact set, and refuses an existing version tag
+or Release. No retry overwrites an already published Release.
 
-Перед следующим релизом увеличьте `CURRENT_VERSION` в `updates.py`, сделайте commit и push в `main`. Повторная публикация существующего тега запрещена. Если какая-либо сборка не проходит, публикация Release не выполняется.
-
-Проверка: `gh run list --workflow windows-installer.yml --limit 5`. Релизы: https://github.com/themaltsev/M4Speech/releases.
+The Ubuntu checkout must be `main` and match `origin/main`. GitHub CLI must be
+authorized for `themaltsev/M4Speech`; local preflight test dependencies from the
+project requirements must already be installed (the script does not install
+Ubuntu software). Commit and push the build-system changes before dispatch.
+Existing uncommitted local changes are preserved and are not included in the
+remote build. `--dry-run` never edits the version or starts Actions. `--force`
+only replaces the exact expected local output filenames and leaves other files
+alone.

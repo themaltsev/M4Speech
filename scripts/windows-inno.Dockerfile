@@ -1,3 +1,5 @@
+# Legacy isolated Inno-only image. The supported Windows EXE/Setup release build
+# does not use this Docker/Wine image; use windows-latest via build.sh instead.
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive WINEDEBUG=-all WINEPREFIX=/opt/wine-inno WINEARCH=win32
 RUN dpkg --add-architecture i386 \

@@ -485,6 +485,45 @@ def main() -> int:
         av.CodecContext.create("mp3", "r")
         console_print(f"winsound ready; pygame {pygame.version.ver}; WASAPI loopback module ready")
         return 0
+    if args == ["--verify-win32-backend"]:
+        import pythoncom
+        import pywintypes
+        import win32api
+        import win32con
+        import win32gui
+        import win32process
+        import win32com.client
+        if not win32api.GetWindowsDirectory() or not win32gui.GetDesktopWindow():
+            raise RuntimeError("Win32 API smoke test failed")
+        console_print(f"pywin32 from {pywintypes.__file__}; pythoncom {pythoncom.__name__} ready")
+        return 0
+    if args == ["--verify-edge-tts"]:
+        import edge_tts
+        if not callable(getattr(edge_tts, "Communicate", None)):
+            raise RuntimeError("Edge TTS Communicate API is not bundled")
+        console_print("Edge TTS package and Communicate API ready")
+        return 0
+    if args == ["--verify-webview-runtime"]:
+        import webview
+        if not callable(getattr(webview, "create_window", None)):
+            raise RuntimeError("pywebview create_window API is not bundled")
+        console_print("pywebview package and create_window API ready")
+        return 0
+    if args == ["--verify-tray-icon"]:
+        import pystray
+        from PIL import Image
+        assets = Path(getattr(sys, "_MEIPASS", APP_DIR)) / "resources"
+        images = []
+        for filename in ("m4-speech.png", "m4-speech-playing.png"):
+            with Image.open(assets / filename) as source:
+                image = source.convert("RGBA").resize((64, 64), Image.Resampling.LANCZOS)
+            if image.size != (64, 64):
+                raise RuntimeError(f"Invalid tray icon dimensions: {filename}")
+            images.append(image)
+        menu = pystray.Menu(pystray.MenuItem("Smoke test", lambda _icon, _item: None))
+        pystray.Icon("m4speech-smoke-test", images[0], "M4Speech", menu)
+        console_print("pystray icon object and both bundled tray images ready")
+        return 0
     if args == ["--verify-ui-runtime"]:
         import tkinter
         console_print(f"Tk {tkinter.Tcl().eval('info patchlevel')} ready")
