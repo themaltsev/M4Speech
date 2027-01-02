@@ -30,6 +30,18 @@ if (( !local_only && !dry )); then
   echo "Ошибка: перед публикацией закоммитьте tracked-изменения; для локальной сборки используйте --no-publish" >&2; exit 1;
  }
 fi
+# Validate all platforms and tests before modifying the application version.
+export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}" SDL_AUDIODRIVER=dummy
+for platform in windows linux mac; do
+ echo "Проверка окружения: $platform"
+ bash "$ROOT/scripts/build-$platform.sh" --dry-run
+done
+for test_file in tests/check_edge_stream.py tests/check_activity_indicator.py tests/check_voice_labels.py tests/check_settings_bridge.py tests/check_download_voice.py tests/check_linux_orb.py tests/check_linux_updates.py tests/check_linux_extension_lifecycle.py; do
+ echo "Проверка: $test_file"
+ python3 "$ROOT/$test_file"
+done
+bash -n "$ROOT"/scripts/*.sh "$ROOT"/packaging/deb/*.sh "$ROOT"/packaging/macos/*.sh
+if ((dry)); then echo "Preflight OK; version unchanged"; exit 0; fi
 # Keep the application's embedded version and every package version identical.
 # Preflight never writes to the working tree.
 if (( !dry )); then
@@ -68,9 +80,11 @@ fi
 for platform in windows linux mac; do
  echo "== Building $platform =="
  if ((dry)); then bash "$ROOT/scripts/build-$platform.sh" --dry-run
- else M4SPEECH_BUILD_OUTPUT="$OUT" bash "$ROOT/scripts/build-$platform.sh"; fi
+ else
+  args=(); ((force)) && args+=(--force)
+  M4SPEECH_VERSION="$VERSION" M4SPEECH_OUTPUT_DIR="$OUT" M4SPEECH_BUILD_OUTPUT="$OUT" bash "$ROOT/scripts/build-$platform.sh" "${args[@]}"
+ fi
 done
-if ((dry)); then echo "Preflight OK"; exit 0; fi
 cd "$OUT"
 assets=(M4SPEECH.exe M4SPEECH-Setup.exe "M4Speech_${VERSION}_all.deb" "M4Speech-${VERSION}-macOS.dmg")
 for asset in "${assets[@]}"; do [[ -s "$asset" ]] || { echo "Missing asset: $asset" >&2; exit 1; }; done
