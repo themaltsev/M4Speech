@@ -120,8 +120,11 @@ try {
 
         $portableStage = Join-Path $buildRoot 'dist/pyinstaller'
         $workPath = Join-Path $stage 'pyinstaller-work'
-        $specPath = Join-Path $stage 'pyinstaller-spec'
-        New-Item -ItemType Directory -Force -Path $portableStage, $workPath, $specPath | Out-Null
+        # PyInstaller resolves relative --add-data sources from the generated
+        # spec file directory. Keep that file in the staged source root, while
+        # sending bulky outputs and work caches to the outer temporary stage.
+        $specPath = $buildRoot
+        New-Item -ItemType Directory -Force -Path $portableStage, $workPath | Out-Null
         $pyinstallerArgs = @(
             '-m', 'PyInstaller', '--clean', '--noconfirm', '--onefile', '--windowed',
             '--name', 'M4Speech-Portable', '--icon', 'resources/m4-speech.ico', '--paths', '.',
