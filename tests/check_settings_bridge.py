@@ -142,7 +142,6 @@ assert 'orb_settings=orb_settings' in Path("windows/app.py").read_text(encoding=
 
 assert settings_html.index('id="orb-studio"') < settings_html.index('id="idle-orb-color"') < settings_html.index('id="orb-windows-controls"')
 
-    assert f'id="{name}"' in settings_html and name in frontend
 
 assert settings_html.count('id="orb-active-color"') == 1
 assert settings_html.count('id="orb-timer-color"') == 1
