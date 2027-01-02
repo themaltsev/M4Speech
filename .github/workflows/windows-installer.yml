@@ -216,7 +216,7 @@ jobs:
         env:
           M4SPEECH_VERSION: ${{ inputs.version }}
         run: |
-          sha256sum -c dist/SHA256SUMS
+          (cd dist && sha256sum -c SHA256SUMS)
           python3 scripts/release_artifacts.py verify-final --root dist --version "$M4SPEECH_VERSION"
       - name: Publish without replacing an existing release or tag
         env:
