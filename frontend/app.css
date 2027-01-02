@@ -279,3 +279,12 @@ button,select,input[type=range],input[type=color]{user-select:none;-webkit-user-
 /* Keep the layout flexible in embedded WebViews and narrow desktop windows. */
 body{min-width:360px}
 @media(max-width:420px){.shell{padding-inline:8px}.card{padding:12px}#orb-studio .orb-advanced-summary{padding:12px}#orb-studio .orb-advanced-grid{padding-inline:12px}}
+
+/* Native Orb palette: images are rendered by the runtime's indicator_icon(), not CSS approximations. */
+#orb-studio .orb-palette-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+#orb-studio .orb-native-image{display:block;width:54px;height:54px;object-fit:contain;pointer-events:none}
+#orb-studio .orb-color-mark{filter:none}
+#orb-studio .orb-color-mark:has(.orb-native-image){overflow:visible}
+@media(max-width:900px){#orb-studio .orb-native-image{width:44px;height:44px}}
+@media(max-width:840px){#orb-studio .orb-palette-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:620px){#orb-studio .orb-palette-grid{grid-template-columns:1fr}}

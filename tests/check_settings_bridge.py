@@ -19,8 +19,6 @@ assert 'navigator.clipboard.writeText(text)' in frontend
 assert 'id="copy-logs"' in Path("frontend/index.html").read_text(encoding="utf-8")
 assert 'id="playback-cue-volume"' in settings_html
 assert 'id="playback-cue-volume-row"' in settings_html
-assert 'id="orb-studio-image"' in settings_html
-assert 'await decoded.decode()' in frontend and '$("#orb-studio-image").src = preview.data_url;' in frontend
 assert "playback_cue_volume: state.playbackCueVolume" in frontend
 assert "playSaveCue();" not in frontend
 assert 'id="save-bar"' not in settings_html
@@ -144,26 +142,22 @@ assert 'orb_settings=orb_settings' in Path("windows/app.py").read_text(encoding=
 
 assert settings_html.index('id="orb-studio"') < settings_html.index('id="idle-orb-color"') < settings_html.index('id="orb-windows-controls"')
 
-for name in ("orb-timer-size", "orb-timer-color", "orb-timer-demo"):
     assert f'id="{name}"' in settings_html and name in frontend
 
 assert settings_html.count('id="orb-active-color"') == 1
 assert settings_html.count('id="orb-timer-color"') == 1
 assert settings_html.index('class="orb-palette"') < settings_html.index('id="orb-windows-controls"')
 assert 'orb_active_color: $("#orb-active-color").value' in frontend
-assert 'callApi("get_orb_preview", $("#orb-active-color").value' in frontend
 
 assert 'id="orb-transition-ms"' in settings_html and "UI_ORB_TRANSITION_MS" in frontend
 
 # Demo timer uses one caller-owned monotonic clock and a backend-rendered digit
 # transition. The same elapsed value is forwarded to Windows and Linux.
-assert 'id="orb-demo-clock"' in settings_html
 assert 'orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;' in frontend
 assert 'requestedMode, elapsedMs' in frontend
 assert '"demo_seconds": tick.seconds' in python_api
 assert '"timer_elapsed_ms": timer_elapsed_ms' in python_api
 
-assert 'if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo) || !orbPreviewVisible()) continue;' in frontend
 
 # Audio-reactive orb is opt-in for system playback and independently saved.
 assert 'id="orb-system-audio"' in settings_html
@@ -172,20 +166,13 @@ assert 'setToggle("#orb-system-audio", values.UI_ORB_SYSTEM_AUDIO === "true")' i
 
 # The former tall taskbar preview was replaced by the fourth palette card.
 assert 'class="orb-studio-demo"' not in settings_html
-assert 'id="orb-preview-card"' in settings_html
-assert settings_html.index('id="orb-preview-card"') < settings_html.index('id="orb-windows-controls"')
-for name in ("orb-timer-demo", "orb-demo-toggle"):
     assert f'id="{name}" type="checkbox"' in settings_html
 assert "event.currentTarget.checked" in frontend
 assert 'orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;' in frontend
-assert 'id="orb-studio-image"' in settings_html
-assert '.orb-palette-grid{display:grid;grid-template-columns:repeat(4' in Path("frontend/app.css").read_text()
 
 # Preview is demand-driven and slider persistence is coalesced.
-assert "const orbPreviewVisible = () =>" in frontend
 assert "rect.bottom > 0 && rect.top < window.innerHeight" in frontend
 assert "event?.type === \"input\" ? 420 : 0" in frontend
-assert 'id="orb-preview-card" role="group"' in settings_html
 assert ".orb-studio-demo{" not in Path("frontend/app.css").read_text()
 
 # Advanced timer controls remain in the DOM and can be expanded without JS.
@@ -195,3 +182,8 @@ assert 'class="orb-advanced-grid"' in settings_html
 for key in ("orb-timer-size", "orb-timer-animation", "orb-timer-tick-animation", "orb-timer-tick-ms", "orb-timer-animation-strength", "orb-timer-transition-ms"):
     assert f'id="{key}"' in settings_html
 assert "body{min-width:360px}" in Path("frontend/app.css").read_text()
+
+assert 'id="orb-native-idle"' in settings_html
+assert 'id="orb-native-active"' in settings_html
+assert 'id="orb-native-timer"' in settings_html
+assert 'id="orb-preview-card"' not in settings_html

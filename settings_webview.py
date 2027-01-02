@@ -506,12 +506,22 @@ class SettingsApi:
                 if opacity <= 0:
                     self._linux_preview_last_tick = None
             digits = tick.seconds if tick else 0
-            image = indicator_icon(digits, playing=demo is True, amplitude=pulse*mix, scale_level=pulse,
+            if isinstance(demo, str) and demo.startswith("palette-"):
+                palette_active = demo == "palette-active"
+                palette_timer = demo == "palette-timer"
+                image = indicator_icon(
+                    12, playing=palette_active, amplitude=.65 if palette_active else 0.,
+                    scale_level=.65 if palette_active else 0., animation_time=1.,
+                    active_mix=float(palette_active), timer_opacity=float(palette_timer),
+                    accent=accent, idle_color=idle_color, show_timer=palette_timer,
+                    orb_settings=cfg)
+            else:
+                image = indicator_icon(digits, playing=demo is True, amplitude=pulse*mix, scale_level=pulse,
                                    animation_time=self._linux_orb_phase, active_mix=mix, timer_opacity=opacity,
                                    accent=accent, idle_color=idle_color, show_timer=opacity > 0,
                                    timer_previous=tick.previous if tick else None,
                                    timer_tick_progress=tick.progress if tick else 1.,
-                                   orb_settings=cfg)
+                                       orb_settings=cfg)
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
             native_state = None
@@ -532,7 +542,7 @@ class SettingsApi:
         if self.system != "Windows":
             return {"data_url": ""}
         return self._parent({"action": "get_orb_preview", "accent": accent,
-                             "idle_color": idle_color, "demo": demo if demo == "timer" else bool(demo),
+                             "idle_color": idle_color, "demo": demo if isinstance(demo, str) else bool(demo),
                              "timer_elapsed_ms": timer_elapsed_ms})
 
     def get_logs(self) -> dict[str, Any]:

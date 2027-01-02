@@ -281,15 +281,6 @@
     finally { if (generation === voiceGeneration) { $("#voice-select").disabled = false; syncCustomSelect($("#voice-select")); } }
   }
   const orbFields = [{"id":"orb-idle-size","key":"UI_ORB_IDLE_SIZE","default":25,"unit":"px"},{"id":"orb-offset","key":"UI_ORB_OFFSET","default":44,"unit":"px"},{"id":"orb-peak-scale","key":"UI_ORB_PEAK_SCALE","default":150,"unit":"%"},{"id":"orb-intensity","key":"UI_ORB_INTENSITY","default":100,"unit":"%"},{"id":"orb-idle-speed","key":"UI_ORB_IDLE_SPEED","default":100,"unit":"%"},{"id":"orb-speech-speed","key":"UI_ORB_SPEECH_SPEED","default":100,"unit":"%"},{"id":"orb-timer-size","key":"UI_ORB_TIMER_SIZE","default":14,"unit":"px"},{"id":"orb-transition-ms","key":"UI_ORB_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-transition-ms","key":"UI_ORB_TIMER_TRANSITION_MS","default":350,"unit":"ms"},{"id":"orb-timer-animation-strength","key":"UI_ORB_TIMER_ANIMATION_STRENGTH","default":65,"unit":"%"},{"id":"orb-timer-tick-ms","key":"UI_ORB_TIMER_TICK_MS","default":350,"unit":"ms"}];
-  let orbDemo = false;
-  let orbTimerDemo = false;
-  let orbTimerDemoStartedAt = 0;
-  let paletteTimer = 12;
-  window.setInterval(() => {
-    if ($("#orb-studio").hidden || document.hidden) return;
-    paletteTimer = paletteTimer >= 59 ? 0 : paletteTimer + 1;
-    $("#orb-palette-timer").textContent = String(paletteTimer).padStart(2, "0");
-  }, 1000);
   function syncOrbPalette() {
     for (const [id, hexId] of [["idle-orb-color","orb-idle-hex"],["orb-active-color","orb-active-hex"],["orb-timer-color","orb-timer-hex"]]) {
       const input = $(`#${id}`);
@@ -308,8 +299,7 @@
     }
     const size = Number($("#orb-idle-size").value);
     const peak = Number($("#orb-peak-scale").value);
-    $("#orb-demo-size").textContent = `${size} → ${Math.round(size * peak / 100)} px`;
-    // The fourth palette card shows the real orb texture at its natural scale.
+    scheduleOrbPalette();
   }
   for (const field of orbFields) {
     $(`#${field.id}`).addEventListener("input", event => { syncOrbStudio(); markDirty(event); });
@@ -324,33 +314,12 @@
     $("#orb-active-color").value = getAccent();
     syncOrbStudio(); markDirty();
   });
-  // Two compact preview checkboxes; modes are exclusive because timer
-  // preparation and speech playback are distinct runtime states.
-  $("#orb-demo-toggle").addEventListener("change", event => {
-    orbDemo = event.currentTarget.checked;
-    if (orbDemo) {
-      orbTimerDemo = false;
-      orbTimerDemoStartedAt = 0;
-      $("#orb-timer-demo").checked = false;
-    }
-    $("#orb-demo-clock").hidden = true;
-  });
-  $("#orb-timer-demo").addEventListener("change", event => {
-    orbTimerDemo = event.currentTarget.checked;
-    orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;
-    if (orbTimerDemo) {
-      orbDemo = false;
-      $("#orb-demo-toggle").checked = false;
-    }
-    $("#orb-demo-clock").hidden = !orbTimerDemo;
-    $("#orb-demo-clock").textContent = "00 с";
-  });
   $("#orb-system-audio").addEventListener("click", event => {
     setToggle("#orb-system-audio", event.currentTarget.getAttribute("aria-checked") !== "true");
     markDirty();
   });
-  $("#orb-timer-animation").addEventListener("change", event => { markDirty(event); });
-  $("#orb-timer-tick-animation").addEventListener("change", event => { markDirty(event); });
+  $("#orb-timer-animation").addEventListener("change", event => { scheduleOrbPalette(); markDirty(event); });
+  $("#orb-timer-tick-animation").addEventListener("change", event => { scheduleOrbPalette(); markDirty(event); });
   for (const id of ["orb-active-color", "orb-timer-color"]) {
     $(`#${id}`).addEventListener("input", event => { syncOrbPalette(); markDirty(event); });
   }
@@ -445,9 +414,7 @@
       setToggle("#suppress", values.HOTKEY_SUPPRESS !== "false"); setToggle("#autostart", data.autostart);
       setToggle("#check-updates-on-startup", values.CHECK_UPDATES_ON_STARTUP === "true");
       await loadVoices();
-      if (state.platform === "Windows" || state.platform === "Linux") {
-        if (!state.orbPreviewPolling) { state.orbPreviewPolling = true; void watchOrbPreview(); }
-      }
+      scheduleOrbPalette();
       state.dirty = false; savedSnapshot = JSON.stringify(collect());
       $("#runtime-status").textContent = data.startup_warning || data.status || "Настройки загружены";
     } catch (error) { $("#runtime-status").textContent = "Ошибка загрузки настроек"; showToast(error?.message || String(error), true); }
@@ -461,48 +428,36 @@
     clearTimeout(startupHideTimer);
     startupHideTimer = window.setTimeout(() => loader.classList.add("is-hidden"), remaining);
   }
-  // Rendering a PNG through Python is expensive. Only poll when the preview
-  // is on screen; a hidden card must not keep the CPU busy in the background.
-  const orbPreviewVisible = () => {
-    const card = $("#orb-preview-card");
-    const section = $("#orb-studio");
-    if (document.hidden || section.hidden || !card.getClientRects().length) return false;
-    const rect = card.getBoundingClientRect();
-    return rect.bottom > 0 && rect.top < window.innerHeight &&
-      rect.right > 0 && rect.left < window.innerWidth;
-  };
-  async function watchOrbPreview() {
-    while (state.orbPreviewPolling) {
-      if (orbPreviewVisible()) {
-        try {
-          const requestedMode = orbTimerDemo ? "timer" : orbDemo;
-          // The demo clock belongs to the WebView, not to each IPC render
-          // request: every number changes at the true one-second boundary.
-          const elapsedMs = orbTimerDemo ? Math.max(0, performance.now() - orbTimerDemoStartedAt) : null;
-          const preview = await callApi("get_orb_preview", $("#orb-active-color").value,
-            $("#idle-orb-color").value || "#32B8C7", requestedMode, elapsedMs);
-          if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo) || !orbPreviewVisible()) continue;
-          if (preview?.data_url) {
-            // Decode off-DOM first. Replacing the live image on every poll can
-            // briefly clear it in WebView2 (the renderer produces a fresh PNG
-            // each frame), making the preview appear empty/flicker.
-            const decoded = new Image();
-            decoded.src = preview.data_url;
-            await decoded.decode();
-            // Another mode can be selected while the PNG is decoding.
-            // Never overwrite the new mode with an obsolete rendered frame.
-            if (requestedMode !== (orbTimerDemo ? "timer" : orbDemo) || !orbPreviewVisible()) continue;
-            $("#orb-studio-image").src = preview.data_url;
-            $("#orb-studio-image").style.setProperty("--orb-preview-window", `${preview.size || 48}px`);
-            if (orbTimerDemo && Number.isInteger(preview.demo_seconds)) {
-              $("#orb-demo-clock").textContent = `${String(preview.demo_seconds).padStart(2,"0")} с`;
-            }
-
-          }
-        } catch {}
-      }
-      await new Promise(resolve => setTimeout(resolve, !orbPreviewVisible() ? 500 : orbTimerDemo ? 120 : orbDemo ? 140 : 240));
+  // Render each swatch with the same Pillow indicator_icon() used by the
+  // actual taskbar orb. Cache static frames; never run a preview FPS loop.
+  let orbPaletteTimer = 0;
+  let orbPaletteGeneration = 0;
+  let orbPaletteKey = "";
+  function scheduleOrbPalette() {
+    if (state.platform !== "Windows" && state.platform !== "Linux") return;
+    clearTimeout(orbPaletteTimer);
+    const generation = ++orbPaletteGeneration;
+    orbPaletteTimer = window.setTimeout(() => { void renderOrbPalette(generation); }, 250);
+  }
+  async function renderOrbPalette(generation) {
+    if (document.hidden || $("#orb-studio").hidden) return;
+    const accent = $("#orb-active-color").value;
+    const idle = $("#idle-orb-color").value;
+    const key = JSON.stringify([accent, idle, $("#orb-timer-color").value,
+      ...orbFields.map(field => $("#" + field.id).value),
+      $("#orb-timer-animation").value, $("#orb-timer-tick-animation").value]);
+    if (key === orbPaletteKey) return;
+    for (const [mode, target] of [["palette-idle", "#orb-native-idle"],
+                                  ["palette-active", "#orb-native-active"],
+                                  ["palette-timer", "#orb-native-timer"]]) {
+      if (generation !== orbPaletteGeneration) return;
+      try {
+        const result = await callApi("get_orb_preview", accent, idle, mode, 12000);
+        if (generation !== orbPaletteGeneration) return;
+        if (result?.data_url) $(target).src = result.data_url;
+      } catch (error) { console.warn("Orb palette render failed:", error); return; }
     }
+    orbPaletteKey = key;
   }
   function formatHotkey(raw) { return String(raw || "alt+esc").split("+").map(part => ({alt:"Alt",ctrl:"Ctrl",shift:"Shift",super:"Win",cmd:"⌘",escape:"Esc",esc:"Esc"}[part.toLowerCase()] || part.toUpperCase())).join(" + "); }
   async function refreshLogs() {
@@ -683,7 +638,7 @@
   ["#suppress", "#autostart", "#check-updates-on-startup"].forEach(selector => $(selector).addEventListener("click", event => { const node = event.currentTarget; setToggle(selector, node.getAttribute("aria-checked") !== "true"); markDirty(); }));
   $("#hotkey").addEventListener("click", captureHotkey);
   document.addEventListener("change", event => { if (event.target.matches("input[type=range], input[type=color]")) { if (event.target.id === "custom-accent") uiSounds.play("accent"); markDirty(); } });
-  window.addEventListener("beforeunload", () => { state.orbPreviewPolling = false; if ($("#hotkey").dataset.capturing === "true") callApi("set_hotkey_capture", false); });
+  window.addEventListener("beforeunload", () => { clearTimeout(orbPaletteTimer); if ($("#hotkey").dataset.capturing === "true") callApi("set_hotkey_capture", false); });
   $("#test-voice").addEventListener("click", async () => {
     if (state.voiceTestBusy) return;
     state.voiceTestBusy = true;

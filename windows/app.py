@@ -389,6 +389,25 @@ class Runtime:
                     tick.seconds, tick.previous, tick.progress)
             accent = str(request.get("accent") or active_color(settings))
             idle_color = str(request.get("idle_color") or settings.get("UI_IDLE_COLOR", "#32B8C7"))
+            palette_mode = str(request.get("demo") or "")
+            if palette_mode.startswith("palette-"):
+                # Fixed representative states, rendered by the actual tray orb
+                # rasterizer; never mutate the live orb's transition state.
+                palette_active = palette_mode == "palette-active"
+                palette_timer = palette_mode == "palette-timer"
+                image = indicator_icon(
+                    playing=palette_active, amplitude=.65 if palette_active else 0.,
+                    scale_level=.65 if palette_active else 0.,
+                    animation_time=1.0, surface_time=1.0,
+                    orb_settings=orb_settings, accent=accent, idle_color=idle_color,
+                    show_timer=palette_timer, active_mix=float(palette_active),
+                    timer_opacity=float(palette_timer), elapsed_seconds=12,
+                    timer_tick_progress=1.0,
+                )
+                buffer = io.BytesIO()
+                image.save(buffer, format="PNG", optimize=False)
+                return {"data_url": "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii"),
+                        "size": orb_settings.window_size}
             cached = self.orb_last_frame
             # Reuse the presented CPU frame instead of rendering a duplicate
             # whenever the normal preview is in the same visual state.
