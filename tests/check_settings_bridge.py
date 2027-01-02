@@ -150,28 +150,31 @@ assert 'orb_active_color: $("#orb-active-color").value' in frontend
 
 assert 'id="orb-transition-ms"' in settings_html and "UI_ORB_TRANSITION_MS" in frontend
 
-# Demo timer uses one caller-owned monotonic clock and a backend-rendered digit
-# transition. The same elapsed value is forwarded to Windows and Linux.
-assert 'orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;' in frontend
-assert 'requestedMode, elapsedMs' in frontend
-assert '"demo_seconds": tick.seconds' in python_api
+# Palette previews use a debounced, generation-guarded backend render.
+# The timer swatch passes a fixed elapsed time rather than running a demo clock.
+assert 'function scheduleOrbPalette()' in frontend
+assert 'async function renderOrbPalette(generation)' in frontend
+assert 'generation !== orbPaletteGeneration' in frontend
+assert 'callApi("get_orb_preview", accent, idle, mode, 12000)' in frontend
 assert '"timer_elapsed_ms": timer_elapsed_ms' in python_api
-
 
 # Audio-reactive orb is opt-in for system playback and independently saved.
 assert 'id="orb-system-audio"' in settings_html
 assert 'orb_system_audio: $("#orb-system-audio").getAttribute("aria-checked") === "true"' in frontend
 assert 'setToggle("#orb-system-audio", values.UI_ORB_SYSTEM_AUDIO === "true")' in frontend
 
-# The former tall taskbar preview was replaced by the fourth palette card.
+# The former tall taskbar preview was replaced by static palette swatches.
 assert 'class="orb-studio-demo"' not in settings_html
-assert "event.currentTarget.checked" in frontend
-assert 'orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;' in frontend
+assert 'class="orb-palette"' in settings_html
+assert 'id="orb-native-idle"' in settings_html
+assert 'id="orb-native-active"' in settings_html
+assert 'id="orb-native-timer"' in settings_html
 
-# Preview is demand-driven and slider persistence is coalesced.
-assert "rect.bottom > 0 && rect.top < window.innerHeight" in frontend
-assert "event?.type === \"input\" ? 420 : 0" in frontend
-assert ".orb-studio-demo{" not in Path("frontend/app.css").read_text()
+# Palette rendering is demand-driven; slider persistence is coalesced.
+assert 'if (document.hidden || $("#orb-studio").hidden) return;' in frontend
+assert 'orbPaletteTimer = window.setTimeout(' in frontend
+assert 'event?.type === "input" ? 420 : 0' in frontend
+assert '.orb-studio-demo{' not in Path("frontend/app.css").read_text()
 
 # Advanced timer controls remain in the DOM and can be expanded without JS.
 assert 'id="orb-advanced"' in settings_html
