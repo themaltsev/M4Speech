@@ -61,10 +61,9 @@ PY
 fi
 source "$ROOT/scripts/build-common.sh"
 if (( !local_only && !dry )); then
- echo "Версия v$VERSION записана в updates.py. Перед публикацией её нужно закоммитить." >&2
- echo "Выполните: git add updates.py && git commit -m 'chore: release v$VERSION'" >&2
- echo "Затем запустите локальную сборку с --v $VERSION --no-publish либо опубликуйте проверенные артефакты отдельно." >&2
- exit 1
+ ! gh release view "v$VERSION" -R themaltsev/M4Speech >/dev/null 2>&1 || {
+  echo "Ошибка: Release v$VERSION уже существует" >&2; exit 1;
+ }
 fi
 for platform in windows linux mac; do
  echo "== Building $platform =="
@@ -78,4 +77,11 @@ for asset in "${assets[@]}"; do [[ -s "$asset" ]] || { echo "Missing asset: $ass
 sha256sum "${assets[@]}" > SHA256SUMS
 sha256sum -c SHA256SUMS
 if ((local_only)); then ls -lh "${assets[@]}" SHA256SUMS; echo "Local build: $OUT"; exit 0; fi
+# Publish only after all artifacts have passed validation.
+# Commit the version change and push it so the release points at reproducible source.
+git -C "$ROOT" add -- updates.py
+if ! git -C "$ROOT" diff --cached --quiet; then
+ git -C "$ROOT" commit -m "chore: release v$VERSION"
+fi
+git -C "$ROOT" push origin HEAD
 gh release create "v$VERSION" "${assets[@]}" SHA256SUMS -R themaltsev/M4Speech --target "$(git -C "$ROOT" rev-parse HEAD)" --title "M4Speech v$VERSION" --generate-notes
