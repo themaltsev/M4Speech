@@ -165,7 +165,6 @@ assert 'setToggle("#orb-system-audio", values.UI_ORB_SYSTEM_AUDIO === "true")' i
 
 # The former tall taskbar preview was replaced by the fourth palette card.
 assert 'class="orb-studio-demo"' not in settings_html
-    assert f'id="{name}" type="checkbox"' in settings_html
 assert "event.currentTarget.checked" in frontend
 assert 'orbTimerDemoStartedAt = orbTimerDemo ? performance.now() : 0;' in frontend
 
