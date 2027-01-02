@@ -11,7 +11,7 @@ requested_version=""
 while (($#)); do
   case "$1" in
     --dry-run) dry_run=true ;;
-    --no-publish|--local) publish=false ;;
+    --no-publish) publish=false ;;
     --publish) publish=true ;;
     --force) force=true ;;
     --v)
@@ -77,7 +77,10 @@ for test_file in \
   echo "Проверка: $test_file"
   python3 "$ROOT/$test_file" || fail "тест не прошёл: $test_file"
 done
-bash -n "$ROOT"/scripts/*.sh "$ROOT"/packaging/deb/*.sh "$ROOT"/packaging/macos/*.sh "$ROOT"/install-linux.sh "$ROOT"/install-mac.sh
+for syntax_file in "$ROOT"/scripts/*.sh "$ROOT"/packaging/deb/*.sh "$ROOT"/packaging/macos/*.sh "$ROOT"/install-linux.sh "$ROOT"/install-mac.sh; do
+  [[ -f "$syntax_file" ]] || continue
+  bash -n "$syntax_file" || fail "ошибка синтаксиса Bash: $syntax_file"
+done
 python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import sys
@@ -102,7 +105,7 @@ if [[ "$dry_run" == true ]]; then
   exit 0
 fi
 
-for command in gh jq sha256sum find install mv rmdir date; do command -v "$command" >/dev/null || fail "для сборки не найдена команда $command"; done
+for command in gh jq sha256sum find install mv rmdir; do command -v "$command" >/dev/null || fail "для сборки не найдена команда $command"; done
 gh auth status >/dev/null 2>&1 || fail "GitHub CLI не авторизован"
 gh workflow view "$WORKFLOW" --repo "$REPO" >/dev/null 2>&1 || fail "manual GitHub Actions workflow недоступен или выключен"
 [[ "$(git -C "$ROOT" branch --show-current)" == main ]] || fail "сборка запускается из ветки main"
@@ -133,15 +136,18 @@ else
   echo "Публикация отключена: GitHub Release для $tag создаваться не будет."
 fi
 
-started_at="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-gh workflow run "$WORKFLOW" --repo "$REPO" --ref main --field "version=$VERSION" --field "publish=$publish"
+dispatch_id="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')" || fail "не удалось создать идентификатор workflow"
+before_runs="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch main --event workflow_dispatch --limit 100 --json databaseId)" || fail "не удалось сохранить список предыдущих workflow runs"
+before_ids="$(printf '%s' "$before_runs" | jq -c '[.[].databaseId | tostring]')" || fail "не удалось разобрать список workflow runs"
+run_title="M4Speech v$VERSION (publish=$publish) [dispatch=$dispatch_id]"
+gh workflow run "$WORKFLOW" --repo "$REPO" --ref main \
+  --field "version=$VERSION" --field "publish=$publish" --field "dispatch_id=$dispatch_id"
 
 run_id=""
 run_url=""
-run_title="M4Speech v$VERSION (publish=$publish)"
 for _ in {1..30}; do
-  runs="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch main --event workflow_dispatch --limit 30 --json databaseId,headSha,createdAt,displayTitle,url 2>/dev/null || true)"
-  run_id="$(printf '%s' "$runs" | jq -r --arg sha "$head_sha" --arg since "$started_at" --arg title "$run_title" '[.[] | select(.headSha == $sha and .createdAt >= $since and .displayTitle == $title)] | sort_by(.createdAt) | last | .databaseId // empty' 2>/dev/null || true)"
+  runs="$(gh run list --repo "$REPO" --workflow "$WORKFLOW" --branch main --event workflow_dispatch --limit 100 --json databaseId,headSha,createdAt,displayTitle,url 2>/dev/null || true)"
+  run_id="$(printf '%s' "$runs" | jq -r --arg sha "$head_sha" --arg title "$run_title" --argjson before "$before_ids" '[.[] | select(.headSha == $sha and .displayTitle == $title) | . as $run | select(($before | index(($run.databaseId|tostring))) == null) | $run] | sort_by(.createdAt) | last | .databaseId // empty' 2>/dev/null || true)"
   if [[ -n "$run_id" ]]; then
     run_url="$(printf '%s' "$runs" | jq -r --arg id "$run_id" '.[] | select((.databaseId|tostring) == $id) | .url' | head -1)"
     break

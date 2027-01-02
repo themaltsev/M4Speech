@@ -1,6 +1,6 @@
 name: M4Speech cross-platform build
 
-run-name: M4Speech v${{ inputs.version }} (publish=${{ inputs.publish }})
+run-name: M4Speech v${{ inputs.version }} (publish=${{ inputs.publish }}) [dispatch=${{ inputs.dispatch_id }}]
 
 on:
   workflow_dispatch:
@@ -14,6 +14,11 @@ on:
         required: true
         default: false
         type: boolean
+      dispatch_id:
+        description: Internal run correlation ID (leave blank for manual UI runs)
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -27,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       M4SPEECH_VERSION: ${{ inputs.version }}
+      M4SPEECH_DISPATCH_ID: ${{ inputs.dispatch_id }}
     steps:
       - uses: actions/checkout@v7
       - name: Validate release input and build scripts
@@ -34,12 +40,17 @@ jobs:
           python3 - <<'PY'
           import os, re
           version = os.environ['M4SPEECH_VERSION']
+          dispatch_id = os.environ.get('M4SPEECH_DISPATCH_ID', '')
           if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
               raise SystemExit('version must use X.Y.Z without leading zeroes')
+          if dispatch_id and not re.fullmatch(r'[0-9a-f]{32}', dispatch_id):
+              raise SystemExit('dispatch_id must be a lowercase 32-character hex UUID')
           print(f'Build version: {version}')
           PY
           [[ "$GITHUB_REF" == refs/heads/main ]] || { echo 'Run this workflow from main' >&2; exit 1; }
-          bash -n scripts/*.sh packaging/deb/*.sh packaging/macos/*.sh install-linux.sh install-mac.sh
+          for script in scripts/*.sh packaging/deb/*.sh packaging/macos/*.sh install-linux.sh install-mac.sh; do
+            bash -n "$script"
+          done
           python3 - <<'PY'
           from pathlib import Path
           for path in [*Path('scripts/pyinstaller-hooks').glob('*.py'),

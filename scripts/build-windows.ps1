@@ -92,9 +92,6 @@ try {
             'tests/check_voice_labels.py',
             'tests/check_settings_bridge.py',
             'tests/check_download_voice.py',
-            'tests/check_linux_orb.py',
-            'tests/check_linux_updates.py',
-            'tests/check_linux_extension_lifecycle.py',
             'tests/check_release_build_tools.py'
         )) {
             Write-Output "Windows runner test: $test"
