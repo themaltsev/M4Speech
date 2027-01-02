@@ -108,7 +108,7 @@ wine_run "$win_python" -m PyInstaller --clean --noconfirm --onefile --windowed \
   --name M4Speech-Portable --icon resources/m4-speech.ico --paths . \
   --distpath "$win_dist" --workpath "$win_work" --specpath "$win_spec" \
   --additional-hooks-dir scripts/pyinstaller-hooks \
-  --collect-all edge_tts --collect-all onnxruntime \
+  --collect-all edge_tts \
   --collect-all webview --collect-all av --collect-all pygame \
   --collect-all pystray --collect-all PIL --collect-all pywinauto \
   --collect-all comtypes --collect-all soundcard \
