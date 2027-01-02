@@ -39,7 +39,9 @@ win_python_unix="$(winepath -u "$win_python")"
 win_python_dir="$(dirname "$win_python_unix")"
 site_packages="$win_python_dir/Lib/site-packages"
 [[ -d "$site_packages" ]] || fail "не найден Windows Python site-packages: $site_packages"
-cp "$repo/scripts/wine-compat/sitecustomize.py" "$site_packages/sitecustomize.py"
+if [[ -f "$repo/scripts/wine-compat/sitecustomize.py" ]]; then
+  cp "$repo/scripts/wine-compat/sitecustomize.py" "$site_packages/sitecustomize.py"
+fi
 python_version="$(wine_run "$win_python" -c "$python_probe" 2>&1)" || fail "Windows Python 3.12 недоступен через Wine: $python_version"
 pyinstaller_version="$(wine_run "$win_python" -m PyInstaller --version 2>&1)" || fail "PyInstaller недоступен внутри Windows Python: $pyinstaller_version"
 [[ -f windows/installer.iss ]] || fail "не найден windows/installer.iss"
@@ -189,7 +191,7 @@ for mode in --verify-ui-runtime --verify-audio-backend --verify-local-piper --ve
 done
 install_dir="$(winepath -w "$stage/install")"
 if "$inno_container"; then
-  echo "Windows installer smoke test: пропущен на host Wine (ISCC работает в изолированном Wine32 Docker)."
+  echo "Windows installer smoke test: пропущен (Docker используется для компиляции; host Wine32 недоступен)."
 else
   wine_run "$setup" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "/DIR=$install_dir" || fail "тестовый запуск Windows installer завершился ошибкой"
 fi
