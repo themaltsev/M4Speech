@@ -20,17 +20,39 @@ cp "$repo_dir/resources/m4-speech.png" "$repo_dir/resources/m4-speech-template.p
 cp "$repo_dir/resources/sounds/speech-cancel.wav" "$source/resources/sounds/"
 cp "$repo_dir/scripts/download_voice.py" "$source/scripts/"
 
+resize_icon() {
+ if [[ "$(uname -s)" == Darwin ]]; then
+  sips -s format png -z "$1" "$1" "$repo_dir/resources/m4-speech.png" --out "$2" >/dev/null
+ else
+  python3 - "$repo_dir/resources/m4-speech.png" "$1" "$2" <<'PY'
+from PIL import Image
+import sys
+with Image.open(sys.argv[1]) as im:
+ im.convert("RGBA").resize((int(sys.argv[2]),int(sys.argv[2])),Image.Resampling.LANCZOS).save(sys.argv[3])
+PY
+ fi
+}
 iconset="$work_dir/M4Speech.iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
-  sips -s format png -z "$size" "$size" "$repo_dir/resources/m4-speech.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  resize_icon "$size" "$iconset/icon_${size}x${size}.png"
 done
 cp "$iconset/icon_32x32.png" "$iconset/icon_16x16@2x.png"
-sips -s format png -z 64 64 "$repo_dir/resources/m4-speech.png" --out "$iconset/icon_32x32@2x.png" >/dev/null
+resize_icon 64 "$iconset/icon_32x32@2x.png"
 cp "$iconset/icon_256x256.png" "$iconset/icon_128x128@2x.png"
 cp "$iconset/icon_512x512.png" "$iconset/icon_256x256@2x.png"
-sips -s format png -z 1024 1024 "$repo_dir/resources/m4-speech.png" --out "$iconset/icon_512x512@2x.png" >/dev/null
-iconutil -c icns "$iconset" -o "$contents/Resources/M4Speech.icns"
+resize_icon 1024 "$iconset/icon_512x512@2x.png"
+if [[ "$(uname -s)" == Darwin ]]; then
+ iconutil -c icns "$iconset" -o "$contents/Resources/M4Speech.icns"
+else
+ python3 - "$iconset" "$contents/Resources/M4Speech.icns" <<'PY'
+import icnsutil,sys
+icon=icnsutil.IcnsFile()
+for size in (16,32,128,256,512):
+ icon.add_media(file=f"{sys.argv[1]}/icon_{size}x{size}.png")
+icon.write(sys.argv[2])
+PY
+fi
 
 cat > "$contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -81,7 +103,15 @@ EOF
 ln -s /Applications "$stage_dir/Applications"
 
 output="$output_dir/M4Speech-${version}-macOS.dmg"
-hdiutil create -quiet -volname "M4Speech $version" -srcfolder "$stage_dir" -ov -format UDZO "$output"
-hdiutil verify "$output"
-plutil -lint "$contents/Info.plist"
+if [[ "$(uname -s)" == Darwin ]]; then
+ hdiutil create -quiet -volname "M4Speech $version" -srcfolder "$stage_dir" -ov -format UDZO "$output"
+ hdiutil verify "$output"
+ plutil -lint "$contents/Info.plist"
+else
+ bash "$repo_dir/scripts/package-macos-linux-dmg.sh" "$app" "$stage_dir/README.txt" "$output"
+ python3 - "$contents/Info.plist" <<'PY'
+import plistlib,sys
+with open(sys.argv[1],"rb") as f: plistlib.load(f)
+PY
+fi
 echo "Created $output"
